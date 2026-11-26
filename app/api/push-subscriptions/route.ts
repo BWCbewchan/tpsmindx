@@ -1,10 +1,10 @@
+import { sendMonitoredWebPush as sendWebPush } from '@/lib/web-push-delivery'
 import { requireSameOriginMutation } from '@/lib/api-security'
 import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
 import {
   getVapidConfig,
   isAllowedPushEndpoint,
-  sendWebPush,
 } from '@/lib/web-push'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -93,6 +93,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
+            requiresResubscribe: sent.status === 404 || sent.status === 410,
             error: sent.skipped
               ? 'Máy chủ chưa cấu hình Web Push'
               : 'Không thể gửi thông báo thử tới thiết bị',

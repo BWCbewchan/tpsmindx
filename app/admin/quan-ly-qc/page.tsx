@@ -8,7 +8,6 @@ import { Tabs } from '@/components/Tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
-import { FacilityEvaluationTab } from './components/FacilityEvaluationTab'
 import {
   Table,
   TableBody,
@@ -21,7 +20,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/lib/app-toast'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
-import { FACILITY_EVALUATION_ALLOWED_ROLE_CODES } from '@/lib/facility-evaluation'
 import {
   Award,
   BarChart3,
@@ -406,7 +404,7 @@ export default function QuanLyQCPage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [activeTab, setActiveTab] = useQueryState<'classes' | 'records' | 'facility'>('tab', 'classes', { values: ["classes","records","facility"], history: 'push' })
+  const [activeTab, setActiveTab] = useQueryState<'classes' | 'records'>('tab', 'classes', { values: ["classes","records"], history: 'push' })
   const [currentPage, setCurrentPage] = useQueryState<number>('page', 1)
   const [q, setQ] = useQueryState<string>('search', '')
   const [fromDate, setFromDate] = useQueryState<string>('dateFrom', '', { kind: 'date' })
@@ -443,21 +441,6 @@ export default function QuanLyQCPage() {
       emailNorm.includes('hr-teaching')
     )
   }, [isSuperAdmin, user?.email, user?.role])
-
-  const canUseFacilityEvaluation = useMemo(() => {
-    const allowedRoles = new Set(FACILITY_EVALUATION_ALLOWED_ROLE_CODES)
-    const roleCodes = (user?.userRoles || []).map((role) =>
-      String(role || '').trim().toUpperCase(),
-    )
-    return (
-      isSuperOrHOTeaching ||
-      roleCodes.some((roleCode) =>
-        allowedRoles.has(
-          roleCode as (typeof FACILITY_EVALUATION_ALLOWED_ROLE_CODES)[number],
-        ),
-      )
-    )
-  }, [isSuperOrHOTeaching, user?.userRoles])
 
   const activeTemplate = useMemo(
     () => templates.find((template) => template.key === activeTemplateKey) ?? null,
@@ -949,12 +932,8 @@ export default function QuanLyQCPage() {
         label: isSuperOrHOTeaching ? 'Phiếu QC đã tạo' : 'Phiếu QC đã tạo gần đây',
         count: records.length,
       },
-      ...(canUseFacilityEvaluation
-        ? [{ id: 'facility', label: 'Điểm đánh giá cơ sở' }]
-        : []),
     ],
     [
-      canUseFacilityEvaluation,
       filteredClasses.length,
       records.length,
       isSuperOrHOTeaching,
@@ -1148,7 +1127,7 @@ export default function QuanLyQCPage() {
           tabs={mainTabs}
           activeTab={activeTab}
           onChange={(tabId) =>
-            setActiveTab(tabId as 'classes' | 'records' | 'facility')
+            setActiveTab(tabId as 'classes' | 'records')
           }
         />
 
@@ -2193,9 +2172,6 @@ export default function QuanLyQCPage() {
           </div>
         )}
 
-        {activeTab === 'facility' && canUseFacilityEvaluation && (
-          <FacilityEvaluationTab token={token} />
-        )}
       </div>
 
       {/* Modal Xem chi tiết Phiếu QC */}

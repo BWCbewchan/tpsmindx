@@ -21,6 +21,7 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  Download,
   ExternalLink,
   LoaderCircle,
   MapPin,
@@ -239,6 +240,19 @@ function getTeamRoleOrder(roleCode: string) {
   return 2
 }
 
+function formatTeamEntryForExport(entry: ScheduleEntry | undefined) {
+  if (!entry) return ''
+  const meta = getTeachingSchedulePattern(entry.pattern)
+  if (!meta) return ''
+
+  const details: string[] = [meta.label]
+  const centreSummary = getSessionCentreSummary(entry)
+  if (centreSummary) details.push(centreSummary)
+  if (entry.flexible) details.push('Linh hoạt')
+  if (entry.note.trim()) details.push(`Ghi chú: ${entry.note.trim()}`)
+  return details.join('\n')
+}
+
 export function ScheduleRegistrationClient() {
   const { token } = useAuth()
   const [activeTab, setActiveTab] = useState<PageTab>('register')
@@ -256,6 +270,7 @@ export function ScheduleRegistrationClient() {
   const [teamSearch, setTeamSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [editorError, setEditorError] = useState('')
   const [notice, setNotice] = useState('')
@@ -281,17 +296,17 @@ export function ScheduleRegistrationClient() {
     () => Object.values(entries).filter((entry) => ['day_off', 'leave', 'holiday'].includes(entry.pattern)).length,
     [entries],
   )
+  const sortedTeam = useMemo(() => [...team].sort(
+    (left, right) => getTeamRoleOrder(left.roleCode) - getTeamRoleOrder(right.roleCode),
+  ), [team])
   const filteredTeam = useMemo(() => {
     const query = teamSearch.trim().toLowerCase()
-    const result = query ? team.filter((person) =>
+    return query ? sortedTeam.filter((person) =>
       [person.name, person.email].some((value) =>
         value.toLowerCase().includes(query),
       ),
-    ) : team
-    return [...result].sort(
-      (left, right) => getTeamRoleOrder(left.roleCode) - getTeamRoleOrder(right.roleCode),
-    )
-  }, [team, teamSearch])
+    ) : sortedTeam
+  }, [sortedTeam, teamSearch])
   const filteredOtherCentres = useMemo(() => {
     const query = centreSearch.trim().toLowerCase()
     return otherCentres.filter((centre) =>
@@ -494,6 +509,72 @@ export function ScheduleRegistrationClient() {
     setMonth(toMonthKey(value))
   }
 
+  const exportTeamSchedule = async () => {
+    if (sortedTeam.length === 0) {
+      setError('Không có dữ liệu Team Teaching để xuất Excel trong tháng này.')
+      return
+    }
+
+    setExporting(true)
+    setError('')
+    setNotice('')
+    try {
+      const xlsx = await import('xlsx')
+      const [year, monthNumber] = month.split('-')
+      const header = ['STT', 'Họ và tên', 'Mã nhân sự', 'Vai trò', ...WEEKDAYS]
+      const rows = sortedTeam.map((person, index) => [
+        index + 1,
+        person.name,
+        person.code,
+        person.roleCode,
+        ...WEEKDAYS.map((_, weekdayIndex) =>
+          formatTeamEntryForExport(findWeekdayEntry(person.entries, weekdayIndex)),
+        ),
+      ])
+      const worksheet = xlsx.utils.aoa_to_sheet([
+        [`LỊCH LÀM VIỆC ${monthLabel(month).toLocaleUpperCase('vi-VN')}`],
+        [`Bảng toàn team · ${sortedTeam.length} nhân sự`],
+        [],
+        header,
+        ...rows,
+      ])
+      const lastColumn = header.length - 1
+      const lastRow = rows.length + 3
+      worksheet['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: lastColumn } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: lastColumn } },
+      ]
+      worksheet['!autofilter'] = {
+        ref: xlsx.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: lastRow, c: lastColumn } }),
+      }
+      worksheet['!cols'] = [
+        { wch: 6 },
+        { wch: 26 },
+        { wch: 14 },
+        { wch: 11 },
+        ...WEEKDAYS.map(() => ({ wch: 27 })),
+      ]
+      worksheet['!rows'] = [
+        { hpt: 26 },
+        { hpt: 20 },
+        { hpt: 8 },
+        { hpt: 24 },
+        ...rows.map(() => ({ hpt: 58 })),
+      ]
+
+      const workbook = xlsx.utils.book_new()
+      xlsx.utils.book_append_sheet(workbook, worksheet, `Lịch ${monthNumber}-${year}`)
+      xlsx.writeFile(workbook, `Lịch làm việc tháng ${monthNumber}-${year}.xlsx`, {
+        compression: true,
+      })
+      setNotice(`Đã xuất file Lịch làm việc tháng ${monthNumber}-${year}.xlsx.`)
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : 'Không xuất được file Excel.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className={styles.statePage}>
@@ -671,10 +752,21 @@ export function ScheduleRegistrationClient() {
               <h2>Bảng đăng ký {monthLabel(month)}</h2>
               <p>Lịch Thứ 2–Chủ nhật, được sắp theo TEGL+, TEGL/HO, Leader/TE/TC rồi đến TF.</p>
             </div>
-            <label className={styles.teamSearch}>
-              <Search size={16} />
-              <input value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Tìm tên nhân sự…" />
-            </label>
+            <div className={styles.teamHeadingActions}>
+              <label className={styles.teamSearch}>
+                <Search size={16} />
+                <input value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Tìm tên nhân sự…" />
+              </label>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => void exportTeamSchedule()}
+                disabled={exporting || sortedTeam.length === 0}
+              >
+                {exporting ? <LoaderCircle className={styles.spinner} size={16} /> : <Download size={16} />}
+                {exporting ? 'Đang xuất…' : 'Xuất Excel'}
+              </button>
+            </div>
           </div>
           <div className={styles.teamTableScroll}>
             <table className={styles.teamTable}>

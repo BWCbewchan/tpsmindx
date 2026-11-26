@@ -5,6 +5,7 @@ import { useQueryState } from '@/lib/use-query-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CenterCombobox } from '@/components/facility-evaluation/CenterCombobox'
+import { FacilityEvaluationSelect } from '@/components/facility-evaluation/FacilityEvaluationSelect'
 import { Modal } from '@/components/ui/modal'
 import {
   Table,
@@ -26,7 +27,6 @@ import {
 } from '@/lib/facility-evaluation'
 import { cn } from '@/lib/utils'
 import {
-  AlertCircle,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -52,16 +52,6 @@ type CenterOption = {
   displayName: string
   shortCode: string | null
   region: string | null
-}
-
-type RecipientOption = {
-  id: string
-  centerId: number
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  source: string
 }
 
 type LeaderOption = {
@@ -114,12 +104,16 @@ type FacilityEvaluationPayload = {
   error?: string
   formMonth?: string
   centers?: CenterOption[]
-  recipients?: RecipientOption[]
   leaders?: LeaderOption[]
   records?: FacilityEvaluationRecord[]
   publicForms?: PublicFormOption[]
-  recipientDataReady?: boolean
 }
+
+const recipientRoleOptions = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.map((role) => ({
+  value: role,
+  label: role,
+  description: 'Vai trò người đánh giá',
+}))
 
 const initialScores = () =>
   Object.fromEntries(
@@ -171,6 +165,22 @@ function cleanPersonName(value: unknown): string {
   return name || String(value ?? '').trim()
 }
 
+function recipientDisplayName(record: FacilityEvaluationRecord): string {
+  const name = cleanPersonName(record.recipientName)
+  return normalizeSearchText(name) === normalizeSearchText(record.recipientRoleCode)
+    ? record.recipientRoleCode
+    : name
+}
+
+function recipientMetaText(record: FacilityEvaluationRecord): string {
+  const nameIsRole =
+    normalizeSearchText(record.recipientName) ===
+    normalizeSearchText(record.recipientRoleCode)
+  return [nameIsRole ? '' : record.recipientRoleCode, record.recipientEmail]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function ScoreRadio({
   criterionKey,
   value,
@@ -214,15 +224,14 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
   const [selectedMonth, setSelectedMonth] = useQueryState<string>('month', '')
   const [historyMonth, setHistoryMonth] = useState(currentMonthKey)
   const [centers, setCenters] = useState<CenterOption[]>([])
-  const [recipients, setRecipients] = useState<RecipientOption[]>([])
   const [leaders, setLeaders] = useState<LeaderOption[]>([])
   const [records, setRecords] = useState<FacilityEvaluationRecord[]>([])
   const [publicForms, setPublicForms] = useState<PublicFormOption[]>([])
-  const [recipientDataReady, setRecipientDataReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [creatingPublicForm, setCreatingPublicForm] = useState(false)
+  const [updatingPublicFormId, setUpdatingPublicFormId] = useState<number | null>(null)
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [selectedDetailRecord, setSelectedDetailRecord] =
     useState<FacilityEvaluationRecord | null>(null)
@@ -231,9 +240,7 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
   const [historySearch, setHistorySearch] = useQueryState<string>('historySearch', '')
 
   const [selectedCenterId, setSelectedCenterId] = useState('')
-  const [selectedRecipientId, setSelectedRecipientId] = useState('')
-  const [manualRecipientName, setManualRecipientName] = useState('')
-  const [manualRecipientRole, setManualRecipientRole] = useState('CSL')
+  const [selectedRecipientRole, setSelectedRecipientRole] = useState('')
   const [selectedLeaderId, setSelectedLeaderId] = useState('')
   const [scores, setScores] = useState<Record<string, number>>(initialScores)
   const [improvementNote, setImprovementNote] = useState('')
@@ -247,50 +254,41 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
     [centers, selectedCenterId],
   )
 
-  const filteredRecipients = useMemo(
-    () =>
-      recipients.filter(
-        (recipient) => String(recipient.centerId) === selectedCenterId,
-      ),
-    [recipients, selectedCenterId],
-  )
-
   const filteredLeaders = useMemo(
     () =>
       leaders.filter((leader) => String(leader.centerId) === selectedCenterId),
     [leaders, selectedCenterId],
   )
 
-  const selectedRecipient = useMemo(
-    () =>
-      filteredRecipients.find((recipient) => recipient.id === selectedRecipientId) ??
-      null,
-    [filteredRecipients, selectedRecipientId],
-  )
-
   const selectedLeader = useMemo(
     () => filteredLeaders.find((leader) => leader.id === selectedLeaderId) ?? null,
     [filteredLeaders, selectedLeaderId],
+  )
+  const leaderOptions = useMemo(
+    () =>
+      filteredLeaders.map((leader) => ({
+        value: leader.id,
+        label: leader.fullName,
+        description:
+          leader.roleName && leader.roleName !== leader.roleCode
+            ? `${leader.roleCode} · ${leader.roleName}`
+            : leader.roleCode,
+      })),
+    [filteredLeaders],
   )
 
   const scoreValues = FACILITY_EVALUATION_CRITERIA.map(
     (criterion) => Number(scores[criterion.key]) || 0,
   )
   const missingScoreCount = scoreValues.filter((score) => score < 1 || score > 5).length
-  const usingManualRecipient = Boolean(selectedCenterId && filteredRecipients.length === 0)
 
   const canSubmit = Boolean(
     selectedCenter &&
       selectedLeader &&
+      selectedRecipientRole &&
       improvementNote.trim() &&
-      missingScoreCount === 0 &&
-      (selectedRecipient ||
-        (usingManualRecipient && manualRecipientName.trim() && manualRecipientRole)),
+      missingScoreCount === 0,
   )
-
-  const recipientLabel = useCallback((recipient: RecipientOption) => {
-    return `${cleanPersonName(recipient.fullName)} - ${recipient.roleCode}`
-  }, [])
 
   const hasHistoryFilters = Boolean(
     historyMonth !== currentMonthKey ||
@@ -408,9 +406,7 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
 
   const resetEvaluationForm = useCallback(() => {
     setSelectedCenterId('')
-    setSelectedRecipientId('')
-    setManualRecipientName('')
-    setManualRecipientRole('CSL')
+    setSelectedRecipientRole('')
     setSelectedLeaderId('')
     setScores(initialScores())
     setImprovementNote('')
@@ -433,11 +429,9 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
 
         const nextCenters = data.centers || []
         setCenters(nextCenters)
-        setRecipients(data.recipients || [])
         setLeaders(data.leaders || [])
         setRecords(data.records || [])
         setPublicForms(data.publicForms || [])
-        setRecipientDataReady(Boolean(data.recipientDataReady))
         setSelectedCenterId((current) =>
           nextCenters.some((center) => String(center.id) === current) ? current : '',
         )
@@ -462,18 +456,12 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
 
   useEffect(() => {
     if (
-      selectedRecipientId &&
-      !filteredRecipients.some((recipient) => recipient.id === selectedRecipientId)
-    ) {
-      setSelectedRecipientId('')
-    }
-    if (
       selectedLeaderId &&
       !filteredLeaders.some((leader) => leader.id === selectedLeaderId)
     ) {
       setSelectedLeaderId('')
     }
-  }, [filteredLeaders, filteredRecipients, selectedLeaderId, selectedRecipientId])
+  }, [filteredLeaders, selectedLeaderId])
 
   async function createPublicFormLink() {
     if (!selectedMonth) {
@@ -523,6 +511,46 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
     }
   }
 
+  async function setPublicFormStatus(form: PublicFormOption, isActive: boolean) {
+    setUpdatingPublicFormId(form.id)
+    try {
+      const response = await fetch('/api/admin/quan-ly-qc/facility-evaluations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(token),
+        },
+        body: JSON.stringify({
+          action: 'set_public_form_status',
+          formId: form.id,
+          isActive,
+        }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || result.success === false || !result.publicForm) {
+        throw new Error(result.error || 'Không thể cập nhật trạng thái form')
+      }
+
+      const updated = result.publicForm as PublicFormOption
+      setPublicForms((current) =>
+        current.map((item) => {
+          if (item.id === updated.id) return updated
+          if (updated.isActive && item.formMonth === updated.formMonth) {
+            return { ...item, isActive: false }
+          }
+          return item
+        }),
+      )
+      toast.success(updated.isActive ? 'Đã bật form' : 'Đã tắt form')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Không thể cập nhật trạng thái form',
+      )
+    } finally {
+      setUpdatingPublicFormId(null)
+    }
+  }
+
   async function openForm() {
     const publicForm = await createPublicFormLink()
     if (!publicForm) return
@@ -547,9 +575,7 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
         body: JSON.stringify({
           formMonth: selectedMonth || dataMonth,
           centerId: selectedCenter?.id,
-          recipientId: selectedRecipient?.id || '',
-          manualRecipientName: usingManualRecipient ? manualRecipientName : '',
-          manualRecipientRole: usingManualRecipient ? manualRecipientRole : '',
+          recipientRole: selectedRecipientRole,
           leaderId: selectedLeader?.id,
           scores,
           improvementNote,
@@ -579,11 +605,11 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-gray-100 bg-gray-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-base font-bold text-gray-950">
-              Quản lý điểm đánh giá cơ sở
-            </h2>
+            <h1 className="text-base font-bold text-gray-950">
+              Phiếu đánh giá cơ sở
+            </h1>
             <p className="mt-1 text-xs text-gray-500">
-              Tạo link public để CM/CSL gửi đánh giá leader theo cơ sở và khu vực.
+              Tạo link public để CM/CSL đánh giá leader theo phân quyền cơ sở trên TPS.
             </p>
           </div>
 
@@ -677,6 +703,7 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
                 <TableHead>Tháng</TableHead>
                 <TableHead>Link public</TableHead>
                 <TableHead>Ngày tạo</TableHead>
+                <TableHead>Trạng thái</TableHead>
                 <TableHead className="text-right">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
@@ -698,26 +725,62 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
                     {formatDateTime(form.createdAt)}
                   </TableCell>
                   <TableCell>
+                    <div className="flex items-center gap-2">
+                      {updatingPublicFormId === form.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-[#a1001f]" />
+                      ) : null}
+                      <label className="relative inline-flex min-h-9 cursor-pointer items-center">
+                        <input
+                          type="checkbox"
+                          className="peer sr-only"
+                          aria-label={`${form.isActive ? 'Tắt' : 'Bật'} form ${formatVietnamMonthLabel(form.formMonth)}`}
+                          checked={form.isActive}
+                          disabled={updatingPublicFormId !== null}
+                          onChange={(event) =>
+                            void setPublicFormStatus(form, event.target.checked)
+                          }
+                        />
+                        <span className="relative h-6 w-11 rounded-full bg-gray-200 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-transform after:content-[''] peer-checked:bg-[#a1001f] peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#a1001f]/30 peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60" />
+                      </label>
+                      <span
+                        className={cn(
+                          'text-xs font-bold',
+                          form.isActive ? 'text-emerald-700' : 'text-gray-500',
+                        )}
+                      >
+                        {form.isActive ? 'Đang bật' : 'Đã tắt'}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
                     <div className="flex justify-end gap-2">
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         onClick={() => copyPublicLink(form.publicUrl)}
+                        disabled={!form.isActive}
                         className="h-9 border-[#a1001f]/30 text-[#a1001f] hover:bg-[#a1001f]/5"
                       >
                         <Copy className="h-4 w-4" />
                         Copy
                       </Button>
-                      <a
-                        href={form.publicUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-3 text-sm font-bold text-white transition-colors hover:bg-[#870019]"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                        Mở
-                      </a>
+                      {form.isActive ? (
+                        <a
+                          href={form.publicUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-3 text-sm font-bold text-white transition-colors hover:bg-[#870019] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a1001f]/30 focus-visible:ring-offset-2"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          Mở
+                        </a>
+                      ) : (
+                        <Button type="button" size="sm" disabled className="h-9">
+                          <ExternalLink className="h-4 w-4" />
+                          Mở
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -730,21 +793,6 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
           </div>
         )}
       </div>
-
-      {!recipientDataReady && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <p className="font-bold">Chưa tìm thấy dữ liệu CM/CSL.</p>
-              <p className="mt-0.5 text-xs leading-relaxed">
-                Dropdown người nhận đang đọc từ LMS theo cơ sở đã chọn.
-                Trong lúc chờ dữ liệu CM/CSL, form cho phép nhập người nhận tạm thời để test luồng.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {isFormOpen && (
         <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -787,52 +835,18 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
                 <div className="max-w-xl">
                   <div>
                     <label className="text-xs font-bold uppercase tracking-wide text-gray-500">
-                      Tên CM/CSL
+                      Vai trò người đánh giá
                     </label>
-                    {filteredRecipients.length > 0 ? (
-                      <select
-                        value={selectedRecipientId}
-                        onChange={(event) => setSelectedRecipientId(event.target.value)}
-                        disabled={!selectedCenterId}
-                        className="mt-1 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                      >
-                        <option value="">Chọn CM/CSL</option>
-                        {filteredRecipients.map((recipient) => (
-                          <option key={recipient.id} value={recipient.id}>
-                            {recipientLabel(recipient)}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <div className="mt-1 space-y-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 p-3">
-                        <p className="text-xs font-semibold text-amber-900">
-                          {selectedCenterId
-                            ? 'Cơ sở này chưa có CM/CSL trong dữ liệu.'
-                            : 'Vui lòng chọn cơ sở trước.'}
-                        </p>
-                        {selectedCenterId && (
-                          <>
-                            <input
-                              value={manualRecipientName}
-                              onChange={(event) => setManualRecipientName(event.target.value)}
-                              placeholder="Nhập tên người nhận tạm thời"
-                              className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15"
-                            />
-                            <select
-                              value={manualRecipientRole}
-                              onChange={(event) => setManualRecipientRole(event.target.value)}
-                              className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15"
-                            >
-                              {FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.map((role) => (
-                                <option key={role} value={role}>
-                                  {role}
-                                </option>
-                              ))}
-                            </select>
-                          </>
-                        )}
-                      </div>
-                    )}
+                    <FacilityEvaluationSelect
+                      value={selectedRecipientRole}
+                      onChange={setSelectedRecipientRole}
+                      options={recipientRoleOptions}
+                      placeholder={selectedCenterId ? 'Chọn vai trò' : 'Chọn cơ sở trước'}
+                      disabled={!selectedCenterId}
+                      ariaLabel="Vai trò người đánh giá"
+                      icon={<UserRoundCheck className="h-4 w-4" />}
+                      className="mt-1"
+                    />
                   </div>
                 </div>
 
@@ -840,24 +854,20 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
                   <label className="text-xs font-bold uppercase tracking-wide text-gray-500">
                     Leader khu vực
                   </label>
-                  <select
+                  <FacilityEvaluationSelect
                     value={selectedLeaderId}
-                    onChange={(event) => setSelectedLeaderId(event.target.value)}
+                    onChange={setSelectedLeaderId}
+                    options={leaderOptions}
+                    placeholder={selectedCenterId ? 'Chọn một leader' : 'Chọn cơ sở trước'}
                     disabled={!selectedCenterId}
-                    className="mt-1 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                  >
-                    <option value="">
-                      {selectedCenterId ? 'Chọn một leader' : 'Chọn cơ sở trước'}
-                    </option>
-                    {filteredLeaders.map((leader) => (
-                      <option key={leader.id} value={leader.id}>
-                        {leader.fullName} · {leader.roleCode}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Leader khu vực"
+                    icon={<UserRoundCheck className="h-4 w-4" />}
+                    className="mt-1"
+                    emptyMessage="Cơ sở này chưa được gán leader"
+                  />
                   {selectedCenter && filteredLeaders.length === 0 && (
                     <p className="mt-1 text-xs font-medium text-red-600">
-                      Chưa tìm thấy RL/CL/AL/TC thuộc khu vực của cơ sở này.
+                      Chưa tìm thấy RL/CL/AL/TC/TE được phân quyền tại cơ sở này.
                     </p>
                   )}
                 </div>
@@ -1065,12 +1075,13 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
                       </TableCell>
                       <TableCell>
                         <p className="text-sm font-semibold text-gray-900">
-                          {cleanPersonName(record.recipientName)}
+                          {recipientDisplayName(record)}
                         </p>
-                        <p className="text-[11px] text-gray-500">
-                          {record.recipientRoleCode}
-                          {record.recipientEmail ? ` · ${record.recipientEmail}` : ''}
-                        </p>
+                        {recipientMetaText(record) ? (
+                          <p className="text-[11px] text-gray-500">
+                            {recipientMetaText(record)}
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <p className="text-sm font-semibold text-gray-900">
@@ -1154,14 +1165,16 @@ export function FacilityEvaluationTab({ token }: { token: string | null }) {
 
               <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-                  Người tạo
+                  Người đánh giá
                 </p>
                 <p className="mt-1 text-sm font-black text-gray-950">
-                  {cleanPersonName(selectedDetailRecord.recipientName)} - {selectedDetailRecord.recipientRoleCode}
+                  {recipientDisplayName(selectedDetailRecord)}
                 </p>
-                <p className="text-xs text-gray-500">
-                  {selectedDetailRecord.recipientEmail || selectedDetailRecord.recipientRoleName}
-                </p>
+                {recipientMetaText(selectedDetailRecord) ? (
+                  <p className="text-xs text-gray-500">
+                    {recipientMetaText(selectedDetailRecord)}
+                  </p>
+                ) : null}
               </div>
 
               <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3">

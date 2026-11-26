@@ -1133,6 +1133,15 @@
 .panelHeading h2 { margin: 4px 0 0; font-family: var(--font-exo); font-size: 1.08rem; font-weight: 600; letter-spacing: -0.025em; }
 .panelHeading p { margin: 5px 0 0; color: var(--schedule-muted); font-size: 0.67rem; line-height: 1.5; }
 
+.teamHeadingActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.teamHeadingActions .secondaryButton { white-space: nowrap; }
+
 .autoSaveBadge,
 .rulesStamp {
   display: inline-flex;
@@ -1449,6 +1458,9 @@
   .registerFooter { align-items: stretch; flex-direction: column; }
   .registerFooter .primaryButton { justify-content: center; }
   .teamSearch { width: 100%; }
+  .teamHeadingActions { width: 100%; flex-wrap: wrap; }
+  .teamHeadingActions .teamSearch { flex: 1 1 240px; }
+  .teamHeadingActions .secondaryButton { flex: 0 0 auto; }
   .shiftRuleGrid { grid-template-columns: 1fr; padding: 10px; }
   .commandActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .commandActions .primaryButton { display: none; }

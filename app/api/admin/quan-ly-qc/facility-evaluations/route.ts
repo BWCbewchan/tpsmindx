@@ -1,23 +1,19 @@
 import {
   FACILITY_EVALUATION_ALLOWED_ROLE_CODES,
   FACILITY_EVALUATION_CRITERIA,
-  FACILITY_EVALUATION_LEADER_ROLE_CODES,
   FACILITY_EVALUATION_RECIPIENT_ROLE_CODES,
   convertFacilityScoreToTen,
   getVietnamMonthKey,
 } from '@/lib/facility-evaluation'
-import { fetchFacilityEvaluationLmsRecipients } from '@/lib/facility-evaluation-lms'
+import {
+  queryFacilityEvaluationLeaders,
+} from '@/lib/facility-evaluation-options'
 import {
   requireBearerDbRoles,
   requireBearerDbRolesMutation,
 } from '@/lib/auth-server'
 import { getAccessibleCenters, getAllActiveCenters } from '@/lib/center-access'
 import pool from '@/lib/db'
-import {
-  applyRefreshedCookies,
-  getOrRefreshLmsToken,
-  loginFallbackLmsAccount,
-} from '@/lib/lms-token-helper'
 import { randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -30,34 +26,6 @@ type CenterRow = {
   display_name?: string | null
   region: string | null
   email?: string | null
-}
-
-type RecipientOption = {
-  id: string
-  centerId: number
-  centerName: string
-  centerShortCode: string | null
-  centerRegion: string | null
-  code: string | null
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  source: 'lms_users' | 'manual'
-}
-
-type LeaderOption = {
-  id: string
-  centerId: number
-  centerName: string
-  centerShortCode: string | null
-  centerRegion: string | null
-  code: string
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  areas: string[]
 }
 
 type FacilityEvaluationAccess = {
@@ -90,73 +58,8 @@ function normalizeKey(value: unknown): string {
     .replace(/[^a-z0-9]+/g, '')
 }
 
-function splitAreaText(value: unknown): string[] {
-  return normalizeText(value)
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)))
-}
-
-function parseJsonAreas(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.map((item) => normalizeText(item)).filter(Boolean)
-  }
-
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value)
-      if (Array.isArray(parsed)) {
-        return parsed.map((item) => normalizeText(item)).filter(Boolean)
-      }
-    } catch {
-      return []
-    }
-  }
-
-  return []
-}
-
-function parseAreas(row: { area?: unknown; areas?: unknown }): string[] {
-  const jsonAreas = parseJsonAreas(row.areas)
-  if (jsonAreas.length > 0) return uniqueStrings(jsonAreas)
-  return uniqueStrings(splitAreaText(row.area))
-}
-
 function isMonthKey(value: string): boolean {
   return /^\d{4}-\d{2}$/.test(value)
-}
-
-function centerMatchesLeader(center: CenterRow, leader: {
-  center?: unknown
-  area?: unknown
-  areas?: unknown
-}): boolean {
-  const jsonAreaKeys = parseJsonAreas(leader.areas).map(normalizeKey)
-  const areaKeys = jsonAreaKeys.length
-    ? jsonAreaKeys
-    : splitAreaText(leader.area).map(normalizeKey)
-  const regionKey = normalizeKey(center.region)
-  if (regionKey && areaKeys.includes(regionKey)) return true
-
-  if (jsonAreaKeys.length > 0) return false
-
-  const leaderCenter = normalizeKey(leader.center)
-  if (!leaderCenter) return false
-
-  const candidates = [
-    center.full_name,
-    center.display_name,
-    center.short_code,
-    center.region,
-  ].map(normalizeKey).filter(Boolean)
-
-  return candidates.some(
-    (candidate) => leaderCenter.includes(candidate) || candidate.includes(leaderCenter),
-  )
 }
 
 function centerTokens(center: CenterRow): string[] {
@@ -265,7 +168,7 @@ async function queryPublicForms(month?: string): Promise<PublicFacilityEvaluatio
     const result = await pool.query(
       `SELECT id, form_month, public_token, created_by_email, created_at, is_active
        FROM facility_evaluation_forms
-       WHERE form_month = $1 AND is_active = true
+       WHERE form_month = $1
        ORDER BY created_at DESC`,
       [month],
     )
@@ -275,19 +178,32 @@ async function queryPublicForms(month?: string): Promise<PublicFacilityEvaluatio
   const result = await pool.query(
     `SELECT id, form_month, public_token, created_by_email, created_at, is_active
      FROM facility_evaluation_forms
-     WHERE is_active = true
      ORDER BY form_month DESC, created_at DESC
      LIMIT 100`,
   )
   return result.rows as PublicFacilityEvaluationFormRow[]
 }
 
+async function queryActivePublicForm(
+  month: string,
+): Promise<PublicFacilityEvaluationFormRow | null> {
+  const result = await pool.query(
+    `SELECT id, form_month, public_token, created_by_email, created_at, is_active
+     FROM facility_evaluation_forms
+     WHERE form_month = $1 AND is_active = true
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [month],
+  )
+  return (result.rows[0] as PublicFacilityEvaluationFormRow | undefined) ?? null
+}
+
 async function getOrCreatePublicForm(
   month: string,
   createdByEmail: string,
 ): Promise<PublicFacilityEvaluationFormRow> {
-  const existing = await queryPublicForms(month)
-  if (existing[0]) return existing[0]
+  const existing = await queryActivePublicForm(month)
+  if (existing) return existing
 
   try {
     const result = await pool.query(
@@ -303,8 +219,8 @@ async function getOrCreatePublicForm(
     return result.rows[0] as PublicFacilityEvaluationFormRow
   } catch (error: any) {
     if (error?.code === '23505') {
-      const afterConflict = await queryPublicForms(month)
-      if (afterConflict[0]) return afterConflict[0]
+      const afterConflict = await queryActivePublicForm(month)
+      if (afterConflict) return afterConflict
     }
     throw error
   }
@@ -338,39 +254,22 @@ async function resolveFacilityEvaluationAccess(
     })
   }
 
-  const leaderRoles = await pool.query(
-    `SELECT UPPER(role_code::text) AS role_code
-     FROM teaching_leaders
-     WHERE LOWER(TRIM(email)) = $1
-       AND status IS DISTINCT FROM 'Deactive'`,
-    [normalized],
-  )
-  leaderRoles.rows.forEach((row: { role_code: string }) => {
-    if (row.role_code) roleCodes.add(row.role_code)
-  })
-
   const allowedRoleCodes = new Set(FACILITY_EVALUATION_ALLOWED_ROLE_CODES)
   const canUseByRole = Array.from(roleCodes).some((roleCode) =>
     allowedRoleCodes.has(roleCode as (typeof FACILITY_EVALUATION_ALLOWED_ROLE_CODES)[number]),
   )
-  const isHoTeaching =
-    normalized.includes('hoteaching') ||
-    normalized.includes('hr-teaching')
   const canViewAll =
     userRole === 'super_admin' ||
     userRole === 'admin' ||
-    isHoTeaching ||
     roleCodes.has('TM') ||
+    roleCodes.has('TEGL+') ||
     roleCodes.has('AD') ||
-    roleCodes.has('K12') ||
-    roleCodes.has('HOMINDX') ||
-    roleCodes.has('HO')
+    roleCodes.has('K12')
 
   return {
     allowed:
       userRole === 'super_admin' ||
       userRole === 'admin' ||
-      isHoTeaching ||
       canUseByRole,
     canViewAll,
     roleCodes: Array.from(roleCodes).sort(),
@@ -386,93 +285,6 @@ async function getCentersForAccess(
     return filterFacilityEvaluationCenters((await getAllActiveCenters()) as CenterRow[])
   }
   return filterFacilityEvaluationCenters((await getAccessibleCenters(email)) as CenterRow[])
-}
-
-async function queryRecipients(
-  centers: CenterRow[],
-  authHeader?: string,
-): Promise<RecipientOption[]> {
-  return fetchFacilityEvaluationLmsRecipients(
-    centers,
-    authHeader,
-  ) as Promise<RecipientOption[]>
-}
-
-async function getLmsRecipientsForRequest(
-  request: NextRequest,
-  centers: CenterRow[],
-) {
-  let tokenSession = await getOrRefreshLmsToken(request)
-  let authHeader = tokenSession.token ? `Bearer ${tokenSession.token}` : undefined
-
-  try {
-    const recipients = await queryRecipients(centers, authHeader)
-    return { recipients, tokenSession }
-  } catch (error: any) {
-    console.warn(
-      '[facility-evaluations] LMS recipient lookup failed, retrying fallback:',
-      error?.message,
-    )
-    tokenSession = await loginFallbackLmsAccount()
-    authHeader = tokenSession.token ? `Bearer ${tokenSession.token}` : undefined
-    const recipients = await queryRecipients(centers, authHeader)
-    return { recipients, tokenSession }
-  }
-}
-
-async function queryLeaders(centers: CenterRow[]): Promise<LeaderOption[]> {
-  if (centers.length === 0) return []
-
-  const result = await pool.query(
-    `
-    SELECT code, full_name, email, role_code, role_name, center, area, areas, status
-    FROM teaching_leaders
-    WHERE UPPER(COALESCE(role_code, '')) = ANY($1::text[])
-      AND status IS DISTINCT FROM 'Deactive'
-    ORDER BY role_code, full_name
-    `,
-    [FACILITY_EVALUATION_LEADER_ROLE_CODES],
-  )
-
-  const roleOrder = new Map(
-    FACILITY_EVALUATION_LEADER_ROLE_CODES.map((roleCode, index) => [roleCode, index]),
-  )
-  const leaders: LeaderOption[] = []
-  const seen = new Set<string>()
-
-  result.rows.forEach((row: any) => {
-    centers.forEach((center) => {
-      if (!centerMatchesLeader(center, row)) return
-      const code = normalizeText(row.code)
-      const roleCode = normalizeText(row.role_code).toUpperCase()
-      const key = `${center.id}:${code}:${roleCode}`
-      if (seen.has(key)) return
-      seen.add(key)
-      leaders.push({
-        id: `leader:${code}:${roleCode}:${center.id}`,
-        centerId: Number(center.id),
-        centerName: center.full_name,
-        centerShortCode: center.short_code,
-        centerRegion: center.region,
-        code,
-        fullName: normalizeText(row.full_name),
-        email: normalizeText(row.email) || null,
-        roleCode,
-        roleName: normalizeText(row.role_name) || roleCode,
-        areas: parseAreas(row),
-      })
-    })
-  })
-
-  return leaders.sort((a, b) => {
-    const centerCompare = a.centerName.localeCompare(b.centerName, 'vi')
-    if (centerCompare !== 0) return centerCompare
-    const roleCompare =
-      (roleOrder.get(a.roleCode as any) ?? 99) -
-      (roleOrder.get(b.roleCode as any) ?? 99)
-    if (roleCompare !== 0) return roleCompare
-    return a.fullName.localeCompare(b.fullName, 'vi')
-  })
 }
 
 async function queryRecords(
@@ -532,28 +344,22 @@ export async function GET(request: NextRequest) {
       ? requestedMonth
       : getVietnamMonthKey()
     const centers = await getCentersForAccess(gate.sessionEmail, access)
-    const [recipientResult, leaders, records, publicForms] = await Promise.all([
-      getLmsRecipientsForRequest(request, centers),
-      queryLeaders(centers),
+    const [leaders, records, publicForms] = await Promise.all([
+      queryFacilityEvaluationLeaders(centers),
       queryRecords(formMonth, centers, access, gate.sessionEmail),
       queryPublicForms(),
     ])
-    const { recipients, tokenSession } = recipientResult
 
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
       formMonth,
       access,
       centers: centers.map(mapCenter),
-      recipients,
       leaders,
       records,
       publicForms: publicForms.map((form) => mapPublicForm(form, request)),
       criteria: FACILITY_EVALUATION_CRITERIA,
-      recipientDataReady: recipients.length > 0,
     })
-    applyRefreshedCookies(response, tokenSession)
-    return response
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Không thể tải dữ liệu đánh giá cơ sở'
@@ -601,14 +407,76 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    if (action === 'set_public_form_status') {
+      const formId = Number(body?.formId)
+      const isActive = body?.isActive === true
+      if (!Number.isInteger(formId) || formId <= 0) {
+        return NextResponse.json(
+          { success: false, error: 'Form không hợp lệ' },
+          { status: 400 },
+        )
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const currentResult = await client.query(
+          `SELECT id, form_month, public_token, created_by_email, created_at, is_active
+           FROM facility_evaluation_forms
+           WHERE id = $1
+           FOR UPDATE`,
+          [formId],
+        )
+        const current = currentResult.rows[0] as
+          | PublicFacilityEvaluationFormRow
+          | undefined
+        if (!current) {
+          await client.query('ROLLBACK')
+          return NextResponse.json(
+            { success: false, error: 'Không tìm thấy form cần cập nhật' },
+            { status: 404 },
+          )
+        }
+
+        if (isActive) {
+          await client.query(
+            `UPDATE facility_evaluation_forms
+             SET is_active = false, updated_at = CURRENT_TIMESTAMP
+             WHERE form_month = $1 AND id <> $2 AND is_active = true`,
+            [current.form_month, formId],
+          )
+        }
+
+        const updatedResult = await client.query(
+          `UPDATE facility_evaluation_forms
+           SET is_active = $2, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1
+           RETURNING id, form_month, public_token, created_by_email, created_at, is_active`,
+          [formId, isActive],
+        )
+        await client.query('COMMIT')
+
+        return NextResponse.json({
+          success: true,
+          publicForm: mapPublicForm(
+            updatedResult.rows[0] as PublicFacilityEvaluationFormRow,
+            request,
+          ),
+        })
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    }
+
     const formMonth = isMonthKey(formMonthRaw) ? formMonthRaw : getVietnamMonthKey()
 
     const centerId = Number(body?.centerId)
-    const recipientId = normalizeText(body?.recipientId)
     const leaderId = normalizeText(body?.leaderId)
     const improvementNote = normalizeText(body?.improvementNote).slice(0, 10000)
-    const manualRecipientName = normalizeText(body?.manualRecipientName).slice(0, 255)
-    const manualRecipientRole = normalizeText(body?.manualRecipientRole)
+    const recipientRole = normalizeText(body?.recipientRole || body?.manualRecipientRole)
       .toUpperCase()
       .slice(0, 20)
 
@@ -630,46 +498,17 @@ export async function POST(request: NextRequest) {
     const selectedCenter = centers.find((center) => Number(center.id) === centerId)!
     const centerKeySet = new Set(centerTokens(selectedCenter))
 
-    const [recipientResult, leaders] = await Promise.all([
-      getLmsRecipientsForRequest(request, centers),
-      queryLeaders(centers),
-    ])
-    const { recipients } = recipientResult
-    const selectedRecipient = recipients.find(
-      (recipient) =>
-        recipient.id === recipientId &&
-        recipient.centerId === centerId,
+    const allowedRecipientRole = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.includes(
+      recipientRole as (typeof FACILITY_EVALUATION_RECIPIENT_ROLE_CODES)[number],
     )
-    let recipient: RecipientOption | null = selectedRecipient ?? null
-
-    if (!recipient) {
-      const allowedManualRole = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.includes(
-        manualRecipientRole as (typeof FACILITY_EVALUATION_RECIPIENT_ROLE_CODES)[number],
+    if (!allowedRecipientRole) {
+      return NextResponse.json(
+        { success: false, error: 'Vui lòng chọn vai trò CM hoặc CSL' },
+        { status: 400 },
       )
-      if (!manualRecipientName || !allowedManualRole) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Vui lòng chọn CM/CSL hoặc nhập người nhận tạm thời hợp lệ',
-          },
-          { status: 400 },
-        )
-      }
-
-      recipient = {
-        id: `manual:${normalizeKey(manualRecipientName)}:${manualRecipientRole}:${centerId}`,
-        centerId,
-        centerName: selectedCenter.full_name,
-        centerShortCode: selectedCenter.short_code,
-        centerRegion: selectedCenter.region,
-        code: null,
-        fullName: manualRecipientName,
-        email: null,
-        roleCode: manualRecipientRole,
-        roleName: manualRecipientRole,
-        source: 'manual',
-      }
     }
+
+    const leaders = await queryFacilityEvaluationLeaders(centers)
 
     const leader = leaders.find(
       (item) => item.id === leaderId && item.centerId === centerId,
@@ -754,11 +593,11 @@ export async function POST(request: NextRequest) {
         selectedCenter.full_name,
         selectedCenter.short_code || null,
         selectedCenter.region || null,
-        recipient.id,
-        recipient.fullName,
-        recipient.email,
-        recipient.roleCode,
-        recipient.roleName,
+        `role:${recipientRole}:${centerId}`,
+        recipientRole,
+        null,
+        recipientRole,
+        recipientRole,
         leader.code,
         leader.fullName,
         leader.email,
@@ -780,7 +619,7 @@ export async function POST(request: NextRequest) {
           criteria: answers,
           criterion6: improvementNote,
           centerTokens: Array.from(centerKeySet),
-          recipientSource: recipient.source,
+          recipientSource: 'role_selection',
         }),
         gate.sessionEmail,
       ],

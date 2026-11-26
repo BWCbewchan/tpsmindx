@@ -224,10 +224,18 @@
     "is_active": true
   },
   {
+    "route_path": "/admin/phieu-danh-gia-co-so",
+    "label": "Phiếu đánh giá cơ sở",
+    "group_name": "Quản lý Giáo viên & Vận hành",
+    "sort_order": 25,
+    "description": "Tạo link public và theo dõi phiếu CM/CSL đánh giá leader theo cơ sở TPS",
+    "is_active": true
+  },
+  {
     "route_path": "/admin/phieu-danh-gia-giao-vien",
     "label": "Phiếu đánh giá giáo viên",
     "group_name": "Quản lý Giáo viên & Vận hành",
-    "sort_order": 25,
+    "sort_order": 26,
     "description": "Theo dõi phiếu LMS, Google Forms và Teacher Point tại buổi 4/8",
     "is_active": true
   },

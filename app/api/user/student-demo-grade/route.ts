@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     // Nếu không truyền studentId, trả về danh sách tóm tắt tất cả học viên đã có điểm trong lớp
     if (!studentId) {
       const summaryQuery = `
-        SELECT
+        SELECT 
           student_id AS "studentId",
           total_score AS "totalScore",
           max_possible_score AS "maxPossibleScore",
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     }
 
     const query = `
-      SELECT
+      SELECT 
         id,
         class_id AS "classId",
         student_id AS "studentId",
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
         updated_by_name = EXCLUDED.updated_by_name,
         updated_by_email = EXCLUDED.updated_by_email,
         updated_at = CURRENT_TIMESTAMP
-      RETURNING
+      RETURNING 
         id,
         class_id AS "classId",
         student_id AS "studentId",

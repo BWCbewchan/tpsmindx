@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
         ))
         OR
         (r.type = 'common' AND (
-          r.apply_to_all_courses = true
+          r.apply_to_all_courses = true 
           OR ($1 <> '' AND (rc.course_id = $1 OR rc.course_code = $1))
           OR ($2 <> '' AND (
             LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2))
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
           ))
         ))
       )
-      ORDER BY
+      ORDER BY 
         CASE WHEN r.type = 'course' THEN 1 ELSE 2 END,
         r.id ASC,
         i.order_index ASC,
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
     const legacyQuery = `
       SELECT id, course_id, course_name, course_code, group_name, content, max_score, order_index, 'course' AS rubric_type
       FROM course_grading_criteria
-      WHERE
+      WHERE 
         ($1 <> '' AND course_id = $1)
         OR ($2 <> '' AND (
           LOWER(TRIM(course_name)) = LOWER(TRIM($2))

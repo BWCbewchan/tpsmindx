@@ -123,8 +123,8 @@ export async function PATCH(
     // Cập nhật thông tin cơ bản nếu có
     if (name !== undefined || description !== undefined || applyToAllCourses !== undefined) {
       await client.query(
-        `UPDATE grading_rubrics
-         SET
+        `UPDATE grading_rubrics 
+         SET 
            name = COALESCE($1, name),
            description = COALESCE($2, description),
            apply_to_all_courses = COALESCE($3, apply_to_all_courses),

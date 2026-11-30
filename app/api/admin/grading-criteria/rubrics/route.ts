@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const typeFilter = searchParams.get('type'); // 'course' | 'common' | null
 
     const query = `
-      SELECT
+      SELECT 
         r.id,
         r.name,
         r.type,
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
     if (rubricId) {
       // Cập nhật rubric đã có
       await client.query(
-        `UPDATE grading_rubrics
+        `UPDATE grading_rubrics 
          SET name = $1, type = $2, description = $3, apply_to_all_courses = $4, updated_at = CURRENT_TIMESTAMP
          WHERE id = $5`,
         [finalName, type, description, Boolean(applyToAllCourses), rubricId]

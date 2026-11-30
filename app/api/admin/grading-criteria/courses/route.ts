@@ -117,9 +117,9 @@ export async function GET(request: NextRequest) {
 
     // 3. Truy vấn database để đếm số tiêu chí đã lưu theo course_id
     const criteriaStatsRes = await pool.query(`
-      SELECT
-        course_id,
-        COUNT(id)::int AS criteria_count,
+      SELECT 
+        course_id, 
+        COUNT(id)::int AS criteria_count, 
         SUM(max_score)::numeric AS total_max_score,
         COUNT(DISTINCT group_name)::int AS group_count,
         MAX(updated_at) AS last_updated_at

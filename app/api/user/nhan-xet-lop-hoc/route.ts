@@ -994,7 +994,16 @@ function buildLmsAreaContent(area: any, value: any): string {
 
   if (type === 'CHECKPOINT' && value?.checkpoint) {
     const checkpoint = value.checkpoint;
-    return `Điểm thực hành: ${checkpoint.practiceScore}\n    <p>Điểm trắc nghiệm: ${checkpoint.checkpointScore}</p>`;
+    const questions = asAreaList(checkpoint.checkpointQuestions)
+      .map((question) =>
+        `<li>${escapeHtml(question?.title)}: ${escapeHtml(question?.result ? question?.score : 0)} điểm</li>`,
+      )
+      .join('');
+    return [
+      `<p>Điểm thực hành: ${escapeHtml(checkpoint.practiceScore)}</p>`,
+      `<p>Điểm trắc nghiệm: ${escapeHtml(checkpoint.checkpointScore)}</p>`,
+      questions ? `<ul>${questions}</ul>` : '',
+    ].join('');
   }
 
   if (type === 'DEMO' && Array.isArray(value?.demoQuestions)) {

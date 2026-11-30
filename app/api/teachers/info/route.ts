@@ -63,6 +63,10 @@ export const GET = withApiProtection(async (request: NextRequest) => {
         conditions.push(`
         LOWER(TRIM(work_email)) = LOWER(TRIM($${params.length}))
         OR LOWER(TRIM("Work email")) = LOWER(TRIM($${params.length}))
+        OR LOWER(TRIM(COALESCE(personal_email, ''))) = LOWER(TRIM($${params.length}))
+        OR LOWER(TRIM(COALESCE(code, ''))) = LOWER(TRIM(SPLIT_PART($${params.length}, '@', 1)))
+        OR LOWER(TRIM(COALESCE(user_name, ''))) = LOWER(TRIM(SPLIT_PART($${params.length}, '@', 1)))
+        OR LOWER(TRIM(COALESCE("User name", ''))) = LOWER(TRIM(SPLIT_PART($${params.length}, '@', 1)))
       `);
       }
 
@@ -97,15 +101,36 @@ export const GET = withApiProtection(async (request: NextRequest) => {
         }
       }
     } else {
+      // Email param is the requested identity, but a regular user may only resolve
+      // their own session email. The frontend can pass a cached/aliased email, so
+      // reject a mismatch explicitly instead of silently querying another profile.
+      if (emailParam && emailParam !== sessionEmail.trim().toLowerCase()) {
+        return NextResponse.json(
+          { success: false, error: "Chỉ được xem hồ sơ gắn với tài khoản đang đăng nhập" },
+          { status: 403 },
+        );
+      }
+
+      const lookupEmail = emailParam || sessionEmail.trim().toLowerCase();
       result = await pool.query(
         `
         SELECT *
         FROM teachers
         WHERE LOWER(TRIM(work_email)) = LOWER(TRIM($1))
            OR LOWER(TRIM("Work email")) = LOWER(TRIM($1))
+           OR LOWER(TRIM(COALESCE(personal_email, ''))) = LOWER(TRIM($1))
+           OR LOWER(TRIM(COALESCE(code, ''))) = LOWER(TRIM(SPLIT_PART($1, '@', 1)))
+           OR LOWER(TRIM(COALESCE(user_name, ''))) = LOWER(TRIM(SPLIT_PART($1, '@', 1)))
+           OR LOWER(TRIM(COALESCE("User name", ''))) = LOWER(TRIM(SPLIT_PART($1, '@', 1)))
+        ORDER BY CASE
+          WHEN LOWER(TRIM(work_email)) = LOWER(TRIM($1)) THEN 0
+          WHEN LOWER(TRIM("Work email")) = LOWER(TRIM($1)) THEN 0
+          WHEN LOWER(TRIM(COALESCE(personal_email, ''))) = LOWER(TRIM($1)) THEN 1
+          ELSE 2
+        END
         LIMIT 1
       `,
-        [sessionEmail],
+        [lookupEmail],
       );
     }
 

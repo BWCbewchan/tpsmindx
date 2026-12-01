@@ -25,7 +25,7 @@ export const ONBOARDING_HEADERS = [
   "Rank K12 check",
 ] as const;
 
-function onboardingRows(csv: string): Record<string, string>[] {
+export function onboardingRows(csv: string): Record<string, string>[] {
   const rows: string[][] = []
   let row: string[] = [], cell = '', quoted = false
   for (let i = 0; i < csv.length; i++) {
@@ -63,11 +63,8 @@ export function findOnboardingMatches(csv: string, query: string): Record<string
 }
 
 async function fetchOnboardingCsv(): Promise<string> {
-  const url = process.env.TEACHER_ONBOARDING_CSV_URL?.trim()
-  if (!url) throw new Error('Nguồn dữ liệu giáo viên chưa được cấu hình')
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) })
-  if (!response.ok) throw new Error('Không thể kết nối nguồn dữ liệu giáo viên. Vui lòng thử lại sau.')
-  return response.text()
+  const { readTeacherSheetSnapshot } = await import('./teacher-sheet-snapshot')
+  return readTeacherSheetSnapshot('onboarding')
 }
 
 export async function loadTeacherOnboardingMatches(query: string) {

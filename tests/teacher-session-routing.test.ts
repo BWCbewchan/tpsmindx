@@ -61,7 +61,7 @@ test('database outage does not incorrectly classify a teacher as missing', () =>
       isAdmin: false,
       teacherSync: { foundInDatabase: false, dbUnavailable: true },
     }),
-    '/user/truyenthong',
+    '/checkdatasource',
   )
 })
 

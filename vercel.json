@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/teacher-sheet-sync",
+      "schedule": "0 2,5,8,11,14,17,20,23 * * *"
+    },
+    {
       "path": "/api/cron/birthdays-prewarm",
       "schedule": "0 20 * * 0"
     },

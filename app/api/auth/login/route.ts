@@ -1,8 +1,9 @@
+import { linkTeacherProfile } from '@/lib/link-teacher-profile'
 import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { logLoginFailed, logLoginSuccess } from '@/lib/audit-logger';
 import { checkAndRecordThreat, isIpBlocked } from '@/lib/brute-force-guard';
 import pool from '@/lib/db';
-import { checkTeacherExistsByEmailDetailed } from '@/lib/db-helpers';
+
 import { getJwtSecret } from '@/lib/jwt-secret';
 import { clientIpFromRequest, rateLimitOr429Async } from '@/lib/rate-limit-memory';
 import { setSessionCookieOnResponse } from '@/lib/session-cookie';
@@ -179,7 +180,7 @@ export async function POST(request: NextRequest) {
 
     const teacherSync =
       (access.role === 'teacher' || !access.found) && loginEmail
-        ? await checkTeacherExistsByEmailDetailed(loginEmail)
+        ? await linkTeacherProfile(loginEmail)
         : undefined;
 
     const edgeSessionJwt = jwt.sign(
@@ -205,6 +206,7 @@ export async function POST(request: NextRequest) {
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,
+            importedCode: teacherSync.importedCode,
             dbUnavailable: teacherSync.dbUnavailable,
           }
         : undefined,

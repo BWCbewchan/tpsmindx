@@ -1,3 +1,4 @@
+import { linkTeacherProfile } from '@/lib/link-teacher-profile'
 /**
  * ═══════════════════════════════════════════════════════════════════════
  * app/api/app-auth/login/route.ts — Đăng nhập bằng tài khoản nội bộ (admin/manager)
@@ -21,7 +22,7 @@
  *   - Cookie: httpOnly=true, secure=true (production), sameSite='lax'
  */
 import pool from '@/lib/db';
-import { checkTeacherExistsByEmailDetailed, isDatabaseUnavailableError } from '@/lib/db-helpers';
+import { isDatabaseUnavailableError } from '@/lib/db-helpers';
 import { getJwtSecret } from '@/lib/jwt-secret';
 import { clientIpFromRequest, rateLimitOr429Async } from '@/lib/rate-limit-memory';
 import { setSessionCookieOnResponse } from '@/lib/session-cookie';
@@ -173,11 +174,11 @@ export async function POST(request: NextRequest) {
 
 
     let teacherSync:
-      | { exists: boolean; dbUnavailable: boolean }
+      | Awaited<ReturnType<typeof linkTeacherProfile>>
       | undefined;
     if (user.role === 'teacher' && user.email) {
       try {
-        teacherSync = await checkTeacherExistsByEmailDetailed(
+        teacherSync = await linkTeacherProfile(
           String(user.email).trim().toLowerCase(),
         );
       } catch (teacherErr) {
@@ -198,6 +199,7 @@ export async function POST(request: NextRequest) {
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,
+            importedCode: teacherSync.importedCode,
             dbUnavailable: teacherSync.dbUnavailable,
           }
         : undefined,

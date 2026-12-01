@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { clearAppUserAccessCache } from '@/lib/app-user-access'
 import { DEFAULT_SCREEN_CATALOG_JSON } from '@/lib/default-screen-catalog';
 import { requireBearerDbRoles, requireBearerSuperAdmin } from '@/lib/auth-server';
 import { isManagementPermissionRoute } from '@/lib/admin-permission-routes';
@@ -83,6 +85,7 @@ export async function GET(request: NextRequest) {
 
 // POST: create a new screen
 export async function POST(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdmin(request);
     if (!gate.ok) return gate.response;
@@ -132,6 +135,7 @@ export async function POST(request: NextRequest) {
 
 // PATCH: update a screen
 export async function PATCH(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdmin(request);
     if (!gate.ok) return gate.response;
@@ -225,6 +229,7 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE: soft delete a screen
 export async function DELETE(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdmin(request);
     if (!gate.ok) return gate.response;

@@ -55,6 +55,7 @@ import {
 import { useRouter } from 'next/navigation'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
+import WorkMonthPicker from './components/WorkMonthPicker'
 import TeacherPortfolioTab from './components/TeacherPortfolioTab'
 
 // Cache for processed data
@@ -521,8 +522,8 @@ function formatSlotTime(raw: string): string {
   }).format(date)
 }
 
-function getCheckCongStatusLabel(status: string): 'Checked' | 'Unchecked' {
-  return status === 'CHECKED' ? 'Checked' : 'Unchecked'
+function getCheckCongStatusLabel(status: string): 'Đã xác nhận' | 'Chưa xác nhận' {
+  return status === 'CHECKED' ? 'Đã xác nhận' : 'Chưa xác nhận'
 }
 
 function getFeedbackStatusLabel(status?: string): string {
@@ -1955,7 +1956,7 @@ export default function Page1() {
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-gray-900">
-                      Công đã check của bạn
+                      Bảng công của bạn
                     </h3>
                     <p className="text-xs text-gray-500">
                       Chỉ hiển thị dữ liệu khớp email/username của tài khoản đang đăng nhập.
@@ -1964,9 +1965,9 @@ export default function Page1() {
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex rounded-lg border border-gray-200 bg-white p-1">
                       {[
-                        { value: 'all' as const, label: 'All' },
-                        { value: 'CHECKED' as const, label: 'Checked' },
-                        { value: 'UNCHECKED' as const, label: 'Unchecked' },
+                        { value: 'all' as const, label: 'Tất cả' },
+                        { value: 'CHECKED' as const, label: 'Đã xác nhận' },
+                        { value: 'UNCHECKED' as const, label: 'Chưa xác nhận' },
                       ].map((option) => (
                         <button
                           key={option.value}
@@ -1982,22 +1983,7 @@ export default function Page1() {
                         </button>
                       ))}
                     </div>
-                    <select
-                      value={checkCongMonth}
-                      onChange={(e) => setCheckCongMonth(e.target.value)}
-                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 sm:w-48"
-                    >
-                      <option value="latest">Tháng gần nhất</option>
-                      <option value="all">Tất cả dữ liệu</option>
-                      {(checkCongData?.availableMonths ?? []).map((value) => {
-                        const [year, monthValue] = value.split('-')
-                        return (
-                          <option key={value} value={value}>
-                            Tháng {Number(monthValue)}/{year}
-                          </option>
-                        )
-                      })}
-                    </select>
+                    <WorkMonthPicker months={checkCongData?.availableMonths ?? []} value={checkCongMonth} onChange={setCheckCongMonth} />
                   </div>
                 </div>
 
@@ -2050,7 +2036,7 @@ export default function Page1() {
                             : 'border-gray-200 hover:border-green-300'
                         }`}
                       >
-                        <div className="text-xs text-gray-500">Checked</div>
+                        <div className="text-xs text-gray-500">Đã xác nhận</div>
                         <div className="mt-1 text-2xl font-bold text-gray-950">
                           {checkCongData.summary.checkedRecords}
                         </div>
@@ -2064,13 +2050,13 @@ export default function Page1() {
                             : 'border-gray-200 hover:border-red-300'
                         }`}
                       >
-                        <div className="text-xs text-gray-500">Unchecked</div>
+                        <div className="text-xs text-gray-500">Chưa xác nhận</div>
                         <div className="mt-1 text-2xl font-bold text-gray-950">
                           {checkCongData.summary.uncheckedRecords}
                         </div>
                       </button>
                       <div className="rounded-lg border border-gray-200 bg-[#f3f3f3] p-3">
-                        <div className="text-xs text-gray-500">Giờ đã check</div>
+                        <div className="text-xs text-gray-500">Giờ đã xác nhận</div>
                         <div className="mt-1 text-2xl font-bold text-[#a1001f]">
                           {checkCongData.summary.totalEffectiveDuration.toFixed(1)}
                         </div>
@@ -2208,8 +2194,8 @@ export default function Page1() {
                                   }`}
                                 >
                                   {record.status === 'CHECKED'
-                                    ? 'Checked'
-                                    : 'Unchecked'}
+                                    ? 'Đã xác nhận'
+                                    : 'Chưa xác nhận'}
                                 </span>
                               </TableCell>
                             </TableRow>
@@ -2225,28 +2211,13 @@ export default function Page1() {
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-gray-900">
-                      Phản hồi công Unchecked
+                      Phản hồi ca chưa xác nhận
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Chỉ hiển thị những ca chưa check để bạn gửi yêu cầu kiểm tra lại.
+                      Chọn ca cần đối chiếu để gửi yêu cầu kiểm tra công.
                     </p>
                   </div>
-                  <select
-                    value={checkCongMonth}
-                    onChange={(e) => setCheckCongMonth(e.target.value)}
-                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 sm:w-48"
-                  >
-                    <option value="latest">Tháng gần nhất</option>
-                    <option value="all">Tất cả dữ liệu</option>
-                    {(checkCongData?.availableMonths ?? []).map((value) => {
-                      const [year, monthValue] = value.split('-')
-                      return (
-                        <option key={value} value={value}>
-                          Tháng {Number(monthValue)}/{year}
-                        </option>
-                      )
-                    })}
-                  </select>
+                  <WorkMonthPicker months={checkCongData?.availableMonths ?? []} value={checkCongMonth} onChange={setCheckCongMonth} />
                 </div>
 
                 {isLoadingCheckCong ? (
@@ -2265,11 +2236,13 @@ export default function Page1() {
                   <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center">
                     <MessageSquare className="mx-auto mb-2 h-10 w-10 text-gray-400" />
                     <p className="text-sm font-semibold text-gray-800">
-                      Không có công Unchecked cần phản hồi
+                      {checkCongMonth === 'all' ? 'Không có ca cần phản hồi' : 'Không có ca cần phản hồi trong tháng đã chọn'}
                     </p>
-                    <p className="mt-1 text-xs text-gray-500">
-                      Khi có ca chưa check, bạn sẽ thấy danh sách ở tab này.
-                    </p>
+                    {checkCongMonth !== 'all' && (
+                      <button type="button" onClick={() => setCheckCongMonth('all')} className="mt-2 rounded-md px-3 py-2 text-sm font-semibold text-[#a1001f] hover:bg-rose-50">
+                        Xem tất cả các tháng
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -2293,7 +2266,7 @@ export default function Page1() {
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="rounded-full bg-red-50 px-2 py-1 text-[10px] font-bold text-red-700">
-                                    Unchecked
+                                    Chưa xác nhận
                                   </span>
                                   <span
                                     className={`rounded-full px-2 py-1 text-[10px] font-bold ${getFeedbackStatusClass(
@@ -2404,7 +2377,7 @@ export default function Page1() {
                         <div className="flex min-h-56 flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white px-4 text-center">
                           <MessageSquare className="mb-2 h-9 w-9 text-gray-400" />
                           <p className="text-sm font-semibold text-gray-800">
-                            Chọn một ca Unchecked
+                            Chọn một ca chưa xác nhận
                           </p>
                           <p className="mt-1 text-xs text-gray-500">
                             Thông tin phản hồi sẽ hiện ở đây.

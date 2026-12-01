@@ -10,7 +10,7 @@
     },
     {
       "path": "/api/cron/check-cong-feedback",
-      "schedule": "* * * * *"
+      "schedule": "0 17 * * *"
     }
   ]
 }

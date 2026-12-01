@@ -4,7 +4,7 @@ import {
     requireDatasourceBearer,
 } from "@/lib/datasource-api-auth";
 import pool from "@/lib/db";
-import { checkTeacherExistsByEmailDetailed } from "@/lib/db-helpers";
+import { linkTeacherProfile } from "@/lib/link-teacher-profile";
 import {
   findTeacherRowByLookupQuery,
   loadTeacherProfileBundle,
@@ -41,8 +41,8 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       );
       if (denied) return denied;
 
-      const { exists, dbUnavailable } = await checkTeacherExistsByEmailDetailed(
-        email,
+      const { exists, dbUnavailable } = await linkTeacherProfile(
+        email, false,
       );
       return NextResponse.json({ success: true, exists, dbUnavailable });
     }

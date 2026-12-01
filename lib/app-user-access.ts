@@ -36,7 +36,66 @@ export async function resolveAppUserAccessForEmail(
 ): Promise<AppUserAccess> {
   const normalized = rawEmail.trim().toLowerCase()
   // Cache per-request: tránh gọi DB nhiều lần với cùng 1 email trong 1 request
-  return getOrSetRequestCache(`app-user-access:${normalized}`, () => _resolveAppUserAccess(normalized))
+  return getOrSetRequestCache(`app-user-access:${normalized}`, () => resolveWithProcessCache(normalized))
+}
+
+/**
+ * Cache quyền ngắn hạn trong tiến trình (dùng chung giữa các request trên cùng instance).
+ * Mỗi API có xác thực đều cần quyền (~5 truy vấn DB tuần tự) → khi đông người dùng,
+ * cache vài giây giảm mạnh tải Postgres. Gộp request đồng thời cùng email (in-flight dedupe).
+ * Thay đổi quyền có hiệu lực tối đa sau APP_ACCESS_CACHE_TTL_MS (mặc định 15s);
+ * các API quản trị quyền gọi clearAppUserAccessCache() để áp dụng ngay trên instance đó.
+ */
+const ACCESS_CACHE_TTL_MS = Math.max(
+  0,
+  Number.parseInt(process.env.APP_ACCESS_CACHE_TTL_MS || '15000', 10) || 0,
+)
+const ACCESS_CACHE_MAX_ENTRIES = 5000
+const accessCache = new Map<string, { value: AppUserAccess; expiresAt: number }>()
+const accessInFlight = new Map<string, Promise<AppUserAccess>>()
+const failedResults = new WeakSet<AppUserAccess>()
+let accessCacheGeneration = 0
+
+export function clearAppUserAccessCache(email?: string): void {
+  accessCacheGeneration += 1
+  if (email) {
+    const key = email.trim().toLowerCase()
+    accessCache.delete(key)
+    accessInFlight.delete(key)
+    return
+  }
+  accessCache.clear()
+  accessInFlight.clear()
+}
+
+function resolveWithProcessCache(normalized: string): Promise<AppUserAccess> {
+  if (ACCESS_CACHE_TTL_MS <= 0) return _resolveAppUserAccess(normalized)
+
+  const now = Date.now()
+  const cached = accessCache.get(normalized)
+  if (cached && cached.expiresAt > now) return Promise.resolve(cached.value)
+
+  const pending = accessInFlight.get(normalized)
+  if (pending) return pending
+
+  const generation = accessCacheGeneration
+  const promise = _resolveAppUserAccess(normalized)
+    .then((value) => {
+      // Không cache kết quả lỗi DB, và bỏ qua nếu cache vừa bị xóa trong lúc chờ.
+      if (!failedResults.has(value) && generation === accessCacheGeneration) {
+        if (accessCache.size >= ACCESS_CACHE_MAX_ENTRIES) {
+          const oldestKey = accessCache.keys().next().value
+          if (oldestKey !== undefined) accessCache.delete(oldestKey)
+        }
+        accessCache.set(normalized, { value, expiresAt: Date.now() + ACCESS_CACHE_TTL_MS })
+      }
+      return value
+    })
+    .finally(() => {
+      if (accessInFlight.get(normalized) === promise) accessInFlight.delete(normalized)
+    })
+  accessInFlight.set(normalized, promise)
+  return promise
 }
 
 async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess> {
@@ -188,7 +247,7 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
     }
   } catch (e) {
     console.error('resolveAppUserAccessForEmail:', e)
-    return {
+    const fallback: AppUserAccess = {
       found: false,
       email: normalized,
       role: 'teacher',
@@ -199,5 +258,7 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
       isActive: true,
       assignedCenters: [],
     }
+    failedResults.add(fallback)
+    return fallback
   }
 }

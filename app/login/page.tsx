@@ -1,4 +1,5 @@
 "use client";
+import { importTeacherScores } from "@/lib/import-linked-teacher-scores";
 
 import { toast } from '@/lib/app-toast';
 import {
@@ -256,6 +257,7 @@ export default function LoginPage() {
 
         updateUser(userData, '');
         persistTeacherSync(appAuthData.teacherSync, emailResolved);
+        importTeacherScores(appAuthData.teacherSync?.importedCode);
 
         const landing = resolvePostLoginPath({
           selectedRole: role,
@@ -342,6 +344,7 @@ export default function LoginPage() {
 
       const finalRedirectPath = resolveFinalPostLoginPath(landing.redirectPath);
       persistTeacherSync(data?.teacherSync, userData.email);
+      importTeacherScores(data?.teacherSync?.importedCode);
 
       if (landing.isAdminLanding) {
         toast.success(`Chào mừng Admin ${userData.displayName}!`);

@@ -3840,6 +3840,22 @@ const migrations: Migration[] = [
         AND opened_notified_at IS NULL;
     `,
   },
+  {
+    name: 'V136_auth_lookup_indexes',
+    version: 137,
+    sql: `
+      -- resolveAppUserAccessForEmail tra teaching_leaders theo LOWER(TRIM(email)) trên mọi request của leader.
+      CREATE INDEX IF NOT EXISTS idx_teaching_leaders_email_norm
+      ON teaching_leaders (LOWER(TRIM(email)));
+
+      CREATE INDEX IF NOT EXISTS idx_app_permissions_user_access
+      ON app_permissions (user_id)
+      WHERE can_access = true;
+
+      CREATE INDEX IF NOT EXISTS idx_user_roles_user_id
+      ON user_roles (user_id);
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

@@ -255,19 +255,17 @@ export default function AppLayout({
             : String((r as { role_code?: string }).role_code ?? ''),
         )
 
-        if (bearer) {
-          updateUser(
-            {
-              ...cur,
-              role,
-              isAdmin: true,
-              permissions: data.permissions || [],
-              userRoles: userRolesFlat,
-              assignedCenters: data.assignedCenters || [],
-            },
-            bearer,
-          )
-        }
+        updateUser(
+          {
+            ...cur,
+            role,
+            isAdmin: true,
+            permissions: data.permissions || [],
+            userRoles: userRolesFlat,
+            assignedCenters: data.assignedCenters || [],
+          },
+          bearer || '',
+        )
         setAdminAccessState('allowed')
         hasRedirected.current = false
       } catch (error) {

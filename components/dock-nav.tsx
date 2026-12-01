@@ -796,7 +796,13 @@ export function DockNav() {
 
   return (
     <>
-      <GlobalSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      <GlobalSearch
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        navigationItems={isUserArea
+          ? [...userDesktopItems, ...userMobileItems, ...mobileExtraUserItems]
+          : [...adminDesktopItems, ...adminMobileItems, ...mobileExtraAdminItems]}
+      />
 
       {/* Webkit scrollbar hiding style */}
       <style dangerouslySetInnerHTML={{__html: `

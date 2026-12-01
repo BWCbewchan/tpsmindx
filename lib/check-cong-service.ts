@@ -1189,6 +1189,22 @@ async function listActiveCheckCongImportFiles(): Promise<StoredCheckCongImportFi
   }
 }
 
+export async function getAvailableCheckCongMonths(): Promise<string[]> {
+  const [activeFiles, legacy] = await Promise.all([
+    listActiveCheckCongImportFiles(),
+    loadLegacyCheckCongParsed(),
+  ])
+  return Array.from(new Set([
+    ...activeFiles.map((file) => file.periodMonth),
+    ...legacy.availableMonths,
+  ])).sort((a, b) => b.localeCompare(a))
+}
+
+export async function resolveCheckCongMonth(month: string): Promise<string> {
+  if (month !== 'latest') return month
+  return (await getAvailableCheckCongMonths())[0] ?? 'all'
+}
+
 async function ensureStorageBucket() {
   if (!isSupabaseS3Configured()) {
     throw new Error('Chưa cấu hình Supabase S3 Storage để lưu file check công')
@@ -1578,9 +1594,9 @@ export async function saveCheckCongImportWorkbook(input: {
 
 export async function exportOriginalCheckCongRowsByKeys(
   checkKeys: string[],
-): Promise<{ csv: string; count: number }> {
+): Promise<{ csv: string; count: number; matchedKeys: string[] }> {
   const keys = new Set(checkKeys.filter(Boolean))
-  if (keys.size === 0) return { csv: '', count: 0 }
+  if (keys.size === 0) return { csv: '', count: 0, matchedKeys: [] }
 
   const activeFiles = await listActiveCheckCongImportFiles()
   const csvSources: string[] = []
@@ -1639,7 +1655,11 @@ export async function exportOriginalCheckCongRowsByKeys(
   )
 
   const csv = csvRows.join('\r\n')
-  return { csv: csv ? `\uFEFF${csv}` : csv, count: matchedRows.length }
+  return {
+    csv: csv ? `\uFEFF${csv}` : csv,
+    count: matchedRows.length,
+    matchedKeys: Array.from(seenKeys),
+  }
 }
 
 function matchesAdminQuery(record: CheckCongRecord, query: string): boolean {
@@ -1763,7 +1783,7 @@ export async function getAdminCheckCong(input: {
   status?: string
   query?: string
 }) {
-  const month = input.month || 'all'
+  const month = await resolveCheckCongMonth(input.month || 'all')
   const page = Math.max(1, Math.floor(input.page || 1))
   const limit = Math.min(100, Math.max(1, Math.floor(input.limit || 20)))
   const status = normalize(input.status)
@@ -1818,7 +1838,7 @@ export async function getTeacherCheckCong(input: {
   month?: string
   hourlyRate?: number | null
 }) {
-  const month = input.month || 'all'
+  const month = await resolveCheckCongMonth(input.month || 'all')
   const records = await loadCheckCongRecords(month)
   const lookup = new Set<string>()
   const addLookupAlias = (value: unknown) => {
@@ -1879,5 +1899,6 @@ export async function getTeacherCheckCong(input: {
     summary: buildSummary(scoped, month),
     records: scoped,
     totalMatchedRecords: teacherRecords.length,
+    availableMonths: await getAvailableCheckCongMonths(),
   }
 }

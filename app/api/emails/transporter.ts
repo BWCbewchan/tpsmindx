@@ -4,6 +4,7 @@ import { classifyEmailError } from '@/lib/email-monitoring'
 
 import { ensureEmailLogoInHtml, prepareEmailForSend } from '@/lib/email-branding'
 import {
+  getActiveEmailSenderAccountByDisplayName,
   getEmailAccountConfigurationSummary,
   getEmailSenderAccount,
   getFirstActiveEmailSenderAccount,
@@ -26,6 +27,7 @@ export interface MailPayload {
   source?: string
   metadata?: Record<string, unknown>
   senderAccountId?: number
+  senderAccountDisplayName?: string
 }
 
 export interface MailSendResult {
@@ -108,14 +110,23 @@ async function sendMailAttempt(payload: MailPayload, excludedIds: number[]): Pro
     source = 'app/api/emails',
     metadata,
     senderAccountId,
+    senderAccountDisplayName,
     ...mailOptions
   } = payload
+  const explicitSenderDisplayName = senderAccountDisplayName?.trim()
+  const hasExplicitSender = Boolean(senderAccountId || explicitSenderDisplayName)
 
   let account: ResolvedEmailSenderAccount | null = null
   try {
-    account = senderAccountId
-      ? await getEmailSenderAccount(senderAccountId)
-      : await selectNextEmailSenderAccount(excludedIds)
+    if (senderAccountId) {
+      account = await getEmailSenderAccount(senderAccountId)
+    } else if (explicitSenderDisplayName) {
+      account = await getActiveEmailSenderAccountByDisplayName(
+        explicitSenderDisplayName,
+      )
+    } else {
+      account = await selectNextEmailSenderAccount(excludedIds)
+    }
     if (account && !account.isActive) throw Object.assign(new Error('Tài khoản gửi mail đang tắt. Hãy bật tài khoản trước khi gửi.'), { code: 'GMAIL_NOT_CONFIGURED' })
   } catch (error) {
     const durationMs = Date.now() - startedAt
@@ -230,7 +241,7 @@ async function sendMailAttempt(payload: MailPayload, excludedIds: number[]): Pro
         senderAccountSource: account.source,
       },
     })
-    if (!senderAccountId && excludedIds.length < 1 && canSafelyFailoverEmail(error)) {
+    if (!hasExplicitSender && excludedIds.length < 1 && canSafelyFailoverEmail(error)) {
       transport.close()
       const fallback = await sendMailAttempt(payload, [...excludedIds, account.id])
       if (fallback.sent) return fallback

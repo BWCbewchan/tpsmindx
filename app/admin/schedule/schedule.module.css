@@ -1140,7 +1140,46 @@
   gap: 9px;
 }
 
-.teamHeadingActions .secondaryButton { white-space: nowrap; }
+.exportButtonGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exportButton {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--schedule-red-dark);
+  border-radius: 10px;
+  background: var(--schedule-red);
+  box-shadow: 0 8px 18px rgba(161, 0, 31, 0.2);
+  color: white;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.exportButton:hover:not(:disabled) {
+  background: var(--schedule-red-dark);
+  box-shadow: 0 11px 24px rgba(126, 0, 24, 0.25);
+  transform: translateY(-1px);
+}
+
+.exportButton:focus-visible {
+  outline: 3px solid rgba(161, 0, 31, 0.2);
+  outline-offset: 2px;
+}
+
+.exportButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
 
 .autoSaveBadge,
 .rulesStamp {
@@ -1460,7 +1499,8 @@
   .teamSearch { width: 100%; }
   .teamHeadingActions { width: 100%; flex-wrap: wrap; }
   .teamHeadingActions .teamSearch { flex: 1 1 240px; }
-  .teamHeadingActions .secondaryButton { flex: 0 0 auto; }
+  .exportButtonGroup { width: 100%; }
+  .exportButton { flex: 1; }
   .shiftRuleGrid { grid-template-columns: 1fr; padding: 10px; }
   .commandActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .commandActions .primaryButton { display: none; }

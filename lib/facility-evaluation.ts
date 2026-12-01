@@ -38,8 +38,10 @@ export const FACILITY_EVALUATION_RECIPIENT_ROLE_CODES = [
 
 export const FACILITY_EVALUATION_ALLOWED_ROLE_CODES = [
   'TEGL',
+  'TEGL+',
   'TM',
   'K12',
+  'AD',
 ] as const
 
 export type FacilityEvaluationCriterionKey =

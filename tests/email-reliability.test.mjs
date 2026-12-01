@@ -15,7 +15,7 @@ function load(file, dependencies = {}, globals = {}) {
 const policy = load('lib/email-delivery-policy.ts');
 const sender = id => ({id,email:`sender${id}@example.test`,displayName:'TPS',accountKey:`db-${id}`,source:'database',appPassword:'test-only',isActive:true});
 function mailHarness({errors=[],accounts=[sender(1),sender(2)],info={accepted:['recipient@example.test'],rejected:[],messageId:'mock-id'},verificationError=null}={}) {
-  const sent=[],logs=[],verified=[],transports=[];
+  const sent=[],logs=[],verified=[],transports=[],displayNameLookups=[];
   const api=load('app/api/emails/transporter.ts', {
     nodemailer:{default:{createTransport:options=>{
       const transport={options,closed:false,close(){this.closed=true;},verify:async()=>{if(verificationError)throw verificationError;},sendMail:async mail=>{sent.push(mail);const error=errors[sent.length-1];if(error)throw error;return info;}};
@@ -26,6 +26,7 @@ function mailHarness({errors=[],accounts=[sender(1),sender(2)],info={accepted:['
     '@/lib/email-branding':{ensureEmailLogoInHtml:x=>x,prepareEmailForSend:html=>({html,attachments:[]})},
     '@/lib/email-accounts':{
       getEmailAccountConfigurationSummary:async()=>({configured:true}),
+      getActiveEmailSenderAccountByDisplayName:async displayName=>{displayNameLookups.push(displayName);return accounts[0]||null;},
       getEmailSenderAccount:async id=>accounts.find(a=>a.id===id)||null,
       getFirstActiveEmailSenderAccount:async()=>accounts[0]||null,
       selectNextEmailSenderAccount:async excluded=>accounts.find(a=>!excluded.includes(a.id))||null,
@@ -34,7 +35,7 @@ function mailHarness({errors=[],accounts=[sender(1),sender(2)],info={accepted:['
     '@/lib/email-delivery-log':{normalizeEmailRecipients:x=>x?(Array.isArray(x)?x:[x]):[],recordEmailDelivery:async log=>logs.push(log)},
   });
   const payload={to:'recipient@example.test',subject:'Mock test',html:'<p>Test</p>'};
-  return {api,payload,sent,logs,verified,transports};
+  return {api,payload,sent,logs,verified,transports,displayNameLookups};
 }
 test('definite authentication failure fails over once and logs both outcomes',async()=>{
   const h=mailHarness({errors:[Object.assign(new Error('auth'),{code:'EAUTH',command:'AUTH PLAIN'})]});
@@ -57,6 +58,16 @@ test('explicit sender quota rejection can use a different sender',async()=>{
 test('explicit sender test never silently changes account',async()=>{
   const h=mailHarness({errors:[Object.assign(new Error('auth'),{code:'EAUTH'})]});
   await assert.rejects(h.api.sendMail({...h.payload,senderAccountId:1}));assert.equal(h.sent.length,1);
+});
+test('explicit sender display name selects that account and never fails over',async()=>{
+  const h=mailHarness({errors:[Object.assign(new Error('auth'),{code:'EAUTH'})]});
+  await assert.rejects(h.api.sendMail({...h.payload,senderAccountDisplayName:'TPS Teaching | Thư Mời Duyệt Giảng'}));
+  assert.deepEqual(h.displayNameLookups,['TPS Teaching | Thư Mời Duyệt Giảng']);assert.equal(h.sent.length,1);
+});
+test('missing dedicated sender never falls back to another active account',async()=>{
+  const h=mailHarness({accounts:[]});
+  const result=await h.api.sendMail({...h.payload,senderAccountDisplayName:'TPS Teaching | Thư Mời Duyệt Giảng'});
+  assert.equal(result.sent,false);assert.equal(result.warning,'GMAIL_NOT_CONFIGURED');assert.equal(h.transports.length,0);
 });
 test('failover is bounded even when all available senders fail',async()=>{
   const auth=Object.assign(new Error('auth'),{code:'EAUTH'});
@@ -116,6 +127,12 @@ test('routing skips missing credentials and excluded senders',async()=>{
   assert.equal((await h.api.selectNextEmailSenderAccount([])).id,2);
   assert.equal(await h.api.selectNextEmailSenderAccount([2]),null);
 });
+test('dedicated sender lookup is active and case-insensitive by display name',async()=>{
+  const h=accountsHarness([{...row,source:'database',encrypted_app_password:'cipher'}],{EMAIL_CREDENTIAL_ENCRYPTION_KEY:'test-key'});
+  const account=await h.api.getActiveEmailSenderAccountByDisplayName('TPS Teaching | Thư Mời Duyệt Giảng');
+  assert.equal(account.id,1);const query=h.queries.find(q=>q.sql.includes('LOWER(BTRIM(display_name))'));
+  assert.ok(query);assert.match(query.sql,/is_active\s*=\s*TRUE/);assert.equal(query.values.length,1);assert.equal(query.values[0],'TPS Teaching | Thư Mời Duyệt Giảng');
+});
 test('admin can save an encrypted credential for an env account without enabling it implicitly',async()=>{
   const h=accountsHarness([row],{EMAIL_CREDENTIAL_ENCRYPTION_KEY:'test-key'});
   await h.api.updateEmailSenderAccount({accountId:1,appPassword:'ab cd'});
@@ -170,4 +187,6 @@ test('lecture review mail uses the shared database sender and preserves routing 
   });
   const result=await api.sendLectureReviewHcInvitation({applicationId:1,candidateName:'Test',reviewDate:'2026-11-23',reviewTime:'09:00',centerName:'HN',centerId:1,roomName:'1',teachingBlock:'coding'});
   assert.equal(result.sent,true);assert.equal(calls.length,1);assert.equal(calls[0].emailType,'lecture_review_hc_invitation');assert.equal(calls[0].to,'hc@example.test');
+  assert.equal(calls[0].senderAccountDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
+  assert.equal(calls[0].metadata.requiredSenderDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
 });

@@ -123,7 +123,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
     const auth = await requireBearerOrSessionCookie(request)
     if (!auth.ok) return auth.response
 
-    const month = String(request.nextUrl.searchParams.get('month') || 'all')
+    const month = String(request.nextUrl.searchParams.get('month') || 'latest')
     const teacher = await findTeacherForCheckCong(auth.sessionEmail)
 
     if (!teacher) {
@@ -202,7 +202,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
       buildTeacherCheckCongInput(
         auth.sessionEmail,
         teacher,
-        String(body.month || 'all'),
+        String(body.month || 'latest'),
       ),
     )
     const record = checkCong.records.find((item) => item.checkKey === checkKey)

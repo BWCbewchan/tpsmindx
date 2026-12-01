@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/db-cleanup",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/check-cong-feedback",
+      "schedule": "* * * * *"
     }
   ]
 }

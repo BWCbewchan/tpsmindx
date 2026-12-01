@@ -226,6 +226,8 @@ export default function LoginPage() {
         localId?: string;
         isAdmin?: boolean;
         permissions?: string[];
+        userRoles?: string[];
+        assignedCenters?: Array<{ id: number; full_name: string; short_code: string | null }>;
         teacherSync?: TeacherSyncState;
       } = {};
       try {
@@ -248,6 +250,8 @@ export default function LoginPage() {
           isAdmin: Boolean(appAuthData.isAdmin),
           isAppUser: true as const,
           permissions: appAuthData.permissions ?? [],
+          userRoles: appAuthData.userRoles ?? [],
+          assignedCenters: appAuthData.assignedCenters ?? [],
           teacherSync: appAuthData.teacherSync,
         };
 
@@ -313,6 +317,7 @@ export default function LoginPage() {
         isAppUser?: boolean;
         permissions?: string[];
         userRoles?: string[];
+        assignedCenters?: Array<{ id: number; full_name: string; short_code: string | null }>;
         teacherSync?: TeacherSyncState;
       } = {
         email: data.email,
@@ -323,6 +328,7 @@ export default function LoginPage() {
         isAdmin: Boolean(data.isAdmin),
         permissions: Array.isArray(data.permissions) ? data.permissions : [],
         userRoles: Array.isArray(data.userRoles) ? data.userRoles : [],
+        assignedCenters: Array.isArray(data.assignedCenters) ? data.assignedCenters : [],
         teacherSync: data?.teacherSync,
       };
 

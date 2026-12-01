@@ -1,4 +1,6 @@
 import pool from '@/lib/db'
+import type { CheckCongReviewScope } from '@/lib/check-cong-review-access'
+import * as XLSX from 'xlsx'
 import { createNotification, createNotificationForEveryone } from '@/lib/notification-service'
 import {
   exportOriginalCheckCongRowsByKeys,
@@ -43,7 +45,9 @@ export type CheckCongFeedbackSetting = {
   canSubmit: boolean
 }
 
-type StoredCheckCongFeedbackSetting = Omit<CheckCongFeedbackSetting, 'canSubmit'>
+type StoredCheckCongFeedbackSetting = Omit<CheckCongFeedbackSetting, 'canSubmit'> & {
+  openedNotifiedAt: string | null
+}
 
 const defaultSetting = (): StoredCheckCongFeedbackSetting => ({
   isOpen: false,
@@ -51,10 +55,60 @@ const defaultSetting = (): StoredCheckCongFeedbackSetting => ({
   closesAt: null,
   updatedByEmail: null,
   updatedAt: null,
+  openedNotifiedAt: null,
 })
 
 function normalizeEmail(value: string) {
   return value.trim().toLowerCase()
+}
+
+export class CheckCongFeedbackValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CheckCongFeedbackValidationError'
+  }
+}
+
+export function validateCheckCongFeedbackWindow(input: {
+  isOpen: boolean
+  opensAt?: string | null
+  closesAt?: string | null
+}, now = Date.now()): {
+  isOpen: boolean
+  opensAt: string | null
+  closesAt: string | null
+} {
+  if (!input.isOpen) {
+    return { isOpen: false, opensAt: null, closesAt: null }
+  }
+
+  if (!input.opensAt || !input.closesAt) {
+    throw new CheckCongFeedbackValidationError(
+      'Vui lòng chọn đủ thời gian mở và thời gian đóng',
+    )
+  }
+
+  const opensAt = new Date(input.opensAt)
+  const closesAt = new Date(input.closesAt)
+  if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) {
+    throw new CheckCongFeedbackValidationError('Thời gian phản hồi không hợp lệ')
+  }
+  if (closesAt.getTime() <= opensAt.getTime()) {
+    throw new CheckCongFeedbackValidationError(
+      'Thời gian đóng phải sau thời gian mở',
+    )
+  }
+  if (closesAt.getTime() <= now) {
+    throw new CheckCongFeedbackValidationError(
+      'Thời gian đóng phải ở trong tương lai',
+    )
+  }
+
+  return {
+    isOpen: true,
+    opensAt: opensAt.toISOString(),
+    closesAt: closesAt.toISOString(),
+  }
 }
 
 function isWithinWindow(setting: StoredCheckCongFeedbackSetting) {
@@ -66,8 +120,9 @@ function isWithinWindow(setting: StoredCheckCongFeedbackSetting) {
 }
 
 function withSubmitState(setting: StoredCheckCongFeedbackSetting): CheckCongFeedbackSetting {
+  const { openedNotifiedAt: _openedNotifiedAt, ...publicSetting } = setting
   return {
-    ...setting,
+    ...publicSetting,
     canSubmit: isWithinWindow(setting),
   }
 }
@@ -75,11 +130,13 @@ function withSubmitState(setting: StoredCheckCongFeedbackSetting): CheckCongFeed
 function formatDeadline(raw: Date | string | null) {
   if (!raw) return ''
   return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
     hour: '2-digit',
     minute: '2-digit',
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+    hour12: false,
   }).format(new Date(raw))
 }
 
@@ -96,6 +153,7 @@ async function ensureCheckCongFeedbackTables() {
       is_open BOOLEAN NOT NULL DEFAULT FALSE,
       opens_at TIMESTAMP WITH TIME ZONE,
       closes_at TIMESTAMP WITH TIME ZONE,
+      opened_notified_at TIMESTAMP WITH TIME ZONE,
       updated_by_email VARCHAR(255),
       updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -103,6 +161,9 @@ async function ensureCheckCongFeedbackTables() {
     INSERT INTO check_cong_feedback_settings (id)
     VALUES (1)
     ON CONFLICT (id) DO NOTHING;
+
+    ALTER TABLE check_cong_feedback_settings
+      ADD COLUMN IF NOT EXISTS opened_notified_at TIMESTAMP WITH TIME ZONE;
 
     CREATE TABLE IF NOT EXISTS check_cong_feedbacks (
       id BIGSERIAL PRIMARY KEY,
@@ -159,6 +220,7 @@ function mapSettingRow(
     updatedByEmail:
       row.updated_by_email == null ? null : String(row.updated_by_email),
     updatedAt: toIsoString(row.updated_at),
+    openedNotifiedAt: toIsoString(row.opened_notified_at),
   }
 }
 
@@ -194,14 +256,18 @@ function mapFeedbackRow(row: Record<string, unknown>): CheckCongFeedback {
 async function readFeedbackSetting(): Promise<StoredCheckCongFeedbackSetting> {
   await ensureCheckCongFeedbackTables()
   const result = await pool.query(
-    `SELECT is_open, opens_at, closes_at, updated_by_email, updated_at
+    `SELECT is_open, opens_at, closes_at, opened_notified_at,
+            updated_by_email, updated_at
      FROM check_cong_feedback_settings
      WHERE id = 1`,
   )
   return mapSettingRow(result.rows[0])
 }
 
-async function closeExpiredFeedbackWindow(): Promise<StoredCheckCongFeedbackSetting> {
+async function closeExpiredFeedbackWindow(): Promise<{
+  setting: StoredCheckCongFeedbackSetting
+  closed: boolean
+}> {
   await ensureCheckCongFeedbackTables()
   const expiredOpen = await pool.query(
     `
@@ -218,7 +284,9 @@ async function closeExpiredFeedbackWindow(): Promise<StoredCheckCongFeedbackSett
     `,
   )
 
-  if (expiredOpen.rows.length > 0) {
+  const closed = expiredOpen.rows.length > 0
+  const hadOpenedNotification = expiredOpen.rows[0]?.opened_notified_at != null
+  if (closed && hadOpenedNotification) {
     await Promise.allSettled([
       notifyCheckCongTeachersFeedbackClosed(),
       notifyCheckCongReviewersForClosing(),
@@ -238,7 +306,48 @@ async function closeExpiredFeedbackWindow(): Promise<StoredCheckCongFeedbackSett
     )
   }
 
-  return readFeedbackSetting()
+  return {
+    setting: await readFeedbackSetting(),
+    closed,
+  }
+}
+
+async function notifyOpenedFeedbackWindowIfDue(): Promise<boolean> {
+  await ensureCheckCongFeedbackTables()
+  const due = await pool.query(
+    `
+    UPDATE check_cong_feedback_settings
+    SET opened_notified_at = CURRENT_TIMESTAMP
+    WHERE id = 1
+      AND is_open IS TRUE
+      AND opened_notified_at IS NULL
+      AND (opens_at IS NULL OR opens_at <= CURRENT_TIMESTAMP)
+      AND (closes_at IS NULL OR closes_at >= CURRENT_TIMESTAMP)
+    RETURNING closes_at
+    `,
+  )
+
+  if (due.rows.length === 0) return false
+  await notifyCheckCongTeachersFeedbackOpened(due.rows[0]?.closes_at ?? null)
+  return true
+}
+
+export async function processCheckCongFeedbackSchedule(): Promise<{
+  setting: StoredCheckCongFeedbackSetting
+  opened: boolean
+  closed: boolean
+}> {
+  const expired = await closeExpiredFeedbackWindow()
+  if (expired.closed) {
+    return { setting: expired.setting, opened: false, closed: true }
+  }
+
+  const opened = await notifyOpenedFeedbackWindowIfDue()
+  return {
+    setting: opened ? await readFeedbackSetting() : expired.setting,
+    opened,
+    closed: false,
+  }
 }
 
 function getFeedbackMonth(feedback: CheckCongFeedback): string {
@@ -273,8 +382,8 @@ function getFeedbackMonth(feedback: CheckCongFeedback): string {
 }
 
 export async function getCheckCongFeedbackSetting(): Promise<CheckCongFeedbackSetting> {
-  const setting = await closeExpiredFeedbackWindow()
-  return withSubmitState(setting)
+  const result = await processCheckCongFeedbackSchedule()
+  return withSubmitState(result.setting)
 }
 
 export async function updateCheckCongFeedbackSetting(input: {
@@ -283,7 +392,26 @@ export async function updateCheckCongFeedbackSetting(input: {
   closesAt?: string | null
   updatedByEmail: string
 }) {
-  const previous = await closeExpiredFeedbackWindow()
+  const normalized = validateCheckCongFeedbackWindow(input)
+  const previous = (await processCheckCongFeedbackSchedule()).setting
+  const previousOpenedNotifiedAt = previous.isOpen
+    ? previous.openedNotifiedAt
+    : null
+  const nextCandidate: StoredCheckCongFeedbackSetting = {
+    isOpen: normalized.isOpen,
+    opensAt: normalized.opensAt,
+    closesAt: normalized.closesAt,
+    updatedByEmail: normalizeEmail(input.updatedByEmail),
+    updatedAt: null,
+    openedNotifiedAt: previousOpenedNotifiedAt,
+  }
+  const shouldNotifyOpened =
+    normalized.isOpen &&
+    !previousOpenedNotifiedAt &&
+    isWithinWindow(nextCandidate)
+  const openedNotifiedAt = normalized.isOpen
+    ? previousOpenedNotifiedAt || (shouldNotifyOpened ? new Date().toISOString() : null)
+    : null
   const result = await pool.query(
     `
     UPDATE check_cong_feedback_settings
@@ -291,23 +419,25 @@ export async function updateCheckCongFeedbackSetting(input: {
         opens_at = $2,
         closes_at = $3,
         updated_by_email = $4,
+        opened_notified_at = $5,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = 1
     RETURNING *
     `,
     [
-      input.isOpen,
-      input.isOpen ? input.opensAt || null : null,
-      input.isOpen ? input.closesAt || null : null,
+      normalized.isOpen,
+      normalized.opensAt,
+      normalized.closesAt,
       normalizeEmail(input.updatedByEmail),
+      openedNotifiedAt,
     ],
   )
 
   const setting = withSubmitState(mapSettingRow(result.rows[0]))
-  if (setting.isOpen && !previous.isOpen) {
+  if (shouldNotifyOpened) {
     await notifyCheckCongTeachersFeedbackOpened(setting.closesAt)
   }
-  if (previous.isOpen && !setting.isOpen) {
+  if (previous.isOpen && previous.openedNotifiedAt && !setting.isOpen) {
     await Promise.allSettled([
       notifyCheckCongTeachersFeedbackClosed(),
       notifyCheckCongReviewersForClosing(),
@@ -491,6 +621,7 @@ async function notifyCheckCongReviewersForClosing() {
 export async function listCheckCongFeedbacks(input: {
   status?: string
   month?: string
+  scope?: CheckCongReviewScope
 }) {
   await ensureCheckCongFeedbackTables()
   const values: unknown[] = []
@@ -499,6 +630,10 @@ export async function listCheckCongFeedbacks(input: {
     values.push(input.status)
     where.push(`feedback_status = $${values.length}`)
   }
+  if (input.scope && !input.scope.canViewAll) {
+    values.push(input.scope.centreNames)
+    where.push(`LOWER(BTRIM(centre)) = ANY($${values.length}::text[])`)
+  }
 
   const result = await pool.query(
     `
@@ -506,7 +641,6 @@ export async function listCheckCongFeedbacks(input: {
     FROM check_cong_feedbacks
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY created_at DESC
-    LIMIT 1000
     `,
     values,
   )
@@ -522,7 +656,6 @@ export async function listCheckCongFeedbacks(input: {
       }
       return true
     })
-    .slice(0, 500)
 }
 
 export async function reviewCheckCongFeedback(input: {
@@ -530,8 +663,10 @@ export async function reviewCheckCongFeedback(input: {
   status: 'approved' | 'rejected'
   reviewerEmail: string
   reviewerNote?: string
+  scope?: CheckCongReviewScope
 }) {
   await ensureCheckCongFeedbackTables()
+  const reviewerNote = input.status === 'rejected' ? input.reviewerNote?.trim() || null : null
   const result = await pool.query(
     `
     UPDATE check_cong_feedbacks
@@ -541,17 +676,21 @@ export async function reviewCheckCongFeedback(input: {
         reviewed_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = $1
+      AND feedback_status = 'pending'
+      AND ($5::boolean OR LOWER(BTRIM(centre)) = ANY($6::text[]))
     RETURNING *
     `,
     [
       input.id,
       input.status,
       normalizeEmail(input.reviewerEmail),
-      input.reviewerNote?.trim() || null,
+      reviewerNote,
+      input.scope?.canViewAll ?? true,
+      input.scope?.centreNames ?? [],
     ],
   )
 
-  if (result.rows.length === 0) throw new Error('Không tìm thấy phản hồi')
+  if (result.rows.length === 0) throw new Error('Phản hồi không còn chờ duyệt hoặc nằm ngoài khu vực quản lý')
   const feedback = mapFeedbackRow(result.rows[0])
 
   await createNotification({
@@ -563,21 +702,80 @@ export async function reviewCheckCongFeedback(input: {
     content:
       input.status === 'approved'
         ? 'Đơn phản hồi công của bạn đã được duyệt.'
-        : input.reviewerNote?.trim() || 'Đơn phản hồi công của bạn chưa được duyệt.',
+        : reviewerNote || 'Đơn phản hồi công của bạn chưa được duyệt.',
     type: 'check_cong_feedback_reviewed',
     link: '/user/thong-tin-giao-vien?tab=checkCongFeedback',
   })
   return feedback
 }
 
-export async function exportApprovedCheckCongFeedbackCsv() {
-  const rows = await listCheckCongFeedbacks({ status: 'approved' })
-  const pendingExport = rows.filter((row) => !row.exportedAt)
+export async function approveAllCheckCongFeedbacks(input: {
+  reviewerEmail: string
+  month?: string
+  scope: CheckCongReviewScope
+}) {
+  await ensureCheckCongFeedbackTables()
+  // Month is derived from slot_time in multiple import formats, so reuse the
+  // same month filter as the visible pending list before updating.
+  const pending = await listCheckCongFeedbacks({ status: 'pending', month: input.month, scope: input.scope })
+  if (pending.length === 0) return { count: 0, ids: [] as number[] }
+  const result = await pool.query(
+    `UPDATE check_cong_feedbacks
+     SET feedback_status = 'approved', reviewer_email = $2,
+         reviewer_note = NULL, reviewed_at = CURRENT_TIMESTAMP,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ANY($1::bigint[])
+       AND feedback_status = 'pending'
+       AND ($3::boolean OR LOWER(BTRIM(centre)) = ANY($4::text[]))
+     RETURNING id, teacher_email`,
+    [pending.map(item => item.id), normalizeEmail(input.reviewerEmail), input.scope.canViewAll, input.scope.centreNames],
+  )
+  await Promise.allSettled(result.rows.map(row => createNotification({
+    recipientEmail: String(row.teacher_email),
+    title: 'Đơn phản hồi công đã được duyệt',
+    content: 'Đơn phản hồi công của bạn đã được duyệt.',
+    type: 'check_cong_feedback_reviewed',
+    link: '/user/thong-tin-giao-vien?tab=checkCongFeedback',
+  })))
+  return { count: result.rows.length, ids: result.rows.map(row => Number(row.id)) }
+}
+
+export async function exportApprovedCheckCongFeedbackCsv(scope?: CheckCongReviewScope, month = 'all') {
+  await ensureCheckCongFeedbackTables()
+  const result = await pool.query(
+    `
+    SELECT *
+    FROM check_cong_feedbacks
+    WHERE feedback_status = 'approved'
+      AND exported_at IS NULL
+      AND ($1::boolean OR LOWER(BTRIM(centre)) = ANY($2::text[]))
+    ORDER BY created_at ASC
+    `,
+    [scope?.canViewAll ?? true, scope?.centreNames ?? []],
+  )
+  const pendingExport = result.rows
+    .map(mapFeedbackRow)
+    .filter((feedback) => !/^\d{4}-\d{2}$/.test(month) || getFeedbackMonth(feedback) === month)
+  if (pendingExport.length === 0) {
+    throw new CheckCongFeedbackValidationError('Tháng đã chọn chưa có phản hồi Approved chưa xuất Excel')
+  }
   const exported = await exportOriginalCheckCongRowsByKeys(
     pendingExport.map((row) => row.checkKey),
   )
+  if (exported.count === 0) {
+    throw new CheckCongFeedbackValidationError('Không tìm thấy dòng công gốc để xuất Excel')
+  }
+  const matchedKeys = new Set(exported.matchedKeys)
+  const exportedIds = pendingExport
+    .filter((row) => matchedKeys.has(row.checkKey))
+    .map((row) => row.id)
 
-  if (pendingExport.length > 0) {
+  // Convert the source CSV before marking any row as exported. The source CSV
+  // retains the same columns and order as the imported payroll workbook.
+  const workbook = XLSX.read(exported.csv || '', { type: 'string', raw: true })
+  const xlsx = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+
+  if (exportedIds.length > 0) {
     await pool.query(
       `
       UPDATE check_cong_feedbacks
@@ -585,9 +783,14 @@ export async function exportApprovedCheckCongFeedbackCsv() {
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ANY($1::bigint[])
       `,
-      [pendingExport.map((row) => row.id)],
+      [exportedIds],
     )
   }
 
-  return { csv: exported.csv, count: exported.count }
+  return {
+    csv: exported.csv,
+    xlsx,
+    count: exported.count,
+    skippedCount: pendingExport.length - exportedIds.length,
+  }
 }

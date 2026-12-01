@@ -155,6 +155,26 @@ test('teacher evaluations require an explicit screen grant for managers and admi
   }
 });
 
+test('assigned TC can see check-cong feedback without a separate screen grant', () => {
+  const account = {
+    role: 'manager',
+    isAdmin: true,
+    isActive: true,
+    userRoles: ['TC'],
+    permissions: [],
+    assignedCenters: [
+      { id: 1, short_code: '414LBB', full_name: 'HCM - 414 Lũy Bán Bích' },
+    ],
+  };
+  const path = '/admin/check-cong?tab=feedback';
+  assert.equal(checkHrefPermission(path, account), true);
+  const menu = getFilteredAdminMenuItems([
+    { label: 'Quản lý Giáo viên & Vận hành', submenu: [{ href: '/admin/check-cong', label: 'Kiểm tra công' }] },
+  ], account);
+  assert.equal(menu[0].submenu[0].label, 'Kiểm tra công');
+  assert.equal(checkHrefPermission(path, { ...account, assignedCenters: [] }), false);
+});
+
 test('descriptive teacher profile URLs preserve legacy grants without granting sibling screens', () => {
   const user = { ...manager, permissions: ['/admin/page1'] };
   assert.equal(checkHrefPermission('/admin/ho-so-giao-vien?search=GV123', user), true);

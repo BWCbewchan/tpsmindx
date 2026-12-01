@@ -28,6 +28,7 @@ import { clientIpFromRequest, rateLimitOr429Async } from '@/lib/rate-limit-memor
 import { setSessionCookieOnResponse } from '@/lib/session-cookie';
 import { logLoginFailed, logLoginSuccess } from '@/lib/audit-logger';
 import { filterManagementPermissions } from '@/lib/admin-permission-routes';
+import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { checkAndRecordThreat, isIpBlocked } from '@/lib/brute-force-guard';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -157,6 +158,7 @@ export async function POST(request: NextRequest) {
 
     const hasAdminPerms = permissions.some(p => p.startsWith('/admin'));
     const isAdmin = ['super_admin', 'admin', 'manager'].includes(user.role) || hasAdminPerms;
+    const access = await resolveAppUserAccessForEmail(String(user.email));
 
     const token = jwt.sign(
       {
@@ -192,6 +194,8 @@ export async function POST(request: NextRequest) {
       role: user.role,
       isAdmin,
       permissions,
+      userRoles: access.userRoles,
+      assignedCenters: access.assignedCenters,
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,

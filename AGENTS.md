@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Navigation search rule
+
+Whenever a visible navigation tab is added, renamed, hidden, or permission-gated in either the teacher or management interface, its search result must follow the same navigation data and access rules. Include nested tabs and query-string destinations. Verify that an authorized user can find the tab by its displayed name and that an unauthorized user cannot find it. Do not maintain a separate manually synchronized list of searchable tabs.

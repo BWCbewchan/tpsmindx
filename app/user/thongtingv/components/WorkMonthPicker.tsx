@@ -2,18 +2,17 @@ import { CalendarDays, Check, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-export default function WorkMonthPicker({ value, onChange }: {
+export default function WorkMonthPicker({ value, onChange, months }: {
+  months: string[]
   value: string
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const now = new Date()
   const years = new Map<number, number[]>()
-  for (let offset = 0; offset < 18; offset++) {
-    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1)
-    const year = date.getFullYear()
+  for (const period of [...new Set(months)].sort().reverse()) {
+    const [year, month] = period.split('-').map(Number)
     if (!years.has(year)) years.set(year, [])
-    years.get(year)!.unshift(date.getMonth() + 1)
+    years.get(year)!.unshift(month)
   }
 
   function select(period: string) {
@@ -21,7 +20,7 @@ export default function WorkMonthPicker({ value, onChange }: {
     setOpen(false)
   }
   const [year, month] = value.split('-')
-  const label = value === 'all' ? 'Tất cả các tháng' : `Tháng ${Number(month)}/${year}`
+  const label = value === 'latest' ? 'Tháng gần nhất' : value === 'all' ? 'Tất cả các tháng' : `Tháng ${Number(month)}/${year}`
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -32,6 +31,9 @@ export default function WorkMonthPicker({ value, onChange }: {
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label="Chọn kỳ công" align="end" collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto p-3">
+        <button type="button" aria-pressed={value === 'latest'} onClick={() => select('latest')} className="flex min-h-10 w-full items-center justify-between rounded-md px-2 text-sm font-semibold hover:bg-gray-50 aria-pressed:bg-rose-50 aria-pressed:text-[#a1001f]">
+          Tháng gần nhất {value === 'latest' && <Check size={16} />}
+        </button>
         <button type="button" aria-pressed={value === 'all'} onClick={() => select('all')} className="flex min-h-10 w-full items-center justify-between rounded-md px-2 text-sm font-semibold hover:bg-gray-50 aria-pressed:bg-rose-50 aria-pressed:text-[#a1001f]">
           Tất cả các tháng {value === 'all' && <Check size={16} />}
         </button>

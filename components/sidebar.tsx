@@ -1235,6 +1235,7 @@ export function Sidebar() {
       <GlobalSearch
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
+        navigationItems={menuItems}
       />
     </>
   )

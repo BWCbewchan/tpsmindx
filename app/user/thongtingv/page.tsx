@@ -219,6 +219,7 @@ interface CheckCongResponse {
   summary: CheckCongSummary
   records: CheckCongRecord[]
   totalMatchedRecords: number
+  availableMonths: string[]
   estimatedSalary: number | null
   grossEstimatedSalary: number | null
   salaryTaxAmount: number | null
@@ -702,7 +703,7 @@ export default function Page1() {
       values: ['profile', 'portfolio', 'checkCong', 'checkCongFeedback'],
       history: 'push',
     })
-  const [checkCongMonth, setCheckCongMonth] = useState('all')
+  const [checkCongMonth, setCheckCongMonth] = useState('latest')
   const [checkCongStatusFilter, setCheckCongStatusFilter] =
     useQueryState<CheckCongStatusFilter>('attendanceStatus', 'all', { values: ["all","CHECKED","UNCHECKED"] })
   const [selectedCheckCongRecord, setSelectedCheckCongRecord] =
@@ -1982,7 +1983,7 @@ export default function Page1() {
                         </button>
                       ))}
                     </div>
-                    <WorkMonthPicker value={checkCongMonth} onChange={setCheckCongMonth} />
+                    <WorkMonthPicker months={checkCongData?.availableMonths ?? []} value={checkCongMonth} onChange={setCheckCongMonth} />
                   </div>
                 </div>
 
@@ -2216,7 +2217,7 @@ export default function Page1() {
                       Chọn ca cần đối chiếu để gửi yêu cầu kiểm tra công.
                     </p>
                   </div>
-                  <WorkMonthPicker value={checkCongMonth} onChange={setCheckCongMonth} />
+                  <WorkMonthPicker months={checkCongData?.availableMonths ?? []} value={checkCongMonth} onChange={setCheckCongMonth} />
                 </div>
 
                 {isLoadingCheckCong ? (

@@ -272,18 +272,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           [...(user.userRoles || [])].sort(),
         )
         const nextUserRoles = JSON.stringify([...(data.userRoles || [])].sort())
+        const nextAssignedCenters = Array.isArray(data.assignedCenters)
+          ? data.assignedCenters
+          : user.assignedCenters || []
+        const currentCenters = JSON.stringify(user.assignedCenters || [])
+        const nextCenters = JSON.stringify(nextAssignedCenters)
 
         if (
           currentPerms !== newPerms ||
           currentRole !== newRole ||
           user.isAdmin !== data.isAdmin ||
-          currentUserRoles !== nextUserRoles
+          currentUserRoles !== nextUserRoles ||
+          currentCenters !== nextCenters
         ) {
           const updatedUser = {
             ...user,
             role: newRole,
             permissions: data.permissions,
             userRoles: data.userRoles || [],
+            assignedCenters: nextAssignedCenters,
             isAdmin: data.isAdmin,
           }
 

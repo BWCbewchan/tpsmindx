@@ -10,11 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024
 
 export async function GET(request: NextRequest) {
-  const gate = await requireBearerDbRoles(request, [
-    'super_admin',
-    'admin',
-    'manager',
-  ])
+  const gate = await requireBearerDbRoles(request, ['super_admin', 'admin'])
   if (!gate.ok) return gate.response
 
   try {

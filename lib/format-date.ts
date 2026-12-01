@@ -558,3 +558,25 @@ export function toDateTimeLocalGMT7(val?: string | Date | null): string {
   const getPart = (type: string) => parts.find((p) => p.type === type)?.value || ''
   return `${getPart('year')}-${getPart('month')}-${getPart('day')}T${getPart('hour')}:${getPart('minute')}`
 }
+
+/**
+ * Chuyển giá trị từ input datetime-local (được hiểu là giờ Việt Nam) sang ISO UTC.
+ * Không phụ thuộc múi giờ của thiết bị đang mở trang quản trị.
+ */
+export function dateTimeLocalGMT7ToIso(val?: string | null): string | null {
+  const raw = String(val ?? '').trim()
+  const match = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/,
+  )
+  if (!match) return null
+
+  const [, year, month, day, hour, minute, second = '00'] = match
+  const date = new Date(
+    `${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`,
+  )
+  if (Number.isNaN(date.getTime())) return null
+
+  const expectedLocal = `${year}-${month}-${day}T${hour}:${minute}`
+  if (toDateTimeLocalGMT7(date) !== expectedLocal) return null
+  return date.toISOString()
+}

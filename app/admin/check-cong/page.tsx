@@ -17,6 +17,7 @@ import {
 import { toast } from '@/lib/app-toast'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
+import { dateTimeLocalGMT7ToIso, toDateTimeLocalGMT7 } from '@/lib/format-date'
 import {
   BarChart3,
   CheckCircle2,
@@ -144,11 +145,7 @@ function formatSlotTime(raw: string): string {
 }
 
 function toDateTimeLocalInputValue(raw: string | null | undefined): string {
-  if (!raw) return ''
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return ''
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
+  return toDateTimeLocalGMT7(raw)
 }
 
 function cleanText(value: string | null | undefined): string {
@@ -234,14 +231,15 @@ function StatCard({
 }
 
 export default function AdminCheckCongPage() {
-  const { token } = useAuth()
+  const { token, user } = useAuth()
+  const canViewAll = user?.role === 'super_admin' || user?.role === 'admin'
   const searchParams = useSearchParams()
   const fileRef = useRef<HTMLInputElement | null>(null)
   const tableScrollRef = useRef<HTMLDivElement | null>(null)
   const requestSeqRef = useRef(0)
   const fetchingPageRef = useRef(false)
   const dataRef = useRef<AdminCheckCongResponse | null>(null)
-  const [month, setMonth] = useQueryState<string>('month', 'all')
+  const [month, setMonth] = useQueryState<string>('month', 'latest')
   const [tab, setTab] = useQueryState<AdminCheckCongTab>('tab', 'records', { values: ["records","feedback","analytics"], history: 'push' })
   const [statusFilter, setStatusFilter] = useQueryState<StatusFilter>('status', 'all', { values: ["all","CHECKED","UNCHECKED"] })
   const [queryInput, setQueryInput] = useQueryState<string>('search', '')
@@ -255,14 +253,15 @@ export default function AdminCheckCongPage() {
   const [feedbackSetting, setFeedbackSetting] =
     useState<CheckCongFeedbackSetting | null>(null)
   const [feedbacks, setFeedbacks] = useState<CheckCongFeedbackItem[]>([])
+  const [feedbackMonths, setFeedbackMonths] = useState<string[]>([])
   const [feedbackFilter, setFeedbackFilter] = useQueryState<FeedbackFilter>('feedback', 'pending', { values: ["all","pending","approved","rejected"] })
   const [isLoadingFeedbacks, setIsLoadingFeedbacks] = useState(false)
   const [isSavingFeedbackSetting, setIsSavingFeedbackSetting] = useState(false)
   const [feedbackOpId, setFeedbackOpId] = useState<number | null>(null)
   const [feedbackOpNote, setFeedbackOpNote] = useState('')
-  const [feedbackOpStatus, setFeedbackOpStatus] =
-    useState<'approved' | 'rejected'>('approved')
-  const [feedbackOpSubmitting, setFeedbackOpSubmitting] = useState(false)
+  const [reviewingId, setReviewingId] = useState<number | null>(null)
+  const [isApprovingAll, setIsApprovingAll] = useState(false)
+  const [canManageSchedule, setCanManageSchedule] = useState(false)
   const [feedbackSchedule, setFeedbackSchedule] = useState({
     isOpen: false,
     opensAt: '',
@@ -339,9 +338,14 @@ export default function AdminCheckCongPage() {
   }, [queryInput])
 
   useEffect(() => {
+    if (!canViewAll) return
     tableScrollRef.current?.scrollTo({ top: 0 })
     void fetchPage(1, 'reset')
-  }, [fetchPage])
+  }, [fetchPage, canViewAll])
+
+  useEffect(() => {
+    if (!canViewAll && tab !== 'feedback') setTab('feedback')
+  }, [canViewAll, tab, setTab])
 
   const loadFeedbacks = useCallback(async () => {
     setIsLoadingFeedbacks(true)
@@ -358,6 +362,8 @@ export default function AdminCheckCongPage() {
         throw new Error(result.error || 'Không thể tải phản hồi công')
       }
       setFeedbacks(result.feedbacks || [])
+      setFeedbackMonths(result.availableMonths || [])
+      setCanManageSchedule(Boolean(result.canManageSchedule))
       setFeedbackSetting(result.setting || null)
       setFeedbackSchedule({
         isOpen: Boolean(result.setting?.isOpen),
@@ -381,6 +387,8 @@ export default function AdminCheckCongPage() {
     1,
     ...Object.values(data?.analytics.checkedByType ?? {}),
   )
+  const availableMonths = feedbackMonths.length ? feedbackMonths : (data?.availableMonths ?? [])
+  const latestMonth = availableMonths[0]
 
   function handleTableScroll(event: React.UIEvent<HTMLDivElement>) {
     const target = event.currentTarget
@@ -445,12 +453,19 @@ export default function AdminCheckCongPage() {
   }
 
   async function handleSaveFeedbackSchedule(nextIsOpen: boolean) {
+    const opensAtIso = nextIsOpen
+      ? dateTimeLocalGMT7ToIso(feedbackSchedule.opensAt)
+      : null
+    const closesAtIso = nextIsOpen
+      ? dateTimeLocalGMT7ToIso(feedbackSchedule.closesAt)
+      : null
+
     if (nextIsOpen) {
-      if (!feedbackSchedule.opensAt || !feedbackSchedule.closesAt) {
+      if (!opensAtIso || !closesAtIso) {
         toast.error('Vui lòng chọn đủ thời gian mở và thời gian đóng')
         return
       }
-      if (new Date(feedbackSchedule.closesAt) <= new Date(feedbackSchedule.opensAt)) {
+      if (new Date(closesAtIso) <= new Date(opensAtIso)) {
         toast.error('Thời gian đóng phải sau thời gian mở')
         return
       }
@@ -466,12 +481,8 @@ export default function AdminCheckCongPage() {
         },
         body: JSON.stringify({
           isOpen: nextIsOpen,
-          opensAt: nextIsOpen && feedbackSchedule.opensAt
-            ? new Date(feedbackSchedule.opensAt).toISOString()
-            : null,
-          closesAt: nextIsOpen && feedbackSchedule.closesAt
-            ? new Date(feedbackSchedule.closesAt).toISOString()
-            : null,
+          opensAt: opensAtIso,
+          closesAt: closesAtIso,
         }),
       })
       const result = await response.json().catch(() => ({}))
@@ -494,9 +505,13 @@ export default function AdminCheckCongPage() {
     }
   }
 
-  async function handleReviewFeedback() {
-    if (!feedbackOpId) return
-    setFeedbackOpSubmitting(true)
+  async function handleReviewFeedback(id: number, status: 'approved' | 'rejected', note = '') {
+    if (reviewingId !== null) return
+    if (status === 'rejected' && !note.trim()) {
+      toast.error('Vui lòng nhập lý do từ chối để gửi cho giáo viên')
+      return
+    }
+    setReviewingId(id)
     try {
       const response = await fetch('/api/admin/check-cong/feedback', {
         method: 'PATCH',
@@ -505,40 +520,45 @@ export default function AdminCheckCongPage() {
           ...authHeaders(token),
         },
         body: JSON.stringify({
-          id: feedbackOpId,
-          status: feedbackOpStatus,
-          reviewerNote: feedbackOpNote,
+          id,
+          status,
+          ...(status === 'rejected' ? { reviewerNote: note.trim() } : {}),
         }),
       })
       const result = await response.json().catch(() => ({}))
       if (!response.ok || result.success === false) {
         throw new Error(result.error || 'Không thể duyệt phản hồi')
       }
-      toast.success(
-        feedbackOpStatus === 'approved'
-          ? 'Đã duyệt phản hồi công'
-          : 'Đã từ chối phản hồi công',
-      )
-      setFeedbackOpId(null)
-      setFeedbackOpNote('')
-      await loadFeedbacks()
+      const updated = result.feedback as CheckCongFeedbackItem
+      setFeedbacks((current) => current.flatMap((item) => {
+        if (item.id !== id) return [item]
+        if (feedbackFilter !== 'all' && feedbackFilter !== updated.feedbackStatus) return []
+        return [updated]
+      }))
+      toast.success(status === 'approved' ? 'Đã duyệt và thông báo cho giáo viên' : 'Đã từ chối và gửi ghi chú cho giáo viên')
+      if (status === 'rejected') {
+        setFeedbackOpId(null)
+        setFeedbackOpNote('')
+      }
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Không thể duyệt phản hồi',
       )
     } finally {
-      setFeedbackOpSubmitting(false)
+      setReviewingId(null)
     }
   }
 
   async function handleExportFeedbackCsv() {
     try {
       const response = await fetch('/api/admin/check-cong/feedback/export', {
-        headers: authHeaders(token),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        body: JSON.stringify({ month }),
       })
       if (!response.ok) {
         const result = await response.json().catch(() => ({}))
-        throw new Error(result.error || 'Không thể export CSV')
+        throw new Error(result.error || 'Không thể xuất Excel')
       }
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
@@ -546,15 +566,43 @@ export default function AdminCheckCongPage() {
       link.href = url
       link.download = `check-cong-feedback-approved-${new Date()
         .toISOString()
-        .slice(0, 10)}.csv`
+        .slice(0, 10)}.xlsx`
       document.body.appendChild(link)
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
-      toast.success('Đã export CSV phản hồi đã duyệt')
-      await loadFeedbacks()
+      const exportedCount = Number(response.headers.get('X-Exported-Count') || 0)
+      const skippedCount = Number(response.headers.get('X-Skipped-Count') || 0)
+      toast.success(`Đã xuất Excel ${formatNumber(exportedCount)} phản hồi đã duyệt`)
+      if (skippedCount > 0) {
+        toast.warning('Có phản hồi chưa thể export', {
+          message: `${formatNumber(skippedCount)} phản hồi không còn dòng công gốc nên chưa được đánh dấu đã export.`,
+        })
+      }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể export CSV')
+      toast.error(error instanceof Error ? error.message : 'Không thể xuất Excel')
+    }
+  }
+
+  async function handleApproveAll() {
+    const count = feedbacks.filter(item => item.feedbackStatus === 'pending').length
+    if (!count || !window.confirm('Duyệt tất cả phản hồi Pending của tháng đang chọn? Giáo viên sẽ nhận thông báo.')) return
+    setIsApprovingAll(true)
+    try {
+      const response = await fetch('/api/admin/check-cong/feedback', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        body: JSON.stringify({ month }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || result.success === false) throw new Error(result.error || 'Không thể duyệt tất cả')
+      toast.success(`Đã duyệt ${formatNumber(result.count || 0)} phản hồi`)
+      const approvedIds = new Set<number>((result.ids || []).map(Number))
+      setFeedbacks((current) => current.filter((item) => !approvedIds.has(item.id)))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không thể duyệt tất cả')
+    } finally {
+      setIsApprovingAll(false)
     }
   }
 
@@ -562,7 +610,7 @@ export default function AdminCheckCongPage() {
     <PageContainer
       title="Kiểm tra công giáo viên"
       description="Quản lý dữ liệu công từ file CSV/Excel cuối tháng và phân tích số ca checked của toàn bộ giáo viên."
-      headerActions={
+      headerActions={canViewAll ? (
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileRef}
@@ -581,17 +629,17 @@ export default function AdminCheckCongPage() {
             {isUploading ? 'Đang tải lên...' : 'Tải CSV/Excel'}
           </Button>
         </div>
-      }
+      ) : null}
     >
       <div className="space-y-5">
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap gap-2">
-              {[
+              {(canViewAll ? [
                 { value: 'records' as const, label: 'Kiểm tra công', icon: ClipboardCheck },
                 { value: 'feedback' as const, label: 'Phản hồi công', icon: MessageSquare },
                 { value: 'analytics' as const, label: 'Vinh danh & phân tích', icon: Trophy },
-              ].map((item) => {
+              ] : [{ value: 'feedback' as const, label: 'Phản hồi công', icon: MessageSquare }]).map((item) => {
                 const ActiveIcon = item.icon
                 const active = tab === item.value
                 return (
@@ -616,10 +664,13 @@ export default function AdminCheckCongPage() {
               <select
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
+                aria-label="Lọc theo tháng công"
+                disabled={isApprovingAll || reviewingId !== null}
                 className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20"
               >
+                <option value="latest">{latestMonth ? `Tháng gần nhất (${Number(latestMonth.slice(5))}/${latestMonth.slice(0, 4)})` : 'Tháng gần nhất'}</option>
                 <option value="all">Tất cả dữ liệu</option>
-                {(data?.availableMonths ?? []).map((value) => {
+                {availableMonths.map((value) => {
                   const [year, monthValue] = value.split('-')
                   return (
                     <option key={value} value={value}>
@@ -628,7 +679,21 @@ export default function AdminCheckCongPage() {
                   )
                 })}
               </select>
-              <div className="relative">
+              {tab === 'feedback' ? (
+                <select
+                  value={feedbackFilter}
+                  onChange={(event) => setFeedbackFilter(event.target.value as FeedbackFilter)}
+                  aria-label="Lọc theo trạng thái phản hồi"
+                  disabled={isApprovingAll || reviewingId !== null}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20"
+                >
+                  <option value="pending">Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="all">Tất cả trạng thái</option>
+                </select>
+              ) : null}
+              {canViewAll ? <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
                 <input
                   value={queryInput}
@@ -636,12 +701,12 @@ export default function AdminCheckCongPage() {
                   placeholder="Tìm GV, mã lớp, cơ sở..."
                   className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 sm:w-72"
                 />
-              </div>
+              </div> : null}
             </div>
           </div>
         </div>
 
-        {isInitialLoading ? (
+        {isInitialLoading && canViewAll ? (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
             {Array.from({ length: 5 }).map((_, index) => (
               <div
@@ -650,9 +715,9 @@ export default function AdminCheckCongPage() {
               />
             ))}
           </div>
-        ) : data ? (
+        ) : data || tab === 'feedback' ? (
           <>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+            {data && canViewAll ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
               <StatCard
                 icon={ClipboardCheck}
                 label="Tổng số"
@@ -683,9 +748,9 @@ export default function AdminCheckCongPage() {
                 value={formatNumber(data.analytics.teacherCount)}
                 tone="blue"
               />
-            </div>
+            </div> : null}
 
-            {tab === 'records' ? (
+            {tab === 'records' && data ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex rounded-lg border border-gray-200 bg-white p-1">
@@ -824,7 +889,7 @@ export default function AdminCheckCongPage() {
               </div>
             ) : tab === 'feedback' ? (
               <div className="space-y-5">
-                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                {canManageSchedule ? <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                   <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.1fr_0.8fr_0.8fr_auto] xl:items-end">
                     <div>
                       <h3 className="text-base font-bold text-gray-950">
@@ -900,47 +965,35 @@ export default function AdminCheckCongPage() {
                       </Button>
                     </div>
                   </div>
-                </div>
+                </div> : null}
 
                 <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                   <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                       <h3 className="text-base font-bold text-gray-950">
-                        Phản hồi chờ xử lý
+                        Danh sách phản hồi công
                       </h3>
                       <p className="mt-1 text-sm text-gray-500">
-                        TC/Leader duyệt xong thì TeachingHO export CSV báo Tech.
+                        TC/Leader duyệt phản hồi; phiếu Approved có thể xuất Excel.
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <div className="flex rounded-lg border border-gray-200 bg-white p-1">
-                        {[
-                          { value: 'pending' as const, label: 'Pending' },
-                          { value: 'approved' as const, label: 'Approved' },
-                          { value: 'rejected' as const, label: 'Rejected' },
-                          { value: 'all' as const, label: 'All' },
-                        ].map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            onClick={() => setFeedbackFilter(option.value)}
-                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                              feedbackFilter === option.value
-                                ? 'bg-[#a1001f] text-white shadow-sm'
-                                : 'text-gray-600 hover:bg-gray-50 hover:text-[#a1001f]'
-                            }`}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
+                      <Button
+                        type="button"
+                        variant="mindx"
+                        onClick={handleApproveAll}
+                        disabled={isApprovingAll || reviewingId !== null || feedbackFilter !== 'pending' || !feedbacks.length}
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {isApprovingAll ? 'Đang duyệt...' : 'Approve tất cả'}
+                      </Button>
                       <Button
                         type="button"
                         variant="mindx"
                         onClick={handleExportFeedbackCsv}
                       >
                         <Download className="h-4 w-4" />
-                        Export approved
+                        Xuất Excel Approved
                       </Button>
                     </div>
                   </div>
@@ -1004,9 +1057,9 @@ export default function AdminCheckCongPage() {
                                   variant="outline"
                                   onClick={() => {
                                     setFeedbackOpId(feedback.id)
-                                    setFeedbackOpStatus('rejected')
                                     setFeedbackOpNote('')
                                   }}
+                                  disabled={reviewingId !== null || isApprovingAll}
                                 >
                                   Reject
                                 </Button>
@@ -1014,13 +1067,10 @@ export default function AdminCheckCongPage() {
                                   type="button"
                                   size="sm"
                                   variant="mindx"
-                                  onClick={() => {
-                                    setFeedbackOpId(feedback.id)
-                                    setFeedbackOpStatus('approved')
-                                    setFeedbackOpNote('')
-                                  }}
+                                  onClick={() => void handleReviewFeedback(feedback.id, 'approved')}
+                                  disabled={reviewingId !== null || isApprovingAll}
                                 >
-                                  Approve
+                                  {reviewingId === feedback.id ? 'Đang duyệt...' : 'Approve'}
                                 </Button>
                               </div>
                             ) : null}
@@ -1031,7 +1081,7 @@ export default function AdminCheckCongPage() {
                   )}
                 </div>
               </div>
-            ) : (
+            ) : data ? (
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.9fr_1.6fr]">
                 <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                   <div className="mb-5">
@@ -1139,7 +1189,7 @@ export default function AdminCheckCongPage() {
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
           </>
         ) : (
           <div className="rounded-lg border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
@@ -1158,18 +1208,16 @@ export default function AdminCheckCongPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <h3 className="text-lg font-bold text-gray-950">
-              {feedbackOpStatus === 'approved'
-                ? 'Duyệt phản hồi công'
-                : 'Từ chối phản hồi công'}
+              Từ chối phản hồi công
             </h3>
             <p className="mt-1 text-sm text-gray-500">
-              Ghi chú sẽ được gửi thông báo lại cho giáo viên.
+              Lý do từ chối sẽ được gửi thông báo lại cho giáo viên.
             </p>
             <textarea
               value={feedbackOpNote}
               onChange={(event) => setFeedbackOpNote(event.target.value)}
               rows={4}
-              placeholder="Nhập ghi chú cho giáo viên..."
+              placeholder="Nhập lý do từ chối cho giáo viên..."
               className="mt-4 w-full resize-none rounded-lg border border-gray-300 p-3 text-sm focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15"
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -1183,10 +1231,10 @@ export default function AdminCheckCongPage() {
               <Button
                 type="button"
                 variant="mindx"
-                onClick={handleReviewFeedback}
-                disabled={feedbackOpSubmitting}
+                onClick={() => void handleReviewFeedback(feedbackOpId, 'rejected', feedbackOpNote)}
+                disabled={reviewingId !== null || !feedbackOpNote.trim()}
               >
-                {feedbackOpSubmitting ? 'Đang xử lý...' : 'Xác nhận'}
+                {reviewingId === feedbackOpId ? 'Đang xử lý...' : 'Xác nhận từ chối'}
               </Button>
             </div>
           </div>

@@ -201,6 +201,7 @@ export async function POST(request: NextRequest) {
       isAdmin: access.isAdmin,
       permissions: access.permissions,
       userRoles: access.userRoles,
+      assignedCenters: access.assignedCenters,
       isAppUser: access.isAppUser,
       teacherSync: teacherSync
         ? {

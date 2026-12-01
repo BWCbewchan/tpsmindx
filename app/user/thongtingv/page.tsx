@@ -218,6 +218,7 @@ interface CheckCongResponse {
   summary: CheckCongSummary
   records: CheckCongRecord[]
   totalMatchedRecords: number
+  availableMonths: string[]
   estimatedSalary: number | null
   grossEstimatedSalary: number | null
   salaryTaxAmount: number | null
@@ -701,7 +702,7 @@ export default function Page1() {
       values: ['profile', 'portfolio', 'checkCong', 'checkCongFeedback'],
       history: 'push',
     })
-  const [checkCongMonth, setCheckCongMonth] = useState('all')
+  const [checkCongMonth, setCheckCongMonth] = useState('latest')
   const [checkCongStatusFilter, setCheckCongStatusFilter] =
     useQueryState<CheckCongStatusFilter>('attendanceStatus', 'all', { values: ["all","CHECKED","UNCHECKED"] })
   const [selectedCheckCongRecord, setSelectedCheckCongRecord] =
@@ -1986,16 +1987,13 @@ export default function Page1() {
                       onChange={(e) => setCheckCongMonth(e.target.value)}
                       className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 sm:w-48"
                     >
+                      <option value="latest">Tháng gần nhất</option>
                       <option value="all">Tất cả dữ liệu</option>
-                      {Array.from({ length: 18 }, (_, index) => {
-                        const date = new Date()
-                        date.setMonth(date.getMonth() - index)
-                        const value = `${date.getFullYear()}-${String(
-                          date.getMonth() + 1,
-                        ).padStart(2, '0')}`
+                      {(checkCongData?.availableMonths ?? []).map((value) => {
+                        const [year, monthValue] = value.split('-')
                         return (
                           <option key={value} value={value}>
-                            Tháng {date.getMonth() + 1}/{date.getFullYear()}
+                            Tháng {Number(monthValue)}/{year}
                           </option>
                         )
                       })}
@@ -2238,16 +2236,13 @@ export default function Page1() {
                     onChange={(e) => setCheckCongMonth(e.target.value)}
                     className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 sm:w-48"
                   >
+                    <option value="latest">Tháng gần nhất</option>
                     <option value="all">Tất cả dữ liệu</option>
-                    {Array.from({ length: 18 }, (_, index) => {
-                      const date = new Date()
-                      date.setMonth(date.getMonth() - index)
-                      const value = `${date.getFullYear()}-${String(
-                        date.getMonth() + 1,
-                      ).padStart(2, '0')}`
+                    {(checkCongData?.availableMonths ?? []).map((value) => {
+                      const [year, monthValue] = value.split('-')
                       return (
                         <option key={value} value={value}>
-                          Tháng {date.getMonth() + 1}/{date.getFullYear()}
+                          Tháng {Number(monthValue)}/{year}
                         </option>
                       )
                     })}

@@ -3825,6 +3825,21 @@ const migrations: Migration[] = [
       -- Screen catalog only. Grant access explicitly in user management.
     `,
   },
+  {
+    name: 'V136_check_cong_feedback_schedule_state',
+    version: 136,
+    sql: `
+      ALTER TABLE check_cong_feedback_settings
+        ADD COLUMN IF NOT EXISTS opened_notified_at TIMESTAMP WITH TIME ZONE;
+
+      -- Luồng cũ đã gửi thông báo ngay khi bật is_open. Đánh dấu các lịch đang
+      -- mở là đã thông báo để lần deploy đầu tiên không gửi trùng hàng loạt.
+      UPDATE check_cong_feedback_settings
+      SET opened_notified_at = COALESCE(opened_notified_at, updated_at, CURRENT_TIMESTAMP)
+      WHERE is_open IS TRUE
+        AND opened_notified_at IS NULL;
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

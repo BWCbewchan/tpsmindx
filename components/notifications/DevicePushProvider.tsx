@@ -34,7 +34,7 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
     const response = await fetch(url, { headers: authHeaders(token), signal: AbortSignal.timeout(10000) })
     if (!response.ok) throw new Error('Không thể cập nhật số thông báo')
     return response.json()
-  }, { refreshInterval: 60000, refreshWhenHidden: false, refreshWhenOffline: false })
+  }, { refreshInterval: 180000, refreshWhenHidden: false, refreshWhenOffline: false, revalidateOnFocus: false, dedupingInterval: 30000 })
   useEffect(() => {
     const device = navigator as Navigator & { setAppBadge?: (count: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
     if (!email || unread?.count === 0) void device.clearAppBadge?.().catch(() => {})

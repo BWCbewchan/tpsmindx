@@ -3825,6 +3825,37 @@ const migrations: Migration[] = [
       -- Screen catalog only. Grant access explicitly in user management.
     `,
   },
+  {
+    name: 'V136_check_cong_feedback_schedule_state',
+    version: 136,
+    sql: `
+      ALTER TABLE check_cong_feedback_settings
+        ADD COLUMN IF NOT EXISTS opened_notified_at TIMESTAMP WITH TIME ZONE;
+
+      -- Luồng cũ đã gửi thông báo ngay khi bật is_open. Đánh dấu các lịch đang
+      -- mở là đã thông báo để lần deploy đầu tiên không gửi trùng hàng loạt.
+      UPDATE check_cong_feedback_settings
+      SET opened_notified_at = COALESCE(opened_notified_at, updated_at, CURRENT_TIMESTAMP)
+      WHERE is_open IS TRUE
+        AND opened_notified_at IS NULL;
+    `,
+  },
+  {
+    name: 'V136_auth_lookup_indexes',
+    version: 137,
+    sql: `
+      -- resolveAppUserAccessForEmail tra teaching_leaders theo LOWER(TRIM(email)) trên mọi request của leader.
+      CREATE INDEX IF NOT EXISTS idx_teaching_leaders_email_norm
+      ON teaching_leaders (LOWER(TRIM(email)));
+
+      CREATE INDEX IF NOT EXISTS idx_app_permissions_user_access
+      ON app_permissions (user_id)
+      WHERE can_access = true;
+
+      CREATE INDEX IF NOT EXISTS idx_user_roles_user_id
+      ON user_roles (user_id);
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

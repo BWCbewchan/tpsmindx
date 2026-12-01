@@ -17,6 +17,19 @@ export async function getDbRoleForEmail(
   preResolvedAccess?: AppUserAccess | null,
 ): Promise<string | null> {
   const normalized = email.trim().toLowerCase();
+
+  // `requireBearerSession` has already resolved this access from the database
+  // for the same request. Reuse it before checking out another pool connection;
+  // a transient failure in that duplicate query must not turn a valid admin
+  // session into `role: unknown`.
+  const preResolvedEmail = preResolvedAccess?.email.trim().toLowerCase();
+  if (
+    preResolvedEmail === normalized &&
+    preResolvedAccess?.found
+  ) {
+    return preResolvedAccess.isActive ? preResolvedAccess.role : null;
+  }
+
   try {
     const r = await pool.query(
       `SELECT role FROM app_users WHERE LOWER(email) = $1 AND is_active = true LIMIT 1`,
@@ -31,7 +44,11 @@ export async function getDbRoleForEmail(
       preResolvedAccess ??
       (await resolveAppUserAccessForEmail(normalized))
     return access.found && access.isActive ? access.role : null
-  } catch {
+  } catch (error) {
+    console.error('[Auth] Failed to resolve database role', {
+      email: normalized,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
 }

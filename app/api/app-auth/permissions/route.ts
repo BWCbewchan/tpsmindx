@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { clearAppUserAccessCache } from '@/lib/app-user-access'
 import { requireBearerDbRoles, requireBearerSuperAdmin } from '@/lib/auth-server';
 import { filterManagementPermissions } from '@/lib/admin-permission-routes';
 import pool from '@/lib/db';
@@ -51,6 +53,7 @@ export async function GET(request: NextRequest) {
 
 // POST: Set permissions for a user (replaces all existing)
 export async function POST(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
     try {
         const gate = await requireBearerSuperAdmin(request);
         if (!gate.ok) return gate.response;

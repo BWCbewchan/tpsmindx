@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { clearAppUserAccessCache } from '@/lib/app-user-access'
 import {
   requireBearerDbRoles,
   requireBearerSuperAdmin,
@@ -62,6 +64,7 @@ export async function GET(request: NextRequest) {
 
 // POST: Create new user OR add existing Firebase account — super_admin only
 export async function POST(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdmin(request);
     if (!gate.ok) return gate.response;
@@ -158,6 +161,7 @@ export async function POST(request: NextRequest) {
 
 // PUT: Update user — super_admin only
 export async function PUT(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdminMutation(request);
     if (!gate.ok) return gate.response;
@@ -268,6 +272,7 @@ export async function PUT(request: NextRequest) {
 
 // DELETE: Deactivate user — super_admin only
 export async function DELETE(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
   try {
     const gate = await requireBearerSuperAdmin(request);
     if (!gate.ok) return gate.response;

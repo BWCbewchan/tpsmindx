@@ -1,13 +1,13 @@
 import {
   FACILITY_EVALUATION_CRITERIA,
-  FACILITY_EVALUATION_LEADER_ROLE_CODES,
   FACILITY_EVALUATION_RECIPIENT_ROLE_CODES,
   convertFacilityScoreToTen,
 } from '@/lib/facility-evaluation'
-import { fetchFacilityEvaluationLmsRecipients } from '@/lib/facility-evaluation-lms'
+import {
+  queryFacilityEvaluationLeaders,
+} from '@/lib/facility-evaluation-options'
 import { getAllActiveCenters } from '@/lib/center-access'
 import pool from '@/lib/db'
-import { loginFallbackLmsAccount } from '@/lib/lms-token-helper'
 import { NextRequest, NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -32,110 +32,8 @@ type PublicFormRow = {
   is_active: boolean
 }
 
-type RecipientOption = {
-  id: string
-  centerId: number
-  centerName: string
-  centerShortCode: string | null
-  centerRegion: string | null
-  code: string | null
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  source: 'lms_users' | 'manual'
-}
-
-type LeaderOption = {
-  id: string
-  centerId: number
-  centerName: string
-  centerShortCode: string | null
-  centerRegion: string | null
-  code: string
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  areas: string[]
-}
-
 function normalizeText(value: unknown): string {
   return String(value ?? '').trim()
-}
-
-function normalizeKey(value: unknown): string {
-  return normalizeText(value)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
-}
-
-function splitAreaText(value: unknown): string[] {
-  return normalizeText(value)
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)))
-}
-
-function parseJsonAreas(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.map((item) => normalizeText(item)).filter(Boolean)
-  }
-
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value)
-      if (Array.isArray(parsed)) {
-        return parsed.map((item) => normalizeText(item)).filter(Boolean)
-      }
-    } catch {
-      return []
-    }
-  }
-
-  return []
-}
-
-function parseAreas(row: { area?: unknown; areas?: unknown }): string[] {
-  const jsonAreas = parseJsonAreas(row.areas)
-  if (jsonAreas.length > 0) return uniqueStrings(jsonAreas)
-  return uniqueStrings(splitAreaText(row.area))
-}
-
-function centerMatchesLeader(
-  center: CenterRow,
-  leader: { center?: unknown; area?: unknown; areas?: unknown },
-): boolean {
-  const jsonAreaKeys = parseJsonAreas(leader.areas).map(normalizeKey)
-  const areaKeys = jsonAreaKeys.length
-    ? jsonAreaKeys
-    : splitAreaText(leader.area).map(normalizeKey)
-  const regionKey = normalizeKey(center.region)
-  if (regionKey && areaKeys.includes(regionKey)) return true
-
-  if (jsonAreaKeys.length > 0) return false
-
-  const leaderCenter = normalizeKey(leader.center)
-  if (!leaderCenter) return false
-
-  const candidates = [
-    center.full_name,
-    center.display_name,
-    center.short_code,
-    center.region,
-  ].map(normalizeKey).filter(Boolean)
-
-  return candidates.some(
-    (candidate) => leaderCenter.includes(candidate) || candidate.includes(leaderCenter),
-  )
 }
 
 function mapCenter(row: CenterRow) {
@@ -149,11 +47,12 @@ function mapCenter(row: CenterRow) {
 }
 
 function isFacilityEvaluationCenter(row: CenterRow): boolean {
-  const key = normalizeKey([
-    row.full_name,
-    row.display_name,
-    row.short_code,
-  ].join(' '))
+  const key = [row.full_name, row.display_name, row.short_code]
+    .join(' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
   return !key.includes('testmail')
 }
 
@@ -165,104 +64,58 @@ async function getPublicForm(token: string): Promise<PublicFormRow | null> {
   const result = await pool.query(
     `SELECT id, form_month, public_token, created_by_email, is_active
      FROM facility_evaluation_forms
-     WHERE public_token = $1 AND is_active = true
+     WHERE public_token = $1
      LIMIT 1`,
     [token],
   )
   return (result.rows[0] as PublicFormRow | undefined) ?? null
 }
 
-async function queryRecipients(centers: CenterRow[]): Promise<RecipientOption[]> {
-  const tokenSession = await loginFallbackLmsAccount()
-  const authHeader = tokenSession.token ? `Bearer ${tokenSession.token}` : undefined
-  return fetchFacilityEvaluationLmsRecipients(
-    centers,
-    authHeader,
-  ) as Promise<RecipientOption[]>
-}
+function publicFormUnavailableResponse(publicForm: PublicFormRow | null) {
+  if (!publicForm) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'FORM_NOT_FOUND',
+        error: 'Không tìm thấy phiếu đánh giá từ đường link này.',
+      },
+      { status: 404 },
+    )
+  }
 
-async function queryLeaders(centers: CenterRow[]): Promise<LeaderOption[]> {
-  if (centers.length === 0) return []
+  if (!publicForm.is_active) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'FORM_DISABLED',
+        error: 'Phiếu đánh giá này đã tạm ngừng hoạt động.',
+      },
+      { status: 410 },
+    )
+  }
 
-  const result = await pool.query(
-    `
-    SELECT code, full_name, email, role_code, role_name, center, area, areas, status
-    FROM teaching_leaders
-    WHERE UPPER(COALESCE(role_code, '')) = ANY($1::text[])
-      AND status IS DISTINCT FROM 'Deactive'
-    ORDER BY role_code, full_name
-    `,
-    [FACILITY_EVALUATION_LEADER_ROLE_CODES],
-  )
-
-  const roleOrder = new Map(
-    FACILITY_EVALUATION_LEADER_ROLE_CODES.map((roleCode, index) => [roleCode, index]),
-  )
-  const leaders: LeaderOption[] = []
-  const seen = new Set<string>()
-
-  result.rows.forEach((row: any) => {
-    centers.forEach((center) => {
-      if (!centerMatchesLeader(center, row)) return
-      const code = normalizeText(row.code)
-      const roleCode = normalizeText(row.role_code).toUpperCase()
-      const key = `${center.id}:${code}:${roleCode}`
-      if (seen.has(key)) return
-      seen.add(key)
-      leaders.push({
-        id: `leader:${code}:${roleCode}:${center.id}`,
-        centerId: Number(center.id),
-        centerName: center.full_name,
-        centerShortCode: center.short_code,
-        centerRegion: center.region,
-        code,
-        fullName: normalizeText(row.full_name),
-        email: normalizeText(row.email) || null,
-        roleCode,
-        roleName: normalizeText(row.role_name) || roleCode,
-        areas: parseAreas(row),
-      })
-    })
-  })
-
-  return leaders.sort((a, b) => {
-    const centerCompare = a.centerName.localeCompare(b.centerName, 'vi')
-    if (centerCompare !== 0) return centerCompare
-    const roleCompare =
-      (roleOrder.get(a.roleCode as any) ?? 99) -
-      (roleOrder.get(b.roleCode as any) ?? 99)
-    if (roleCompare !== 0) return roleCompare
-    return a.fullName.localeCompare(b.fullName, 'vi')
-  })
+  return null
 }
 
 export async function GET(_request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params
     const publicForm = await getPublicForm(normalizeText(token))
-    if (!publicForm) {
-      return NextResponse.json(
-        { success: false, error: 'Link form không tồn tại hoặc đã bị khóa' },
-        { status: 404 },
-      )
+    if (!publicForm || !publicForm.is_active) {
+      return publicFormUnavailableResponse(publicForm)!
     }
 
     const centers = filterFacilityEvaluationCenters(
       (await getAllActiveCenters()) as CenterRow[],
     )
-    const [recipients, leaders] = await Promise.all([
-      queryRecipients(centers),
-      queryLeaders(centers),
-    ])
+    const leaders = await queryFacilityEvaluationLeaders(centers)
 
     return NextResponse.json({
       success: true,
       formMonth: publicForm.form_month,
       centers: centers.map(mapCenter),
-      recipients,
       leaders,
       criteria: FACILITY_EVALUATION_CRITERIA,
-      recipientDataReady: recipients.length > 0,
     })
   } catch (error) {
     console.error('[public facility-evaluations] GET error:', error)
@@ -277,20 +130,15 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params
     const publicForm = await getPublicForm(normalizeText(token))
-    if (!publicForm) {
-      return NextResponse.json(
-        { success: false, error: 'Link form không tồn tại hoặc đã bị khóa' },
-        { status: 404 },
-      )
+    if (!publicForm || !publicForm.is_active) {
+      return publicFormUnavailableResponse(publicForm)!
     }
 
     const body = await request.json().catch(() => ({}))
     const centerId = Number(body?.centerId)
-    const recipientId = normalizeText(body?.recipientId)
     const leaderId = normalizeText(body?.leaderId)
     const improvementNote = normalizeText(body?.improvementNote).slice(0, 10000)
-    const manualRecipientName = normalizeText(body?.manualRecipientName).slice(0, 255)
-    const manualRecipientRole = normalizeText(body?.manualRecipientRole)
+    const recipientRole = normalizeText(body?.recipientRole || body?.manualRecipientRole)
       .toUpperCase()
       .slice(0, 20)
 
@@ -312,42 +160,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       )
     }
 
-    const [recipients, leaders] = await Promise.all([
-      queryRecipients(centers),
-      queryLeaders(centers),
-    ])
-    const selectedRecipient = recipients.find(
-      (recipient) =>
-        recipient.id === recipientId &&
-        recipient.centerId === centerId,
+    const allowedRecipientRole = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.includes(
+      recipientRole as (typeof FACILITY_EVALUATION_RECIPIENT_ROLE_CODES)[number],
     )
-    let recipient: RecipientOption | null = selectedRecipient ?? null
-
-    if (!recipient) {
-      const allowedManualRole = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.includes(
-        manualRecipientRole as (typeof FACILITY_EVALUATION_RECIPIENT_ROLE_CODES)[number],
+    if (!allowedRecipientRole) {
+      return NextResponse.json(
+        { success: false, error: 'Vui lòng chọn vai trò CM hoặc CSL' },
+        { status: 400 },
       )
-      if (!manualRecipientName || !allowedManualRole) {
-        return NextResponse.json(
-          { success: false, error: 'Vui lòng nhập người nhận hợp lệ' },
-          { status: 400 },
-        )
-      }
-
-      recipient = {
-        id: `manual:${normalizeKey(manualRecipientName)}:${manualRecipientRole}:${centerId}`,
-        centerId,
-        centerName: selectedCenter.full_name,
-        centerShortCode: selectedCenter.short_code,
-        centerRegion: selectedCenter.region,
-        code: null,
-        fullName: manualRecipientName,
-        email: null,
-        roleCode: manualRecipientRole,
-        roleName: manualRecipientRole,
-        source: 'manual',
-      }
     }
+
+    const leaders = await queryFacilityEvaluationLeaders(centers)
 
     const leader = leaders.find(
       (item) => item.id === leaderId && item.centerId === centerId,
@@ -433,11 +256,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
         selectedCenter.full_name,
         selectedCenter.short_code || null,
         selectedCenter.region || null,
-        recipient.id,
-        recipient.fullName,
-        recipient.email,
-        recipient.roleCode,
-        recipient.roleName,
+        `role:${recipientRole}:${centerId}`,
+        recipientRole,
+        null,
+        recipientRole,
+        recipientRole,
         leader.code,
         leader.fullName,
         leader.email,
@@ -461,7 +284,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
           publicToken: publicForm.public_token,
           criteria: answers,
           criterion6: improvementNote,
-          recipientSource: recipient.source,
+          recipientSource: 'role_selection',
         }),
         `public-form:${publicForm.id}`,
       ],

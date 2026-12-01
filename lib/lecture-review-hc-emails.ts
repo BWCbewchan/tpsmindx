@@ -13,6 +13,8 @@ export {
 } from '@/lib/lecture-review-hc-routing'
 
 const LECTURE_REVIEW_EMAIL_SOURCE = 'app/api/lecture-review-applications'
+const LECTURE_REVIEW_SENDER_DISPLAY_NAME =
+  'TPS Teaching | Thư Mời Duyệt Giảng'
 
 type LectureReviewMailSendResult = {
   sent: boolean
@@ -105,7 +107,12 @@ function toEmailResult(
 }
 
 async function sendLectureReviewMail(payload: LectureReviewMailPayload): Promise<LectureReviewMailSendResult> {
-  return sendMail({ ...payload, emailType: 'lecture_review_hc_invitation', source: LECTURE_REVIEW_EMAIL_SOURCE })
+  return sendMail({
+    ...payload,
+    emailType: 'lecture_review_hc_invitation',
+    source: LECTURE_REVIEW_EMAIL_SOURCE,
+    senderAccountDisplayName: LECTURE_REVIEW_SENDER_DISPLAY_NAME,
+  })
 }
 
 export async function sendLectureReviewHcInvitation(
@@ -148,6 +155,7 @@ export async function sendLectureReviewHcInvitation(
         roomName: data.roomName,
         teachingBlock:
           BLOCK_LABELS[data.teachingBlock] || data.teachingBlock,
+        requiredSenderDisplayName: LECTURE_REVIEW_SENDER_DISPLAY_NAME,
         ...metadata,
       },
     })

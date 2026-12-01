@@ -2,6 +2,8 @@
 
 import { Button } from '@/components/ui/button'
 import { CenterCombobox } from '@/components/facility-evaluation/CenterCombobox'
+import { FacilityEvaluationSelect } from '@/components/facility-evaluation/FacilityEvaluationSelect'
+import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
 import {
   FACILITY_EVALUATION_CRITERIA,
@@ -16,6 +18,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Loader2,
+  RefreshCw,
   Send,
   UserRoundCheck,
 } from 'lucide-react'
@@ -27,16 +30,6 @@ type CenterOption = {
   displayName: string
   shortCode: string | null
   region: string | null
-}
-
-type RecipientOption = {
-  id: string
-  centerId: number
-  fullName: string
-  email: string | null
-  roleCode: string
-  roleName: string
-  source: string
 }
 
 type LeaderOption = {
@@ -52,31 +45,50 @@ type LeaderOption = {
 
 type PublicFormPayload = {
   success?: boolean
+  code?: 'FORM_DISABLED' | 'FORM_NOT_FOUND'
   error?: string
   formMonth?: string
   centers?: CenterOption[]
-  recipients?: RecipientOption[]
   leaders?: LeaderOption[]
+}
+
+type FatalFormError = {
+  title: string
+  message: string
+}
+
+const recipientRoleOptions = FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.map((role) => ({
+  value: role,
+  label: role,
+  description: 'Vai trò người đánh giá',
+}))
+
+function fatalFormError(payload?: PublicFormPayload): FatalFormError {
+  if (payload?.code === 'FORM_DISABLED') {
+    return {
+      title: 'Phiếu đánh giá đã tạm dừng',
+      message:
+        'Form này hiện không nhận thêm phản hồi. Vui lòng liên hệ người phụ trách nếu bạn cần hỗ trợ.',
+    }
+  }
+
+  if (payload?.code === 'FORM_NOT_FOUND') {
+    return {
+      title: 'Không tìm thấy phiếu đánh giá',
+      message: 'Đường link không hợp lệ hoặc phiếu đánh giá không còn tồn tại.',
+    }
+  }
+
+  return {
+    title: 'Không thể mở phiếu đánh giá',
+    message: payload?.error || 'Hệ thống chưa thể tải form. Vui lòng thử lại sau.',
+  }
 }
 
 const initialScores = () =>
   Object.fromEntries(
     FACILITY_EVALUATION_CRITERIA.map((criterion) => [criterion.key, 0]),
   ) as Record<string, number>
-
-function cleanPersonName(value: unknown): string {
-  let name = String(value ?? '').trim().replace(/\s+/g, ' ')
-  for (let index = 0; index < 3; index += 1) {
-    name = name
-      .replace(/^(CM|CSL|CXL|CXO|CS)\s+/i, '')
-      .replace(/\s+(CM|CSL|CXL|CXO|CS)$/i, '')
-      .replace(/^I\d{3,8}\s+/i, '')
-      .replace(/\s+I\d{3,8}$/i, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  }
-  return name || String(value ?? '').trim()
-}
 
 function centerMetaText(center: CenterOption | null): string {
   if (!center) return 'Chọn cơ sở để tiếp tục'
@@ -131,17 +143,15 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
   const pageTopRef = useRef<HTMLElement | null>(null)
   const [formMonth, setFormMonth] = useState('')
   const [centers, setCenters] = useState<CenterOption[]>([])
-  const [recipients, setRecipients] = useState<RecipientOption[]>([])
   const [leaders, setLeaders] = useState<LeaderOption[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [successMessage, setSuccessMessage] = useState('')
   const [error, setError] = useState('')
+  const [fatalError, setFatalError] = useState<FatalFormError | null>(null)
 
   const [selectedCenterId, setSelectedCenterId] = useState('')
-  const [selectedRecipientId, setSelectedRecipientId] = useState('')
-  const [manualRecipientName, setManualRecipientName] = useState('')
-  const [manualRecipientRole, setManualRecipientRole] = useState('CSL')
+  const [selectedRecipientRole, setSelectedRecipientRole] = useState('')
   const [selectedLeaderId, setSelectedLeaderId] = useState('')
   const [scores, setScores] = useState<Record<string, number>>(initialScores)
   const [improvementNote, setImprovementNote] = useState('')
@@ -150,53 +160,44 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
     () => centers.find((center) => String(center.id) === selectedCenterId) ?? null,
     [centers, selectedCenterId],
   )
-  const filteredRecipients = useMemo(
-    () =>
-      recipients.filter(
-        (recipient) => String(recipient.centerId) === selectedCenterId,
-      ),
-    [recipients, selectedCenterId],
-  )
   const filteredLeaders = useMemo(
     () => leaders.filter((leader) => String(leader.centerId) === selectedCenterId),
     [leaders, selectedCenterId],
   )
-  const selectedRecipient = useMemo(
-    () =>
-      filteredRecipients.find((recipient) => recipient.id === selectedRecipientId) ??
-      null,
-    [filteredRecipients, selectedRecipientId],
-  )
   const selectedLeader = useMemo(
     () => filteredLeaders.find((leader) => leader.id === selectedLeaderId) ?? null,
     [filteredLeaders, selectedLeaderId],
+  )
+  const leaderOptions = useMemo(
+    () =>
+      filteredLeaders.map((leader) => ({
+        value: leader.id,
+        label: leader.fullName,
+        description:
+          leader.roleName && leader.roleName !== leader.roleCode
+            ? `${leader.roleCode} · ${leader.roleName}`
+            : leader.roleCode,
+      })),
+    [filteredLeaders],
   )
 
   const scoreValues = FACILITY_EVALUATION_CRITERIA.map(
     (criterion) => Number(scores[criterion.key]) || 0,
   )
   const missingScoreCount = scoreValues.filter((score) => score < 1 || score > 5).length
-  const usingManualRecipient = Boolean(selectedCenterId && filteredRecipients.length === 0)
   const monthLabel = formMonth ? formatVietnamMonthLabel(formMonth) : ''
 
   const canSubmit = Boolean(
     selectedCenter &&
       selectedLeader &&
+      selectedRecipientRole &&
       improvementNote.trim() &&
-      missingScoreCount === 0 &&
-      (selectedRecipient ||
-        (usingManualRecipient && manualRecipientName.trim() && manualRecipientRole)),
+      missingScoreCount === 0,
   )
-
-  const recipientLabel = useCallback((recipient: RecipientOption) => {
-    return `${cleanPersonName(recipient.fullName)} - ${recipient.roleCode}`
-  }, [])
 
   const resetFormFields = useCallback(() => {
     setSelectedCenterId('')
-    setSelectedRecipientId('')
-    setManualRecipientName('')
-    setManualRecipientRole('CSL')
+    setSelectedRecipientRole('')
     setSelectedLeaderId('')
     setScores(initialScores())
     setImprovementNote('')
@@ -215,27 +216,31 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
     try {
       setLoading(true)
       setError('')
+      setFatalError(null)
       const response = await fetch(
         `/api/public/quan-ly-qc/facility-evaluations/${encodeURIComponent(token)}`,
       )
       const data = (await response.json().catch(() => ({}))) as PublicFormPayload
       if (!response.ok || data.success === false) {
-        throw new Error(data.error || 'Không thể tải form đánh giá cơ sở')
+        setFatalError(fatalFormError(data))
+        return
       }
 
       const nextCenters = data.centers || []
       setFormMonth(data.formMonth || '')
       setCenters(nextCenters)
-      setRecipients(data.recipients || [])
       setLeaders(data.leaders || [])
       setSelectedCenterId((current) =>
         nextCenters.some((center) => String(center.id) === current) ? current : '',
       )
     } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : 'Không thể tải form đánh giá cơ sở',
+      setFatalError(
+        fatalFormError({
+          error:
+            loadError instanceof Error
+              ? loadError.message
+              : 'Không thể tải form đánh giá cơ sở',
+        }),
       )
     } finally {
       setLoading(false)
@@ -258,18 +263,12 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
 
   useEffect(() => {
     if (
-      selectedRecipientId &&
-      !filteredRecipients.some((recipient) => recipient.id === selectedRecipientId)
-    ) {
-      setSelectedRecipientId('')
-    }
-    if (
       selectedLeaderId &&
       !filteredLeaders.some((leader) => leader.id === selectedLeaderId)
     ) {
       setSelectedLeaderId('')
     }
-  }, [filteredLeaders, filteredRecipients, selectedLeaderId, selectedRecipientId])
+  }, [filteredLeaders, selectedLeaderId])
 
   async function submitForm() {
     if (!canSubmit) {
@@ -289,17 +288,19 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             centerId: selectedCenter?.id,
-            recipientId: selectedRecipient?.id || '',
-            manualRecipientName: usingManualRecipient ? manualRecipientName : '',
-            manualRecipientRole: usingManualRecipient ? manualRecipientRole : '',
+            recipientRole: selectedRecipientRole,
             leaderId: selectedLeader?.id,
             scores,
             improvementNote,
           }),
         },
       )
-      const result = await response.json().catch(() => ({}))
+      const result = (await response.json().catch(() => ({}))) as PublicFormPayload
       if (!response.ok || result.success === false) {
+        if (result.code === 'FORM_DISABLED' || result.code === 'FORM_NOT_FOUND') {
+          setFatalError(fatalFormError(result))
+          return
+        }
         throw new Error(result.error || 'Không thể gửi form đánh giá cơ sở')
       }
       resetFormFields()
@@ -324,6 +325,39 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
           Đang tải form đánh giá...
         </div>
       </div>
+    )
+  }
+
+  if (fatalError) {
+    return (
+      <main className="min-h-dvh bg-gray-50">
+        <Modal
+          open
+          onClose={() => undefined}
+          disableBackdropClick
+          disableEscapeKey
+          size="sm"
+          backdropClassName="bg-slate-950/55 backdrop-blur-sm"
+          containerClassName="overflow-hidden border border-gray-200"
+        >
+          <div className="px-6 pb-6 pt-7 text-center sm:px-8 sm:pb-8">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#fff2f4] text-[#a1001f]">
+              <AlertCircle className="h-7 w-7" />
+            </div>
+            <h1 className="mt-5 text-xl font-black text-gray-950">{fatalError.title}</h1>
+            <p className="mt-2 text-sm leading-6 text-gray-600">{fatalError.message}</p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void loadForm()}
+              className="mt-6 w-full"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Kiểm tra lại
+            </Button>
+          </div>
+        </Modal>
+      </main>
     )
   }
 
@@ -416,54 +450,22 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
               <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 md:grid-cols-2">
                 <div>
                   <label className="text-xs font-black uppercase tracking-wide text-gray-500">
-                    Tên CM/CSL
+                    Vai trò người đánh giá
                   </label>
-                  {filteredRecipients.length > 0 ? (
-                    <div className="relative mt-2">
-                      <UserRoundCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                      <select
-                        value={selectedRecipientId}
-                        onChange={(event) => setSelectedRecipientId(event.target.value)}
-                        disabled={!selectedCenterId}
-                        className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 pl-9 text-sm font-semibold text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                      >
-                        <option value="">Chọn CM/CSL</option>
-                        {filteredRecipients.map((recipient) => (
-                          <option key={recipient.id} value={recipient.id}>
-                            {recipientLabel(recipient)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="mt-2 space-y-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 p-3">
-                      <p className="text-xs font-semibold text-amber-900">
-                        {selectedCenterId
-                          ? 'Cơ sở này chưa có CM/CSL trong dữ liệu.'
-                          : 'Vui lòng chọn cơ sở trước.'}
-                      </p>
-                      {selectedCenterId && (
-                        <>
-                          <input
-                            value={manualRecipientName}
-                            onChange={(event) => setManualRecipientName(event.target.value)}
-                            placeholder="Nhập tên người nhận"
-                            className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15"
-                          />
-                          <select
-                            value={manualRecipientRole}
-                            onChange={(event) => setManualRecipientRole(event.target.value)}
-                            className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-sm text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15"
-                          >
-                            {FACILITY_EVALUATION_RECIPIENT_ROLE_CODES.map((role) => (
-                              <option key={role} value={role}>
-                                {role}
-                              </option>
-                            ))}
-                          </select>
-                        </>
-                      )}
-                    </div>
+                  <FacilityEvaluationSelect
+                    value={selectedRecipientRole}
+                    onChange={setSelectedRecipientRole}
+                    options={recipientRoleOptions}
+                    placeholder={selectedCenterId ? 'Chọn vai trò' : 'Chọn cơ sở trước'}
+                    disabled={!selectedCenterId}
+                    ariaLabel="Vai trò người đánh giá"
+                    icon={<UserRoundCheck className="h-4 w-4" />}
+                    className="mt-2"
+                  />
+                  {selectedCenter && filteredLeaders.length === 0 && (
+                    <p className="mt-1 text-xs font-semibold text-red-600">
+                      Chưa tìm thấy RL/CL/AL/TC/TE được phân quyền tại cơ sở này.
+                    </p>
                   )}
                 </div>
 
@@ -471,24 +473,17 @@ export function FacilityEvaluationPublicForm({ token }: { token: string }) {
                   <label className="text-xs font-black uppercase tracking-wide text-gray-500">
                     Leader khu vực
                   </label>
-                  <div className="relative mt-2">
-                    <UserRoundCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                    <select
-                      value={selectedLeaderId}
-                      onChange={(event) => setSelectedLeaderId(event.target.value)}
-                      disabled={!selectedCenterId}
-                      className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 pl-9 text-sm font-semibold text-gray-900 focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/15 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                    >
-                      <option value="">
-                        {selectedCenterId ? 'Chọn một leader' : 'Chọn cơ sở trước'}
-                      </option>
-                      {filteredLeaders.map((leader) => (
-                        <option key={leader.id} value={leader.id}>
-                          {leader.fullName} · {leader.roleCode}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <FacilityEvaluationSelect
+                    value={selectedLeaderId}
+                    onChange={setSelectedLeaderId}
+                    options={leaderOptions}
+                    placeholder={selectedCenterId ? 'Chọn một leader' : 'Chọn cơ sở trước'}
+                    disabled={!selectedCenterId}
+                    ariaLabel="Leader khu vực"
+                    icon={<UserRoundCheck className="h-4 w-4" />}
+                    className="mt-2"
+                    emptyMessage="Cơ sở này chưa được gán leader"
+                  />
                 </div>
               </div>
             </div>

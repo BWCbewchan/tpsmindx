@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock3,
+  Compass,
   FileText,
   GraduationCap,
   LoaderCircle,
@@ -137,6 +138,14 @@ type CommentClass = {
   slots: CommentSlot[]
 }
 
+type StudentLetter = {
+  id: string
+  status: string
+  learnedFromMindx: string
+  suggestionsFromMindx: string
+  futureDirection: string
+}
+
 type ApiResponse = {
   success?: boolean
   message?: string
@@ -148,6 +157,7 @@ type ApiResponse = {
     scoreDetail?: CheckpointValue | null
     studentSubmissions?: Array<{ id?: string; isDeleted?: boolean }>
   } | null
+  studentLetter?: StudentLetter | null
 }
 
 type SaveMessage = {
@@ -562,6 +572,136 @@ function AreaEditor({
   )
 }
 
+const LETTER_STATUS_META: Record<string, { label: string; className: string }> = {
+  APPROVED: { label: 'Đã phê duyệt', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
+  PENDING: { label: 'Chờ phê duyệt', className: 'border-amber-200 bg-amber-50 text-amber-700' },
+  WAITING_APPROVE: { label: 'Chờ phê duyệt', className: 'border-amber-200 bg-amber-50 text-amber-700' },
+  REJECTED: { label: 'Cần chỉnh sửa', className: 'border-rose-200 bg-rose-50 text-rose-700' },
+  DRAFT: { label: 'Bản nháp', className: 'border-gray-200 bg-gray-50 text-gray-600' },
+}
+
+function StudentLetterSection({
+  letter,
+  loading,
+  error,
+  onRetry,
+}: {
+  letter: StudentLetter | null
+  loading: boolean
+  error: string
+  onRetry: () => void
+}) {
+  const status = letter
+    ? LETTER_STATUS_META[letter.status] || {
+      label: letter.status || 'Đã có nội dung',
+      className: 'border-gray-200 bg-gray-50 text-gray-600',
+    }
+    : null
+  const sections = letter ? [
+    {
+      key: 'learnedFromMindx',
+      label: 'Con đã học được gì từ MindX?',
+      description: 'Kiến thức và kỹ năng học viên đã đạt được trong khóa học',
+      value: letter.learnedFromMindx,
+      icon: BookOpenCheck,
+    },
+    {
+      key: 'suggestionsFromMindx',
+      label: 'Gợi ý từ MindX',
+      description: 'Điểm mạnh, nội dung cần cải thiện và lời khuyên dành cho học viên',
+      value: letter.suggestionsFromMindx,
+      icon: MessageSquareText,
+    },
+    {
+      key: 'futureDirection',
+      label: 'Định hướng tương lai',
+      description: 'Lộ trình và hướng phát triển tiếp theo sau khóa học',
+      value: letter.futureDirection,
+      icon: Compass,
+    },
+  ] : []
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-[#a1001f]/20 bg-white" aria-labelledby="student-letter-title">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#a1001f]/10 bg-[#fffafa] px-4 py-3.5">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#a1001f] text-white shadow-sm">
+            <FileText className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1001f]">Tổng kết cuối khóa</p>
+            <h4 id="student-letter-title" className="mt-0.5 text-sm font-semibold text-gray-950">Thư từ MindX</h4>
+          </div>
+        </div>
+        {status ? (
+          <span className={cn('rounded-full border px-2.5 py-1 text-[11px] font-medium', status.className)}>
+            {status.label}
+          </span>
+        ) : null}
+      </header>
+
+      {loading ? (
+        <div className="space-y-3 p-4" aria-live="polite">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="animate-pulse rounded-lg border border-gray-100 p-4">
+              <div className="h-3.5 w-48 rounded bg-gray-200" />
+              <div className="mt-3 h-3 w-full rounded bg-gray-100" />
+              <div className="mt-2 h-3 w-4/5 rounded bg-gray-100" />
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3" role="alert">
+          <div className="flex min-w-0 items-start gap-2 text-sm text-rose-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100"
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : !letter ? (
+        <div className="m-4 rounded-lg border border-dashed border-gray-300 px-5 py-8 text-center">
+          <FileText className="mx-auto h-6 w-6 text-gray-300" />
+          <p className="mt-2 text-sm font-medium text-gray-700">Chưa có Thư từ MindX</p>
+          <p className="mt-1 text-xs text-gray-500">LMS chưa trả về thư tổng kết cho học viên này.</p>
+        </div>
+      ) : (
+        <div className="space-y-3 p-4">
+          {sections.map((section) => {
+            const Icon = section.icon
+            return (
+              <article key={section.key} className="rounded-lg border border-gray-200 bg-gray-50/40 px-4 py-4">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#a1001f]/15 bg-white text-[#a1001f]">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h5 className="text-sm font-semibold text-gray-900">{section.label}</h5>
+                    <p className="mt-0.5 text-[11px] text-gray-400">{section.description}</p>
+                    {section.value ? (
+                      <div
+                        className="mt-3 text-sm leading-6 text-gray-700 [&_div+_div]:mt-2 [&_li]:my-1.5 [&_ol]:ml-5 [&_ol]:list-decimal [&_p+_p]:mt-2 [&_strong]:font-semibold [&_ul]:ml-5 [&_ul]:list-disc"
+                        dangerouslySetInnerHTML={{ __html: section.value }}
+                      />
+                    ) : (
+                      <p className="mt-3 text-sm italic text-gray-400">Chưa có nội dung.</p>
+                    )}
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
   const { token } = useAuth()
   const [detail, setDetail] = useState<CommentClass | null>(null)
@@ -573,6 +713,9 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
   const [lessonDrafts, setLessonDrafts] = useState<Record<string, { summary: string; homework: string }>>({})
   const [studentDrafts, setStudentDrafts] = useState<Record<string, CommentAreaValue[]>>({})
   const [checkpointByStudent, setCheckpointByStudent] = useState<Record<string, ApiResponse['checkpoint']>>({})
+  const [studentLetters, setStudentLetters] = useState<Record<string, StudentLetter | null>>({})
+  const [studentLetterErrors, setStudentLetterErrors] = useState<Record<string, string>>({})
+  const [studentLetterLoadingKey, setStudentLetterLoadingKey] = useState('')
   const [checkpointLoading, setCheckpointLoading] = useState(false)
   const [savingLesson, setSavingLesson] = useState(false)
   const [savingStudent, setSavingStudent] = useState(false)
@@ -588,6 +731,9 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
     setLessonDrafts({})
     setStudentDrafts({})
     setCheckpointByStudent({})
+    setStudentLetters({})
+    setStudentLetterErrors({})
+    setStudentLetterLoadingKey('')
     setSaveMessage(null)
 
     loadCommentClass(classId, token)
@@ -624,6 +770,20 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
   }, [detail?.classSites.length, selectedClassSiteId, selectedSlot, studentSearch])
 
   const selectedStudent = selectedSlot?.students.find((student) => student.id === selectedStudentId) || null
+  const isFinalSession = Boolean(
+    selectedSlot
+      && (selectedSlot.kind === 'FINAL' || selectedSlot.sessionNumber === detail?.numberOfSessions),
+  )
+  const studentLetterKey = isFinalSession && selectedStudent ? selectedStudent.id : ''
+  const studentLetterLoaded = Boolean(
+    studentLetterKey && Object.prototype.hasOwnProperty.call(studentLetters, studentLetterKey),
+  )
+  const studentLetter = studentLetterLoaded ? studentLetters[studentLetterKey] || null : null
+  const studentLetterError = studentLetterKey ? studentLetterErrors[studentLetterKey] || '' : ''
+  const studentLetterLoading = Boolean(
+    studentLetterKey
+      && (studentLetterLoadingKey === studentLetterKey || (!studentLetterLoaded && !studentLetterError)),
+  )
   const currentDraftKey = selectedSlot && selectedStudent
     ? draftKey(selectedSlot.id, selectedStudent.id)
     : ''
@@ -675,6 +835,47 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
 
     return () => controller.abort()
   }, [checkpointByStudent, classId, selectedSlot, selectedStudent, token])
+
+  useEffect(() => {
+    if (!isFinalSession || !selectedStudent) return
+    const key = selectedStudent.id
+    if (
+      Object.prototype.hasOwnProperty.call(studentLetters, key)
+      || Object.prototype.hasOwnProperty.call(studentLetterErrors, key)
+    ) return
+
+    const controller = new AbortController()
+    setStudentLetterLoadingKey(key)
+    const search = new URLSearchParams({
+      classId,
+      studentId: selectedStudent.id,
+      resource: 'student-letter',
+    })
+    fetch(`/api/user/nhan-xet-lop-hoc?${search.toString()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: authHeaders(token),
+    })
+      .then(async (response) => {
+        const payload = await response.json() as ApiResponse
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || 'Không tải được Thư từ MindX.')
+        }
+        setStudentLetters((current) => ({ ...current, [key]: payload.studentLetter || null }))
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setStudentLetterErrors((current) => ({
+          ...current,
+          [key]: error instanceof Error ? error.message : 'Không tải được Thư từ MindX.',
+        }))
+      })
+      .finally(() => {
+        setStudentLetterLoadingKey((current) => current === key ? '' : current)
+      })
+
+    return () => controller.abort()
+  }, [classId, isFinalSession, selectedStudent, studentLetterErrors, studentLetters, token])
 
   if (loading) {
     return (
@@ -1144,6 +1345,24 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
                   </p>
                 ) : null}
               </div>
+
+              {isFinalSession ? (
+                <div className="px-5 pb-5">
+                  <StudentLetterSection
+                    letter={studentLetter}
+                    loading={studentLetterLoading}
+                    error={studentLetterError}
+                    onRetry={() => {
+                      if (!studentLetterKey) return
+                      setStudentLetterErrors((current) => {
+                        const next = { ...current }
+                        delete next[studentLetterKey]
+                        return next
+                      })
+                    }}
+                  />
+                </div>
+              ) : null}
 
               <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/70 px-5 py-3">
                 <div className="flex items-center gap-2 text-xs text-gray-500">

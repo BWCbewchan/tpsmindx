@@ -612,6 +612,7 @@ export function DockNav() {
       submenu: [
         { href: '/admin/ho-so-giao-vien', label: 'Hồ sơ Giáo viên' },
         { href: '/admin/quan-ly-qc', label: 'Quản Lý Kiểm Tra Chất Lượng' },
+        { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
         { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
         { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },
         { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'Quản Lý Đăng Ký Duyệt Giảng' },
@@ -753,6 +754,7 @@ export function DockNav() {
     { href: '/admin/truyenthong', label: 'Quản lý Truyền thông' },
     // Giáo viên extra
     { href: '/admin/quan-ly-qc', label: 'Quản Lý Kiểm Tra Chất Lượng' },
+    { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
     { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
     { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },
     { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'Quản Lý Đăng Ký Duyệt Giảng' },

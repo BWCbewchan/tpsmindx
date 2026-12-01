@@ -22,6 +22,8 @@ import {
   CheckCircle2,
   Clock3,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   LoaderCircle,
   MapPin,
   RefreshCcw,
@@ -73,6 +75,7 @@ type TeamRow = {
 }
 
 type PageTab = 'register' | 'team' | 'rules'
+type TeamExportFormat = 'excel' | 'csv'
 
 function toDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -239,6 +242,16 @@ function getTeamRoleOrder(roleCode: string) {
   return 2
 }
 
+function formatTeamEntryForExport(entry: ScheduleEntry | undefined) {
+  if (!entry) return ''
+  return getTeachingSchedulePattern(entry.pattern)?.label || ''
+}
+
+function escapeCsvCell(value: string | number) {
+  const text = String(value)
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
 export function ScheduleRegistrationClient() {
   const { token } = useAuth()
   const [activeTab, setActiveTab] = useState<PageTab>('register')
@@ -256,6 +269,7 @@ export function ScheduleRegistrationClient() {
   const [teamSearch, setTeamSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState<TeamExportFormat | null>(null)
   const [error, setError] = useState('')
   const [editorError, setEditorError] = useState('')
   const [notice, setNotice] = useState('')
@@ -281,17 +295,17 @@ export function ScheduleRegistrationClient() {
     () => Object.values(entries).filter((entry) => ['day_off', 'leave', 'holiday'].includes(entry.pattern)).length,
     [entries],
   )
+  const sortedTeam = useMemo(() => [...team].sort(
+    (left, right) => getTeamRoleOrder(left.roleCode) - getTeamRoleOrder(right.roleCode),
+  ), [team])
   const filteredTeam = useMemo(() => {
     const query = teamSearch.trim().toLowerCase()
-    const result = query ? team.filter((person) =>
+    return query ? sortedTeam.filter((person) =>
       [person.name, person.email].some((value) =>
         value.toLowerCase().includes(query),
       ),
-    ) : team
-    return [...result].sort(
-      (left, right) => getTeamRoleOrder(left.roleCode) - getTeamRoleOrder(right.roleCode),
-    )
-  }, [team, teamSearch])
+    ) : sortedTeam
+  }, [sortedTeam, teamSearch])
   const filteredOtherCentres = useMemo(() => {
     const query = centreSearch.trim().toLowerCase()
     return otherCentres.filter((centre) =>
@@ -494,6 +508,78 @@ export function ScheduleRegistrationClient() {
     setMonth(toMonthKey(value))
   }
 
+  const exportTeamSchedule = async (format: TeamExportFormat) => {
+    const formatLabel = format === 'excel' ? 'Excel' : 'CSV'
+    if (sortedTeam.length === 0) {
+      setError(`Không có dữ liệu Team Teaching để xuất ${formatLabel} trong tháng này.`)
+      return
+    }
+
+    setExporting(format)
+    setError('')
+    setNotice('')
+    try {
+      const [year, monthNumber] = month.split('-')
+      const header = ['STT', 'Họ và tên', 'Mã nhân sự', 'Vai trò', ...WEEKDAYS]
+      const rows = sortedTeam.map((person, index) => [
+        index + 1,
+        person.name,
+        person.code,
+        person.roleCode,
+        ...WEEKDAYS.map((_, weekdayIndex) =>
+          formatTeamEntryForExport(findWeekdayEntry(person.entries, weekdayIndex)),
+        ),
+      ])
+      const extension = format === 'excel' ? 'xlsx' : 'csv'
+      const fileName = `Lịch làm việc tháng ${monthNumber}-${year}.${extension}`
+
+      if (format === 'excel') {
+        const xlsx = await import('xlsx')
+        const worksheet = xlsx.utils.aoa_to_sheet([header, ...rows])
+        const lastColumn = header.length - 1
+        worksheet['!autofilter'] = {
+          ref: xlsx.utils.encode_range({
+            s: { r: 0, c: 0 },
+            e: { r: rows.length, c: lastColumn },
+          }),
+        }
+        worksheet['!cols'] = [
+          { wch: 6 },
+          { wch: 26 },
+          { wch: 14 },
+          { wch: 11 },
+          ...WEEKDAYS.map(() => ({ wch: 18 })),
+        ]
+        worksheet['!rows'] = [
+          { hpt: 24 },
+          ...rows.map(() => ({ hpt: 28 })),
+        ]
+        const workbook = xlsx.utils.book_new()
+        xlsx.utils.book_append_sheet(workbook, worksheet, `Lịch ${monthNumber}-${year}`)
+        xlsx.writeFile(workbook, fileName, { compression: true })
+      } else {
+        const csv = [header, ...rows]
+          .map((row) => row.map(escapeCsvCell).join(','))
+          .join('\r\n')
+        const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
+        const downloadUrl = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = downloadUrl
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(downloadUrl)
+      }
+
+      setNotice(`Đã xuất file ${fileName}.`)
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : `Không xuất được file ${formatLabel}.`)
+    } finally {
+      setExporting(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className={styles.statePage}>
@@ -671,10 +757,32 @@ export function ScheduleRegistrationClient() {
               <h2>Bảng đăng ký {monthLabel(month)}</h2>
               <p>Lịch Thứ 2–Chủ nhật, được sắp theo TEGL+, TEGL/HO, Leader/TE/TC rồi đến TF.</p>
             </div>
-            <label className={styles.teamSearch}>
-              <Search size={16} />
-              <input value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Tìm tên nhân sự…" />
-            </label>
+            <div className={styles.teamHeadingActions}>
+              <label className={styles.teamSearch}>
+                <Search size={16} />
+                <input value={teamSearch} onChange={(event) => setTeamSearch(event.target.value)} placeholder="Tìm tên nhân sự…" />
+              </label>
+              <div className={styles.exportButtonGroup} aria-label="Xuất lịch toàn team">
+                <button
+                  type="button"
+                  className={styles.exportButton}
+                  onClick={() => void exportTeamSchedule('excel')}
+                  disabled={Boolean(exporting) || sortedTeam.length === 0}
+                >
+                  {exporting === 'excel' ? <LoaderCircle className={styles.spinner} size={16} /> : <FileSpreadsheet size={16} />}
+                  {exporting === 'excel' ? 'Đang xuất…' : 'Xuất Excel'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.exportButton}
+                  onClick={() => void exportTeamSchedule('csv')}
+                  disabled={Boolean(exporting) || sortedTeam.length === 0}
+                >
+                  {exporting === 'csv' ? <LoaderCircle className={styles.spinner} size={16} /> : <FileText size={16} />}
+                  {exporting === 'csv' ? 'Đang xuất…' : 'Xuất CSV'}
+                </button>
+              </div>
+            </div>
           </div>
           <div className={styles.teamTableScroll}>
             <table className={styles.teamTable}>

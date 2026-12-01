@@ -35,6 +35,23 @@ const SPCK_MANAGEMENT_ROLE_CODES = new Set([
   'admin',
 ])
 
+const FACILITY_EVALUATION_MANAGEMENT_ROLE_CODES = new Set([
+  'tegl',
+  'tegl+',
+  'tm',
+  'k12',
+  'ad',
+  'admin',
+  'super_admin',
+])
+
+export function hasFacilityEvaluationManagementRole(user: any): boolean {
+  if (!user || user.isActive === false) return false
+  return Array.from(getUserRoleTokens(user)).some((roleCode) =>
+    FACILITY_EVALUATION_MANAGEMENT_ROLE_CODES.has(roleCode),
+  )
+}
+
 function getUserRoleTokens(user: any): Set<string> {
   const tokens = new Set<string>()
   const addRole = (value: unknown) => {
@@ -140,6 +157,12 @@ export function checkHrefPermission(href: string, user: any): boolean {
   if (normalizeRoleToken(user.role) === 'super_admin') return true
   if (path === '/admin/system-metrics' || path.startsWith('/admin/system-metrics/')) return false
   if (path === '/admin/profile') return Boolean(user.isAdmin)
+  if (
+    path === '/admin/phieu-danh-gia-co-so' ||
+    path.startsWith('/admin/phieu-danh-gia-co-so/')
+  ) {
+    return hasFacilityEvaluationManagementRole(user)
+  }
   if (isPortfolioRoutePath(path)) return canAccessPortfolioPath(user, path)
   const separateScreens = ['/admin/page2/manage', '/admin/quy-trinh-quy-dinh-leader/manage']
   const separateScreen = separateScreens.find((route) => path === route || path.startsWith(`${route}/`))

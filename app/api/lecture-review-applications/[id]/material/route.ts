@@ -1,6 +1,9 @@
 import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
-import { resolveLectureReviewAccess } from '@/lib/lecture-review-applications'
+import {
+  canAccessLectureReviewApplication,
+  resolveLectureReviewAccess,
+} from '@/lib/lecture-review-applications'
 import { getSignedObjectUrl } from '@/lib/supabase-s3'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -31,7 +34,13 @@ export async function GET(
     }
 
     const result = await pool.query(
-      `SELECT material_bucket, material_key
+      `SELECT
+         material_bucket,
+         material_key,
+         reviewer_name,
+         manager_leader_code,
+         registered_by_email,
+         registered_by_user_id
        FROM lecture_review_applications
        WHERE id = $1
        LIMIT 1`,
@@ -45,6 +54,12 @@ export async function GET(
     }
 
     const row = result.rows[0]
+    if (!canAccessLectureReviewApplication(access, row)) {
+      return NextResponse.json(
+        { success: false, error: 'Bạn không có quyền mở tài liệu của phiếu này' },
+        { status: 403 },
+      )
+    }
     const signedUrl = await getSignedObjectUrl(
       String(row.material_bucket),
       String(row.material_key),

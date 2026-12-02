@@ -1,6 +1,7 @@
 import path from "path";
 import { requireBearerSession } from "@/lib/datasource-api-auth";
 import pool from "@/lib/db";
+import { clearK12DocsCache } from "@/lib/k12-docs";
 import { persistEmbeddedQuestionImages } from "@/lib/question-image-storage";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -263,6 +264,12 @@ export async function GET(request: NextRequest) {
     if (includeDraft) {
       const auth = await ensureSuperAdmin(request);
       if (!auth.ok) return auth.response;
+    } else {
+      const auth = await requireBearerSession(request);
+      if (!auth.ok) return auth.response;
+      if (!auth.resolvedAccess.isActive) {
+        return NextResponse.json({ success: false, error: "Tài khoản đã bị vô hiệu hóa" }, { status: 403 });
+      }
     }
 
     const query = includeDraft
@@ -362,6 +369,8 @@ export async function POST(request: NextRequest) {
       [slug, title, relativePath, content, topic || null, excerpt || null, coverImageUrl || null, type, sectionId, parentId, status, sortOrder, auth.email]
     );
 
+    clearK12DocsCache();
+
     return NextResponse.json({
       success: true,
       message: status === "draft" ? "Đã lưu nháp" : "Đã xuất bản",
@@ -426,6 +435,7 @@ export async function PATCH(request: NextRequest) {
       );
 
       await pool.query("COMMIT");
+      clearK12DocsCache();
 
       return NextResponse.json({
         success: true,
@@ -493,6 +503,7 @@ export async function PATCH(request: NextRequest) {
          )`
       );
       await pool.query("COMMIT");
+      clearK12DocsCache();
 
       return NextResponse.json({
         success: true,
@@ -547,6 +558,8 @@ export async function PATCH(request: NextRequest) {
         [auth.email]
       );
 
+      clearK12DocsCache();
+
       return NextResponse.json({
         success: true,
         message: "Đã rà và sửa phân cấp cha/con theo đường dẫn",
@@ -586,6 +599,7 @@ export async function PATCH(request: NextRequest) {
       }
 
       await pool.query("COMMIT");
+      clearK12DocsCache();
 
       return NextResponse.json({
         success: true,
@@ -711,6 +725,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     await pool.query("COMMIT");
+    clearK12DocsCache();
 
     return NextResponse.json({
       success: true,
@@ -789,6 +804,8 @@ export async function DELETE(request: NextRequest) {
     const message = removedCount > 1
       ? `Đã xóa tài liệu và ${removedCount - 1} mục con`
       : "Đã xóa tài liệu";
+
+    clearK12DocsCache();
 
     return NextResponse.json({ success: true, message, data: { affectedCount: removedCount } });
   } catch (error: any) {

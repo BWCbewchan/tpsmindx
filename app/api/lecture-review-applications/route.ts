@@ -2,7 +2,9 @@ import { requireSameOriginMutation } from '@/lib/api-security'
 import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
 import {
+  canDeleteLectureReviewApplication,
   findLegacyLectureReviewLeader,
+  getLectureReviewVisibilityScope,
   isLectureReviewBlock,
   isLectureReviewReviewer,
   LECTURE_REVIEW_MANAGER_ROLE_CODES,
@@ -98,16 +100,29 @@ export async function GET(request: NextRequest) {
       conditions.push(`center_id = ${addValue(centerId)}`)
     }
 
-    const reviewerForAccount = access.assignedReviewer
+    const visibilityScope = getLectureReviewVisibilityScope(access)
+    const reviewerForAccount =
+      visibilityScope === 'reviewer' ? access.assignedReviewer : null
     const isManagerOrAdmin = access.isSystemAdmin
 
-    // Nếu người dùng là giám khảo, chỉ cho phép xem các phiếu của chính mình
-    if (reviewerForAccount) {
+    if (visibilityScope === 'reviewer' && reviewerForAccount) {
+      // Ban giám khảo: chỉ hiện các phiếu được phân công cho tài khoản giám khảo đó
       conditions.push(`reviewer_name = ${addValue(reviewerForAccount)}`)
     } else {
       const reviewer = String(searchParams.get('reviewer') || '').trim().slice(0, 255)
       if (reviewer) {
         conditions.push(`reviewer_name = ${addValue(reviewer)}`)
+      }
+    }
+
+    if (visibilityScope === 'leader') {
+      // Leader/TE: chỉ hiện các phiếu có Leader/TE quản lý trực thuộc tài khoản đó
+      if (access.leaderCode) {
+        conditions.push(
+          `LOWER(TRIM(COALESCE(manager_leader_code, ''))) = LOWER(TRIM(${addValue(access.leaderCode)}))`,
+        )
+      } else {
+        conditions.push('FALSE')
       }
     }
 
@@ -167,6 +182,8 @@ export async function GET(request: NextRequest) {
          evaluation_general_feedback,
          evaluated_at,
          evaluated_by_name,
+         registered_by_user_id,
+         registered_by_email,
          created_at,
          COUNT(*) OVER()::integer AS total_count
        FROM lecture_review_applications
@@ -181,7 +198,7 @@ export async function GET(request: NextRequest) {
     const rows = result.rows.map((row) => ({
       ...row,
       can_score: canScoreForUser,
-      can_delete: access.canDelete,
+      can_delete: canDeleteLectureReviewApplication(access, row),
     }))
 
     return NextResponse.json({
@@ -192,7 +209,11 @@ export async function GET(request: NextRequest) {
         page,
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        visibilityScope,
         currentReviewer: reviewerForAccount || null,
+        currentLeaderCode: visibilityScope === 'leader' ? access.leaderCode : null,
+        currentLeaderName: visibilityScope === 'leader' ? access.displayName : null,
+        isSuperAdmin: access.isSuperAdmin,
         isManagerOrAdmin,
         canDelete: access.canDelete,
       },

@@ -1,5 +1,7 @@
 import { revalidatePath } from 'next/cache'
 import { requireBearerAdminOrSuperMutation } from '@/lib/auth-server'
+import { clearK12DocsCache } from '@/lib/k12-docs'
+import { clearK12LeaderDocsCache } from '@/lib/k12-leader-docs'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(request: NextRequest) {
@@ -7,9 +9,12 @@ export async function POST(request: NextRequest) {
     const authGate = await requireBearerAdminOrSuperMutation(request);
     if (!authGate.ok) return authGate.response;
 
-    // Revalidate the K12 docs pages
+    clearK12DocsCache()
+    clearK12LeaderDocsCache()
     revalidatePath('/user/quy-trinh-quy-dinh')
+    revalidatePath('/user/quy-trinh-quy-dinh-leader')
     revalidatePath('/admin/page2')
+    revalidatePath('/admin/quy-trinh-quy-dinh-leader')
     
     return NextResponse.json({ 
       revalidated: true, 

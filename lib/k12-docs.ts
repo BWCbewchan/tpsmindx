@@ -1,7 +1,7 @@
 import pool from "@/lib/db";
 import { type PoolClient } from 'pg';
 import * as path from "path";
-import { unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 
 
 
@@ -590,23 +590,6 @@ async function loadK12DocsFromDatabase(includeDraft = false): Promise<K12DocsPay
 		// Dùng client đang giữ — tránh lấy connection thứ 2 từ pool (gây timeout khi pool nhỏ)
 		await ensureK12Schema(client);
 
-		const tableCheck = await client.query(
-			"SELECT to_regclass('public.k12_documents') AS table_name"
-		);
-
-		if (!tableCheck.rows[0]?.table_name) {
-			return null;
-		}
-
-		const countResult = await client.query(
-			"SELECT COUNT(*)::int AS count FROM k12_documents"
-		);
-
-		if (countResult.rows[0]?.count === 0) {
-			// Không có dữ liệu trong database
-			return null;
-		}
-
 		const result = await client.query(
 			`SELECT id, slug, title, relative_path, content, type, section_id, parent_id, topic, excerpt, cover_image_url, status, sort_order
 			 FROM k12_documents
@@ -660,6 +643,14 @@ async function loadK12DocsFromDatabase(includeDraft = false): Promise<K12DocsPay
 
 export function clearK12DocsCache() {
 	k12DocsMemCache.clear();
+	try {
+		revalidateTag('k12-docs', { expire: 0 });
+		revalidatePath('/user/quy-trinh-quy-dinh');
+		revalidatePath('/user/page2');
+		revalidatePath('/admin/page2');
+	} catch {
+		// Safe no-op outside Next.js request context
+	}
 }
 
 /** In-memory cache — tránh gọi DB/filesystem lặp lại trong cùng 1 process/worker */
@@ -667,7 +658,7 @@ const k12DocsMemCache = new Map<
 	string,
 	{ payload: K12DocsPayload; expiresAt: number }
 >();
-const MEM_CACHE_TTL_MS = process.env.NODE_ENV === 'production' ? 5 * 60 * 1000 : 1000; // 1s in dev, 5m in prod
+const MEM_CACHE_TTL_MS = process.env.NODE_ENV === 'production' ? 30 * 1000 : 1000; // 1s in dev, 30s in prod
 
 /** Phiên bản được cache bởi Next.js (persist qua requests, revalidate 5 phút) */
 const loadK12DocsCached = unstable_cache(
@@ -684,7 +675,7 @@ const loadK12DocsCached = unstable_cache(
 		};
 	},
 	['k12-docs-published'],
-	{ revalidate: process.env.NODE_ENV === 'production' ? 300 : 1 }, // 1s in dev
+	{ revalidate: process.env.NODE_ENV === 'production' ? 300 : 1, tags: ['k12-docs'] },
 );
 
 /** Cache riêng cho draft (admin) — revalidate 60s */
@@ -702,18 +693,36 @@ const loadK12DocsDraftCached = unstable_cache(
 		};
 	},
 	['k12-docs-draft'],
-	{ revalidate: process.env.NODE_ENV === 'production' ? 60 : 1 }, // 1s in dev
+	{ revalidate: process.env.NODE_ENV === 'production' ? 60 : 1, tags: ['k12-docs'] },
 );
 
 export async function loadK12Docs(options?: { includeDraft?: boolean }): Promise<K12DocsPayload> {
 	const includeDraft = options?.includeDraft ?? false;
-	const dbDocs = await loadK12DocsFromDatabase(includeDraft);
-	if (dbDocs) return dbDocs;
+	const cacheKey = includeDraft ? 'draft' : 'published';
+	const now = Date.now();
+	const memHit = k12DocsMemCache.get(cacheKey);
+	if (memHit && now < memHit.expiresAt) {
+		return memHit.payload;
+	}
 
-	return {
-		rootTitle: 'Quy trình, Quy định MindX K12',
-		tree: [],
-		documents: [],
-		defaultSlug: '',
-	};
+	let payload: K12DocsPayload;
+	try {
+		payload = includeDraft
+			? await loadK12DocsDraftCached()
+			: await loadK12DocsCached(false);
+	} catch {
+		const dbDocs = await loadK12DocsFromDatabase(includeDraft);
+		payload = dbDocs || {
+			rootTitle: 'Quy trình, Quy định MindX K12',
+			tree: [],
+			documents: [],
+			defaultSlug: '',
+		};
+	}
+
+	k12DocsMemCache.set(cacheKey, {
+		payload,
+		expiresAt: now + MEM_CACHE_TTL_MS,
+	});
+	return payload;
 }

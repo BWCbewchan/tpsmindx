@@ -284,16 +284,17 @@ export function LectureReviewManagementClient() {
           rows: RegistrationRow[]
           total: number
           totalPages: number
+          visibilityScope?: 'all' | 'reviewer' | 'leader'
           currentReviewer?: string | null
+          currentLeaderCode?: string | null
+          currentLeaderName?: string | null
         }
       })
       .then((data) => {
         setRows(data.rows || [])
         setTotal(data.total || 0)
         setTotalPages(data.totalPages || 1)
-        if (data.currentReviewer) {
-          setCurrentReviewer(data.currentReviewer)
-        }
+        setCurrentReviewer(data.currentReviewer || null)
       })
       .catch((fetchError) => {
         if (controller.signal.aborted) return
@@ -762,7 +763,7 @@ export function LectureReviewManagementClient() {
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteTarget(row)}
-                              title="Xóa phiếu duyệt giảng (Chỉ dành cho Super Admin, TEGL, TEGL+, TM, TOM)"
+                              title="Xóa phiếu duyệt giảng (Chỉ dành cho người tạo phiếu hoặc Super Admin)"
                               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 hover:text-rose-700 active:scale-95 cursor-pointer shadow-2xs"
                             >
                               <Trash2 className="h-4 w-4" />

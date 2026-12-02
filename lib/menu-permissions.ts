@@ -122,6 +122,72 @@ export function canAccessPortfolioPath(user: any, path: string): boolean {
   return false
 }
 
+export const K12_LEADER_USER_PATH = '/user/quy-trinh-quy-dinh-leader'
+export const K12_LEADER_ADMIN_PATH = '/admin/quy-trinh-quy-dinh-leader'
+export const K12_LEADER_MANAGE_PATH = '/admin/quy-trinh-quy-dinh-leader/manage'
+
+const K12_LEADER_VIEW_ROLE_CODES = new Set([
+  'leader',
+  'lead',
+  'te',
+  'tc',
+  'tegl',
+  'tegl+',
+  'tm',
+  'cl',
+  'rl',
+  'al',
+  'ad',
+  'ho',
+  'manager',
+  'admin',
+  'super_admin',
+])
+
+function isCandidateIdentity(user: any): boolean {
+  const email = String(user?.email || '').trim().toLowerCase()
+  return (
+    normalizeRoleToken(user?.role) === 'candidate' ||
+    /^candidate-\d+@candidate\.local$/i.test(email)
+  )
+}
+
+export function isK12LeaderUserPath(path: string): boolean {
+  const normalized = normalizeRoutePath(path.split('#')[0])
+  return (
+    normalized === K12_LEADER_USER_PATH ||
+    normalized.startsWith(`${K12_LEADER_USER_PATH}/`)
+  )
+}
+
+/**
+ * Unified access policy for "Quy Trình, Quy Định - Leader/TE/TC"
+ * on both /user/quy-trinh-quy-dinh-leader and /api/k12-leader-docs.
+ * Regular teachers ("teacher" / user role) and candidates are denied.
+ */
+export function canAccessK12LeaderDocs(user: any): boolean {
+  if (!user || user.isActive === false) return false
+  if (isCandidateIdentity(user)) return false
+
+  const primaryRole = normalizeRoleToken(user.role)
+  if (['super_admin', 'admin', 'manager'].includes(primaryRole)) {
+    return true
+  }
+
+  if (
+    Array.from(getUserRoleTokens(user)).some((roleCode) =>
+      K12_LEADER_VIEW_ROLE_CODES.has(roleCode),
+    )
+  ) {
+    return true
+  }
+
+  return (
+    hasExplicitGrant(user, K12_LEADER_ADMIN_PATH) ||
+    hasExplicitGrant(user, K12_LEADER_MANAGE_PATH)
+  )
+}
+
 /** One policy for navigation, page guards and server API checks.
  * A grant includes descendants, never ancestors or similarly named siblings.
  * Separately configured management/editor screens need their own grant.
@@ -134,6 +200,9 @@ export function checkHrefPermission(href: string, user: any): boolean {
   }
   if (isHcTeachingSchedulePath(path)) {
     return isHcOperationsUser(user)
+  }
+  if (isK12LeaderUserPath(path)) {
+    return canAccessK12LeaderDocs(user)
   }
   if (path === '/user' || path.startsWith('/user/') ||
       path === '/candidate-portal' || path.startsWith('/candidate-portal/')) return true

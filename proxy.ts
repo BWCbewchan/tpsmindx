@@ -11,10 +11,33 @@ import {
   canAccessLectureReviewCalendar,
   isLectureReviewCalendarPath,
 } from '@/lib/lecture-review-calendar-access';
+import { isK12LeaderUserPath } from '@/lib/menu-permissions';
+
+function isK12UserDocsRoute(pathname: string): boolean {
+  return (
+    pathname === '/user/quy-trinh-quy-dinh' ||
+    pathname.startsWith('/user/quy-trinh-quy-dinh/') ||
+    pathname === '/user/page2' ||
+    pathname.startsWith('/user/page2/')
+  );
+}
+
+function isK12ProtectedApiRoute(pathname: string): boolean {
+  return (
+    pathname === '/api/k12-leader-docs' ||
+    pathname.startsWith('/api/k12-leader-docs/') ||
+    pathname === '/api/k12-docs' ||
+    pathname.startsWith('/api/k12-docs/')
+  );
+}
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isLectureReviewCalendar = isLectureReviewCalendarPath(pathname);
+  const isK12LeaderUser = isK12LeaderUserPath(pathname);
+  const isK12UserDocs = isK12UserDocsRoute(pathname);
+  const isK12Api = isK12ProtectedApiRoute(pathname);
+  const hasBearerHeader = (request.headers.get('authorization') || '').startsWith('Bearer ');
 
   if (isTempHiddenUserRoute(pathname)) {
     return NextResponse.rewrite(new URL('/temp-hidden-404', request.url));
@@ -22,6 +45,9 @@ export async function proxy(request: NextRequest) {
 
   const needsSessionCookie =
     isLectureReviewCalendar ||
+    isK12LeaderUser ||
+    isK12UserDocs ||
+    (isK12Api && !hasBearerHeader) ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/api/admin') ||
     pathname.startsWith('/api/database') ||
@@ -61,6 +87,18 @@ export async function proxy(request: NextRequest) {
           request.url,
         ),
       );
+    }
+
+    if (
+      (isK12LeaderUser || isK12UserDocs) &&
+      (session.role === 'candidate' ||
+        Boolean(session.candidateId) ||
+        /^candidate-\d+@candidate\.local$/i.test(session.email))
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/candidate-portal';
+      url.search = '';
+      return NextResponse.redirect(url);
     }
 
     if (

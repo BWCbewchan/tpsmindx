@@ -982,7 +982,7 @@ export default function Page1() {
 
   const checkCongUrl =
     teacher && user?.email
-      ? `/api/user/check-cong?month=${encodeURIComponent(checkCongMonth)}`
+      ? `/api/user/check-cong?month=${encodeURIComponent(checkCongMonth)}&viewer=${encodeURIComponent(user.email)}`
       : null
 
   const {

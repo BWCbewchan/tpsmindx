@@ -262,7 +262,7 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
       const r = parseInt(rNum, 10)
       if (r >= 5) {
         const isAlt = r % 2 === 1
-        const styledCells = p2.replace(/<c r="([A-Z]+)\d+"([^>]*)>/g, (cMatch, col, cRest) => {
+        const styledCells = p2.replace(/<c r="([A-Z]+)\d+"([^>]*)>/g, (cMatch: string, col: string, cRest: string) => {
           let styleId = isAlt ? 7 : 4
           if (col === 'C') {
             styleId = isAlt ? 9 : 6

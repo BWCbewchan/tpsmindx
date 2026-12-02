@@ -1,7 +1,7 @@
 import pool from "@/lib/db";
 import { type PoolClient } from 'pg';
 import * as path from "path";
-import { unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 
 let k12LeaderSchemaEnsured = false;
 
@@ -424,22 +424,6 @@ async function loadK12LeaderDocsFromDatabase(includeDraft = false): Promise<K12L
 	try {
 		await ensureK12LeaderSchema(client);
 
-		const tableCheck = await client.query(
-			"SELECT to_regclass('public.k12_leader_documents') AS table_name"
-		);
-
-		if (!tableCheck.rows[0]?.table_name) {
-			return null;
-		}
-
-		const countResult = await client.query(
-			"SELECT COUNT(*)::int AS count FROM k12_leader_documents"
-		);
-
-		if (countResult.rows[0]?.count === 0) {
-			return null;
-		}
-
 		const result = await client.query(
 			`SELECT id, slug, title, relative_path, content, type, section_id, parent_id, topic, excerpt, cover_image_url, status, sort_order
 			 FROM k12_leader_documents
@@ -492,14 +476,21 @@ async function loadK12LeaderDocsFromDatabase(includeDraft = false): Promise<K12L
 
 export function clearK12LeaderDocsCache() {
 	k12LeaderDocsMemCache.clear();
+	try {
+		revalidateTag('k12-leader-docs', { expire: 0 });
+		revalidatePath('/user/quy-trinh-quy-dinh-leader');
+		revalidatePath('/admin/quy-trinh-quy-dinh-leader');
+	} catch {
+		// Safe no-op when invoked outside a Next.js request context (e.g. unit tests)
+	}
 }
 
-/** In-memory cache */
+/** In-memory cache (short TTL per worker; cross-instance invalidated via revalidateTag) */
 const k12LeaderDocsMemCache = new Map<
 	string,
 	{ payload: K12LeaderDocsPayload; expiresAt: number }
 >();
-const MEM_CACHE_TTL_MS = process.env.NODE_ENV === 'production' ? 5 * 60 * 1000 : 1000;
+const MEM_CACHE_TTL_MS = process.env.NODE_ENV === 'production' ? 30 * 1000 : 1000;
 
 /** Next.js cached */
 const loadK12LeaderDocsCached = unstable_cache(
@@ -515,7 +506,7 @@ const loadK12LeaderDocsCached = unstable_cache(
 		};
 	},
 	['k12-leader-docs-published'],
-	{ revalidate: process.env.NODE_ENV === 'production' ? 300 : 1 },
+	{ revalidate: process.env.NODE_ENV === 'production' ? 300 : 1, tags: ['k12-leader-docs'] },
 );
 
 const loadK12LeaderDocsDraftCached = unstable_cache(
@@ -531,18 +522,36 @@ const loadK12LeaderDocsDraftCached = unstable_cache(
 		};
 	},
 	['k12-leader-docs-draft'],
-	{ revalidate: process.env.NODE_ENV === 'production' ? 60 : 1 },
+	{ revalidate: process.env.NODE_ENV === 'production' ? 60 : 1, tags: ['k12-leader-docs'] },
 );
 
 export async function loadK12LeaderDocs(options?: { includeDraft?: boolean }): Promise<K12LeaderDocsPayload> {
 	const includeDraft = options?.includeDraft ?? false;
-	const dbDocs = await loadK12LeaderDocsFromDatabase(includeDraft);
-	if (dbDocs) return dbDocs;
+	const cacheKey = includeDraft ? 'draft' : 'published';
+	const now = Date.now();
+	const memHit = k12LeaderDocsMemCache.get(cacheKey);
+	if (memHit && now < memHit.expiresAt) {
+		return memHit.payload;
+	}
 
-	return {
-		rootTitle: 'Quy Trình, Quy Định K12 Teaching - Leader/TE/TC',
-		tree: [],
-		documents: [],
-		defaultSlug: '',
-	};
+	let payload: K12LeaderDocsPayload;
+	try {
+		payload = includeDraft
+			? await loadK12LeaderDocsDraftCached()
+			: await loadK12LeaderDocsCached(false);
+	} catch {
+		const dbDocs = await loadK12LeaderDocsFromDatabase(includeDraft);
+		payload = dbDocs || {
+			rootTitle: 'Quy Trình, Quy Định K12 Teaching - Leader/TE/TC',
+			tree: [],
+			documents: [],
+			defaultSlug: '',
+		};
+	}
+
+	k12LeaderDocsMemCache.set(cacheKey, {
+		payload,
+		expiresAt: now + MEM_CACHE_TTL_MS,
+	});
+	return payload;
 }

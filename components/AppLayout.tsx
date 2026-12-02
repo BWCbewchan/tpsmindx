@@ -70,23 +70,12 @@ export default function AppLayout({
   const lastAdminPermRefreshAt = useRef(0)
   const lastTeacherVerifyAt = useRef(0)
   const [noPermission, setNoPermission] = useState(false)
-  /** DB tạm không trả lời — cho qua cổng (không kẹt skeleton), không coi là đã xác nhận trong teachers. */
-  const [teacherGateAllowUnknown, setTeacherGateAllowUnknown] = useState(false)
-
   const managementOnly = Boolean(user?.isAdmin) && !canSwitchInterface(user)
   useEffect(() => {
     if (!isLoading && managementOnly && pathname.startsWith('/user')) {
       router.replace('/admin/dashboard')
     }
   }, [isLoading, managementOnly, pathname, router])
-
-  useEffect(() => {
-    if (!user) setTeacherGateAllowUnknown(false)
-  }, [user])
-
-  useEffect(() => {
-    if (!pathname.startsWith('/user')) setTeacherGateAllowUnknown(false)
-  }, [pathname])
 
   /** Server session is authoritative; localStorage is kept only for backward compatibility. */
   const teacherMissingFromDatabase = Boolean(
@@ -95,8 +84,7 @@ export default function AppLayout({
       !user.isAdmin &&
       pathname.startsWith('/user') &&
       user.teacherSync &&
-      !user.teacherSync.foundInDatabase &&
-      !user.teacherSync.dbUnavailable,
+      !user.teacherSync.foundInDatabase,
   )
 
   const needsTeacherDbCheck = useMemo(() => {
@@ -108,9 +96,8 @@ export default function AppLayout({
     ) {
       return false
     }
-    if (teacherGateAllowUnknown) return false
     return user.teacherSync === undefined
-  }, [user, pathname, teacherGateAllowUnknown])
+  }, [user, pathname])
 
   const [teacherGateBlocking, setTeacherGateBlocking] = useState(false)
 
@@ -131,12 +118,14 @@ export default function AppLayout({
     }
     setTeacherGateBlocking(true)
     let cancelled = false
+    const controller = new AbortController()
+    const deadline = window.setTimeout(() => controller.abort(), 15000)
     const cur = (user!.email || '').trim().toLowerCase()
     ;(async () => {
       try {
         const res = await fetch(
           `/api/checkdatasource/status?email=${encodeURIComponent(user!.email)}&brief=1`,
-          { cache: 'no-store', headers: authHeaders(token) },
+          { cache: 'no-store', headers: authHeaders(token), signal: controller.signal },
         )
         const data = ((await parseJsonSafe(res)) ?? {}) as {
           success?: boolean
@@ -154,19 +143,25 @@ export default function AppLayout({
           return
         }
         if (res.ok && data.success && data.dbUnavailable) {
-          setTeacherGateAllowUnknown(true)
-          setTeacherGateBlocking(false)
+          router.replace(getDatasourceRedirectPath())
           return
         }
         router.replace(getDatasourceRedirectPath())
       } catch {
         if (cancelled) return
-        setTeacherGateAllowUnknown(true)
-        setTeacherGateBlocking(false)
+        if (controller.signal.aborted) {
+          router.replace(getDatasourceRedirectPath())
+          return
+        }
+        router.replace(getDatasourceRedirectPath())
+      } finally {
+        window.clearTimeout(deadline)
       }
     })()
     return () => {
       cancelled = true
+      window.clearTimeout(deadline)
+      controller.abort()
     }
   }, [
     teacherMissingFromDatabase,
@@ -255,19 +250,17 @@ export default function AppLayout({
             : String((r as { role_code?: string }).role_code ?? ''),
         )
 
-        if (bearer) {
-          updateUser(
-            {
-              ...cur,
-              role,
-              isAdmin: true,
-              permissions: data.permissions || [],
-              userRoles: userRolesFlat,
-              assignedCenters: data.assignedCenters || [],
-            },
-            bearer,
-          )
-        }
+        updateUser(
+          {
+            ...cur,
+            role,
+            isAdmin: true,
+            permissions: data.permissions || [],
+            userRoles: userRolesFlat,
+            assignedCenters: data.assignedCenters || [],
+          },
+          bearer || '',
+        )
         setAdminAccessState('allowed')
         hasRedirected.current = false
       } catch (error) {
@@ -388,7 +381,6 @@ export default function AppLayout({
           !data.dbUnavailable
         ) {
           localStorage.removeItem(PROFILE_CHECK_DONE_EMAIL_KEY)
-          setTeacherGateAllowUnknown(false)
           router.replace('/checkdatasource')
         }
       } catch {
@@ -431,7 +423,7 @@ export default function AppLayout({
 
   // GV: đang kiểm tra DB trước khi render /user (tránh nháy /checkdatasource)
   if (teacherMissingFromDatabase || teacherGateBlocking) {
-    return null
+    return <p role="status" className="p-6 text-sm text-gray-600">Đang kiểm tra hồ sơ giáo viên…</p>
   }
 
   // Fallback UI for unassigned admin roles

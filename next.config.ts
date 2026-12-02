@@ -46,6 +46,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   async redirects() {
     return [
       {
@@ -77,6 +78,24 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
+      // File tĩnh trong /public không có hash: trình duyệt cache 1 ngày, CDN cache lâu
+      // (Vercel xóa CDN cache mỗi lần deploy) → giảm request lặp khi đông người dùng.
+      ...[
+        "/images/:path*",
+        "/communications/:path*",
+        "/email/:path*",
+        "/favicon.svg",
+        "/icon-:size.png",
+        "/:file(logo|logo_white|x_white|file|globe|window|next|vercel).svg",
+      ].map((source) => ({
+        source,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, s-maxage=31536000, stale-while-revalidate=604800",
+          },
+        ],
+      })),
       {
         source: "/mascot/:path*",
         headers: [

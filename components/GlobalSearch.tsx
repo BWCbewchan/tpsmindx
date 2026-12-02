@@ -4,10 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, DollarSign, Mail, Video, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
-import {
-  checkHrefPermission,
-  isPortfolioAllowedUser,
-} from '@/lib/menu-permissions'
+import { checkHrefPermission } from '@/lib/menu-permissions'
 import { cn } from '@/lib/utils'
 import { usePathname } from 'next/navigation'
 
@@ -17,6 +14,15 @@ interface SearchItem {
   icon: React.ElementType
   group: string
   keywords?: string[]
+}
+
+export interface SearchNavigationItem {
+  label?: string
+  groupLabel?: string
+  href?: string
+  icon?: React.ElementType
+  submenu?: SearchNavigationItem[]
+  items?: SearchNavigationItem[]
 }
 
 const userSearchItems: SearchItem[] = [
@@ -45,6 +51,7 @@ const adminSearchItems: SearchItem[] = [
   { label: 'Đào tạo đầu vào - Thư viện bài kiểm tra', href: '/admin/hr-candidates/input-training-tests', icon: GraduationCap, group: 'Đào tạo đầu vào', keywords: ['quiz dau vao', 'bai kiem tra dau vao'] },
   { label: 'Hồ sơ Giáo viên', href: '/admin/ho-so-giao-vien', icon: Users, group: 'Giáo viên & Vận hành' },
   { label: 'Quản Lý Kiểm Tra Chất Lượng', href: '/admin/quan-ly-qc', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['qc', 'quality check', 'kiem tra chat luong', 'phieu qc'] },
+  { label: 'Phiếu đánh giá cơ sở', href: '/admin/phieu-danh-gia-co-so', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['danh gia co so', 'facility evaluation', 'cm csl', 'leader'] },
   { label: 'Phiếu đánh giá giáo viên', href: '/admin/phieu-danh-gia-giao-vien', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['teacher point', 'khao sat giao vien', 'google forms', 'phieu danh gia'] },
   { label: 'Đăng ký lịch làm việc', href: '/admin/schedule', icon: CalendarDays, group: 'Giáo viên & Vận hành', keywords: ['lich team teaching', 'lich thang', 'dang ky ca lam'] },
   { label: 'Lịch sự kiện', href: '/admin/page4/lich-danh-gia', icon: CalendarDays, group: 'Giáo viên & Vận hành' },
@@ -81,6 +88,41 @@ const adminSearchItems: SearchItem[] = [
 interface GlobalSearchProps {
   isOpen: boolean
   onClose: () => void
+  navigationItems: SearchNavigationItem[]
+}
+
+function indexNavigationItems(items: SearchNavigationItem[], oldItems: SearchItem[]): SearchItem[] {
+  const oldByHref = new Map(oldItems.map(item => [item.href, item]))
+  const indexed = new Map<string, SearchItem>()
+
+  const visit = (nodes: SearchNavigationItem[], parents: string[] = [], icon: React.ElementType = Home) => {
+    for (const node of nodes) {
+      const label = node.label || node.groupLabel || ''
+      const nextIcon = node.icon || icon
+      const group = parents[0] || 'Trang chính'
+      if (node.href) {
+        const old = oldByHref.get(node.href)
+        const existing = indexed.get(node.href)
+        if (existing) {
+          existing.keywords = [...(existing.keywords || []), label, ...parents]
+        } else {
+          indexed.set(node.href, {
+            label,
+            href: node.href,
+            icon: nextIcon,
+            group: old?.group || group,
+            keywords: [...(old?.keywords || []), ...(old && old.label !== label ? [old.label] : []), ...parents],
+          })
+        }
+      }
+      const childParents = label ? [...parents, label] : parents
+      if (node.submenu) visit(node.submenu, childParents, nextIcon)
+      if (node.items) visit(node.items, childParents, nextIcon)
+    }
+  }
+
+  visit(items)
+  return [...indexed.values()]
 }
 
 function removeVietnameseTones(str: string): string {
@@ -92,7 +134,7 @@ function removeVietnameseTones(str: string): string {
     .toLowerCase()
 }
 
-function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
+function GlobalSearch({ isOpen, onClose, navigationItems }: GlobalSearchProps) {
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const router = useRouter()
@@ -101,10 +143,12 @@ function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  const isUserArea = pathname.startsWith('/user')
-  const canUseAdminSearch = Boolean(user?.isAdmin || isPortfolioAllowedUser(user))
-  const rawSearchItems = isUserArea || !canUseAdminSearch ? userSearchItems : adminSearchItems
-  const searchItems = rawSearchItems.filter(item => checkHrefPermission(item.href, user))
+  const isUserArea = pathname.startsWith('/user') || pathname.startsWith('/candidate-portal')
+  const rawSearchItems = isUserArea ? userSearchItems : adminSearchItems
+  // Every visible navigation tab must be searchable, including nested tabs.
+  // The previous list supplies aliases for old queries; it cannot add results.
+  const searchItems = indexNavigationItems(navigationItems, rawSearchItems)
+    .filter(item => checkHrefPermission(item.href, user))
 
   const filteredItems = query.trim()
     ? searchItems.filter(item => {
@@ -124,7 +168,7 @@ function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
     return acc
   }, {})
 
-  const flatItems = filteredItems
+  const flatItems = Object.values(groupedItems).flat()
 
   useEffect(() => {
     if (isOpen) {
@@ -282,7 +326,7 @@ function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
  * SearchTriggerButton — shows the search button in the header/dock area.
  * Detects whether the user is on macOS/iOS to show the correct shortcut key.
  */
-export function SearchTriggerButton({ className }: { className?: string }) {
+export function SearchTriggerButton({ className, navigationItems }: { className?: string; navigationItems: SearchNavigationItem[] }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [isMac, setIsMac] = useState(false)
 
@@ -326,6 +370,7 @@ export function SearchTriggerButton({ className }: { className?: string }) {
       <GlobalSearch
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
+        navigationItems={navigationItems}
       />
     </>
   )

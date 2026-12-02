@@ -1,4 +1,5 @@
 "use client";
+import { importTeacherScores } from "@/lib/import-linked-teacher-scores";
 
 import AppLayout from "@/components/AppLayout";
 import { getSafeNextFromBrowser } from "@/lib/auth-redirect";
@@ -10,138 +11,6 @@ import { useRouter } from "next/navigation";
 import type { ClipboardEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/lib/app-toast";
-
-type OnboardingData = Record<string, string>;
-const HIDDEN_ONBOARDING_FIELDS = new Set(["No", "Course line", "Rank", "Teacher point"]);
-const REQUIRED_PROFILE_FIELDS = [
-  "Code",
-  "Full name",
-  "Work email",
-  "Centers",
-  "Khối final",
-  "Role",
-  "Status check",
-  "BU check",
-] as const;
-
-function formatPhoneNumber(raw: string): string {
-  const digits = String(raw || "").replace(/\D/g, "");
-  if (!digits) return "Chưa có";
-
-  let local = digits;
-  if (local.startsWith("84")) {
-    local = `0${local.slice(2)}`;
-  }
-
-  if (local.length === 10) {
-    return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
-  }
-  if (local.length === 11) {
-    return `${local.slice(0, 4)} ${local.slice(4, 8)} ${local.slice(8)}`;
-  }
-
-  return local;
-}
-
-/** Parse money-like strings from sheets (US 120,000.00 or VN 120.000). */
-function parseSheetMoneyToNumber(raw: string): number | null {
-  const t = raw.replace(/\s/g, "").replace(/\u00A0/g, "");
-  if (!t) return null;
-
-  if (/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(t)) {
-    const n = Number.parseFloat(t.replace(/,/g, ""));
-    return Number.isFinite(n) ? n : null;
-  }
-  if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
-    const n = Number.parseFloat(t.replace(/\./g, ""));
-    return Number.isFinite(n) ? n : null;
-  }
-  if (/^\d{1,3}(\.\d{3})*,\d+$/.test(t)) {
-    const n = Number.parseFloat(t.replace(/\./g, "").replace(",", "."));
-    return Number.isFinite(n) ? n : null;
-  }
-
-  const n = Number.parseFloat(t.replace(/,/g, "."));
-  return Number.isFinite(n) ? n : null;
-}
-
-function formatRateK12CheckVnd(raw: string): string {
-  const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return "Chưa có";
-
-  const n = parseSheetMoneyToNumber(trimmed);
-  if (n === null) return trimmed;
-
-  return new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "VND",
-    maximumFractionDigits: 0,
-  }).format(Math.round(n));
-}
-
-function toText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return "";
-}
-
-const DB_TO_DISPLAY_MAP: Record<string, string> = {
-  full_name: "Full name",
-  code: "Code",
-  user_name: "User name",
-  work_email: "Work email",
-  main_centre: "Main centre",
-  course_line: "Course line",
-  status: "Status check",
-  teacher_code: "Code",
-};
-
-function mapTeacherRecordToOnboardingData(record: Record<string, unknown>): OnboardingData {
-  const result: OnboardingData = {};
-
-  for (const [key, value] of Object.entries(record)) {
-    const text = toText(value);
-    if (!text) continue;
-
-    // Skip internal/meta fields
-    if (["id", "created_at", "updated_at", "onboarding_snapshot"].includes(key)) continue;
-
-    const displayKey = DB_TO_DISPLAY_MAP[key] || key;
-    if (!result[displayKey]) {
-      result[displayKey] = text;
-    }
-  }
-
-  return result;
-}
-
-/** Fallback: map legacy Teacher interface → onboardingData display keys (partial fields). */
-function mapTeacherToOnboardingData(t: Record<string, unknown>): OnboardingData {
-  const s = (k: string) => toText(t[k]);
-  const result: OnboardingData = {};
-  const mapping: Record<string, string> = {
-    code: "Code",
-    name: "Full name",
-    emailMindx: "Work email",
-    emailPersonal: "Personal email",
-    status: "Status check",
-    branchIn: "Centers",
-    programIn: "Khối final",
-    branchCurrent: "BU check",
-    programCurrent: "Khối check",
-    manager: "Leader quản lý",
-    responsible: "TE quản lý",
-    position: "Role",
-    startDate: "Joined date",
-    onboardBy: "Data HR (Raw)",
-  };
-  for (const [tKey, displayKey] of Object.entries(mapping)) {
-    const v = s(tKey);
-    if (v) result[displayKey] = v;
-  }
-  return result;
-}
 
 const MAX_FEEDBACK_IMAGES = 6;
 
@@ -176,47 +45,14 @@ function FeedbackImageThumb({ file, onRemove }: { file: File; onRemove: () => vo
   );
 }
 
-/**
- * Kiểm tra và import điểm đào tạo nâng cao từ Google Sheet nếu chưa có.
- * Hàm này idempotent — import API sẽ skip nếu đã có điểm rồi.
- * Tách ra ngoài component để dùng được ở cả 2 nhánh: redirect thẳng và confirm flow.
- */
-async function triggerScoreImportIfNeeded(teacherCode: string, token: string | null): Promise<void> {
-  const importRes = await fetch("/api/internal/import-teacher-scores", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ teacherCode }),
-  });
-  const importData = await importRes.json().catch(() => ({})) as {
-    success?: boolean;
-    alreadyImported?: boolean;
-    imported?: boolean;
-    notInSheet?: boolean;
-    noValidScores?: boolean;
-    count?: number;
-    error?: string;
-  };
-
-  if (importData.success && importData.imported) {
-    console.info("[checkdatasource] Đã import điểm đào tạo nâng cao:", teacherCode, `(${importData.count} bài)`);
-  } else if (importData.alreadyImported) {
-    console.info("[checkdatasource] Điểm đã có trong hệ thống, bỏ qua:", teacherCode);
-  } else if (importData.notInSheet) {
-    console.info("[checkdatasource] Giáo viên chưa có trong sheet điểm:", teacherCode);
-  } else if (importData.noValidScores) {
-    console.info("[checkdatasource] Giáo viên có trong sheet nhưng chưa có điểm:", teacherCode);
-  } else if (!importData.success) {
-    console.warn("[checkdatasource] Import điểm thất bại:", importData.error);
-  }
-}
-
 function CheckDataSourceContent() {
   const { user, logout, token, updateUser } = useAuth();
   const router = useRouter();
-  const [onboardingData, setOnboardingData] = useState<OnboardingData | null>(null);
+  const [issue, setIssue] = useState("");
+  const redirectedSession = useRef<{ email: string; token: typeof token } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [feedbackImages, setFeedbackImages] = useState<File[]>([]);
@@ -229,26 +65,6 @@ function CheckDataSourceContent() {
   }, []);
 
   const userEmail = useMemo(() => (user?.email || "").trim().toLowerCase(), [user?.email]);
-  const profileCompletion = useMemo(() => {
-    if (!onboardingData) return { completed: 0, total: REQUIRED_PROFILE_FIELDS.length, percent: 0 };
-
-    const completed = REQUIRED_PROFILE_FIELDS.filter((field) => {
-      const value = onboardingData[field];
-      return !!String(value || "").trim();
-    }).length;
-    const total = REQUIRED_PROFILE_FIELDS.length;
-    const percent = Math.round((completed / total) * 100);
-    return { completed, total, percent };
-  }, [onboardingData]);
-
-  /** Đã có bất kỳ thông tin GV trong hệ thống là đủ để vào (không cần đủ 8/8 trường). */
-  const hasProfileInfo = useMemo(() => {
-    if (!onboardingData) return false;
-    return Object.values(onboardingData).some((v) => String(v ?? "").trim().length > 0);
-  }, [onboardingData]);
-
-  const canEnterSystem = !loading && hasProfileInfo;
-
   const appendImageFiles = useCallback((files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (images.length === 0) {
@@ -301,168 +117,53 @@ function CheckDataSourceContent() {
       return;
     }
 
+    if (redirectedSession.current?.email === userEmail && redirectedSession.current.token === token) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let cancelled = false;
+    const deadline = window.setTimeout(() => controller.abort(), 45000);
     const fetchTeacherByEmail = async () => {
       setLoading(true);
+      setLoadError(false);
+      setIssue("");
       try {
-        const headers: HeadersInit = {
-          ...authHeaders(token),
-        };
-
-        const statusResponse = await fetch(
-          `/api/checkdatasource/status?email=${encodeURIComponent(user.email)}&brief=1`,
-          { cache: "no-store", headers },
-        );
-        const statusData = await statusResponse.json().catch(() => null);
-
-        if (statusResponse.ok && statusData?.success && statusData.dbUnavailable) {
-          updateUser(
-            {
-              ...user,
-              teacherSync: { foundInDatabase: false, dbUnavailable: true },
-            },
-            token || "",
-          );
-          router.replace(resolveRequestedDestination("/user/truyenthong"));
+        const response = await fetch("/api/checkdatasource/confirm", {
+          method: "POST", headers: authHeaders(token), signal,
+        });
+        const result = await response.json();
+        signal.throwIfAborted();
+        if (response.status === 409 && result.error) {
+          setIssue(result.error);
           return;
         }
-
-        if (statusResponse.ok && statusData?.success && statusData.exists === true) {
-          updateUser(
-            {
-              ...user,
-              teacherSync: { foundInDatabase: true, dbUnavailable: false },
-            },
-            token || "",
-          );
-          try {
-            localStorage.setItem("tps_profile_check_done_email", userEmail);
-          } catch {
-            /* compatibility cache only */
-          }
-          router.replace(resolveRequestedDestination("/user/truyenthong"));
-          return;
-        }
-
-        if (!statusResponse.ok || statusData?.success !== true) {
-          setOnboardingData(null);
-          return;
-        }
-
-        // The brief database check above is authoritative. Only confirmed
-        // missing teachers continue to the slower Google Sheets lookup.
-        const sheetResponse = await fetch(
-          `/api/teachers?email=${encodeURIComponent(user.email)}&basic=true`,
-          { headers },
-        );
-
-        if (sheetResponse.ok) {
-          const sheetData = await sheetResponse.json().catch(() => null);
-          if (sheetData?.onboardingData && Object.keys(sheetData.onboardingData).length > 0) {
-            setOnboardingData(sheetData.onboardingData as OnboardingData);
-            return;
-          }
-          if (sheetData?.teacher) {
-            const mapped = mapTeacherToOnboardingData(
-              sheetData.teacher as Record<string, unknown>
-            );
-            if (Object.keys(mapped).length > 0) {
-              setOnboardingData(mapped);
-              return;
-            }
-          }
-        }
-
-        setOnboardingData(null);
+        if (!response.ok || !result.success) throw new Error("Profile unavailable");
+        if (result.importedCode) importTeacherScores(result.importedCode, token);
+        redirectedSession.current = { email: userEmail, token };
+        updateUser({ ...user, teacherSync: { foundInDatabase: true, dbUnavailable: false } }, token || "");
+        router.replace(resolveRequestedDestination("/user/truyenthong"));
       } catch {
-        setOnboardingData(null);
+        if (!cancelled) setLoadError(true);
       } finally {
-        setLoading(false);
+        window.clearTimeout(deadline);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchTeacherByEmail();
+    void fetchTeacherByEmail();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
   }, [
     user,
     router,
-    logout,
+    attempt,
     userEmail,
     token,
     updateUser,
     resolveRequestedDestination,
   ]);
-
-  const continueToApp = async () => {
-    if (!user?.email) return;
-    const nextPath = resolveRequestedDestination("/user/truyenthong");
-    const teacherCode = (onboardingData?.["Code"] || user.email.split("@")[0]).toLowerCase().trim();
-
-    try {
-      const response = await fetch("/api/checkdatasource/confirm", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authHeaders(token),
-        },
-        body: JSON.stringify({
-          userEmail: user.email,
-          userName: user.displayName,
-          userCode: teacherCode,
-          onboardingData: onboardingData || {},
-        }),
-      });
-      const data = (await response.json()) as {
-        success?: boolean;
-        error?: string;
-        dbUnavailable?: boolean;
-        warning?: string;
-        isNewTeacher?: boolean;
-      };
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || "Không thể lưu xác nhận");
-      }
-      if (data.dbUnavailable && data.warning) {
-        toast(data.warning, { duration: 5500 });
-      }
-      // Mark profile as done so AppLayout guard allows /user/* access
-      localStorage.setItem("tps_profile_check_done_email", userEmail);
-      updateUser(
-        {
-          ...user,
-          teacherSync: {
-            foundInDatabase: !data.dbUnavailable,
-            dbUnavailable: Boolean(data.dbUnavailable),
-          },
-        },
-        token || "",
-      );
-
-      // ── Import điểm đào tạo nâng cao từ Google Sheet (nếu chưa có) ──────────
-      // Dùng isNewTeacher từ confirm API (đã được tính dựa trên trạng thái điểm thực tế,
-      // không phải chỉ dựa trên INSERT mới vào teachers).
-      // Chạy fire-and-forget — không block navigation vào app.
-      if (data.isNewTeacher) {
-        triggerScoreImportIfNeeded(teacherCode, token).catch((importErr) => {
-          console.warn("[checkdatasource] Lỗi khi import điểm:", importErr);
-        });
-      }
-
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Lưu xác nhận thất bại.";
-      toast.error(`Không lưu được xác nhận: ${message}`);
-      console.warn("checkdatasource confirm failed:", message);
-      // Still set localStorage so user can proceed even if DB had transient issue
-      localStorage.setItem("tps_profile_check_done_email", userEmail);
-      updateUser(
-        {
-          ...user,
-          teacherSync: { foundInDatabase: false, dbUnavailable: true },
-        },
-        token || "",
-      );
-    }
-
-    router.replace(nextPath);
-  };
 
   const backToLogin = useCallback(() => {
     logout();
@@ -502,7 +203,7 @@ function CheckDataSourceContent() {
         body: JSON.stringify({
           requestEmail: user.email,
           userName: user.displayName,
-          userCode: onboardingData?.["Code"] || user.email.split("@")[0],
+          userCode: user.email.split("@")[0],
           screenPath: "/checkdatasource",
           content: contentForApi,
           suggestion: "Check datasource before entering sidebar",
@@ -555,19 +256,7 @@ function CheckDataSourceContent() {
             >
               Quay về đăng nhập
             </button>
-            <button
-              type="button"
-              onClick={continueToApp}
-              disabled={!canEnterSystem}
-              className={cn(
-                "w-full touch-manipulation rounded-lg px-4 py-2.5 text-sm font-semibold text-white sm:w-auto sm:py-2 sm:text-xs transition-colors",
-                canEnterSystem
-                  ? "animate-cta-glow bg-[#a1001f] hover:bg-[#870019]"
-                  : "bg-gray-300 cursor-not-allowed",
-              )}
-            >
-              Vào hệ thống
-            </button>
+
           </div>
         </header>
 
@@ -587,58 +276,9 @@ function CheckDataSourceContent() {
               "lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
             )}
           >
-            <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="font-medium text-gray-700">Mức độ hoàn thiện hồ sơ</span>
-                <span className="font-semibold text-[#a1001f]">
-                  {profileCompletion.percent}% ({profileCompletion.completed}/{profileCompletion.total})
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
-                <div
-                  className="h-full rounded-full bg-linear-to-r from-[#a1001f] to-[#d83f63] transition-all duration-500"
-                  style={{ width: `${profileCompletion.percent}%` }}
-                />
-              </div>
-              {!loading && hasProfileInfo && profileCompletion.percent < 100 && (
-                <p className="mt-2 text-xs text-gray-500">
-                  Một số mục gợi ý còn trống — bạn vẫn có thể <strong>Vào hệ thống</strong> và cập nhật sau.
-                </p>
-              )}
-              {!loading && !hasProfileInfo && (
-                <p className="mt-2 text-xs text-gray-500">
-                  Khi hệ thống đã có ít nhất một thông tin giáo viên, nút <strong>Vào hệ thống</strong> sẽ bật.
-                </p>
-              )}
-            </div>
-            {loading ? (
-              <div className="grid auto-rows-min grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-                {Array.from({ length: 20 }).map((_, idx) => (
-                  <div key={`skeleton-field-${idx}`} className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5 animate-pulse">
-                    <div className="h-3 w-20 rounded bg-gray-200" />
-                    <div className="mt-1 h-4 w-24 rounded bg-gray-300" />
-                  </div>
-                ))}
-              </div>
-            ) : onboardingData && Object.keys(onboardingData).length > 0 ? (
-              <div className="grid auto-rows-min grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-                {Object.entries(onboardingData)
-                  .filter(([key]) => !HIDDEN_ONBOARDING_FIELDS.has(key))
-                  .map(([key, value]) => {
-                    const displayValue =
-                      key === "Phone number"
-                        ? formatPhoneNumber(value || "")
-                        : key === "Rate K12 check"
-                          ? formatRateK12CheckVnd(value || "")
-                          : value || "Chưa có";
-                    return <InfoRow key={key} label={key} value={displayValue} />;
-                  })}
-              </div>
-            ) : (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-gray-700">
-                Chưa có dữ liệu giáo viên trong hệ thống. Vui lòng gửi góp ý bên cạnh nếu cần hỗ trợ đồng bộ, hoặc liên hệ quản trị để được thêm hồ sơ.
-              </div>
-            )}
+            <h1 className="mb-2 font-semibold">Liên kết hồ sơ giáo viên</h1>
+            <p role="status">{loading ? "Đang kiểm tra hồ sơ…" : loadError ? "Chưa kết nối được nguồn hồ sơ. Vui lòng thử lại." : issue}</p>
+            {!loading && <button type="button" onClick={() => setAttempt(n => n + 1)} className="mt-3 font-semibold underline">Kiểm tra lại</button>}
           </section>
 
           <section
@@ -780,15 +420,6 @@ function CheckDataSourceContent() {
           </section>
         </div>
       </div>
-    </div>
-  );
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5 sm:px-2.5 sm:py-2">
-      <p className="text-xs leading-tight text-gray-500">{label}</p>
-      <p className="mt-0.5 break-words text-sm leading-tight font-medium text-gray-900">{value}</p>
     </div>
   );
 }

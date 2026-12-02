@@ -1,3 +1,4 @@
+import { linkTeacherProfile } from '@/lib/link-teacher-profile'
 /**
  * ═══════════════════════════════════════════════════════════════════════
  * app/api/app-auth/login/route.ts — Đăng nhập bằng tài khoản nội bộ (admin/manager)
@@ -21,12 +22,13 @@
  *   - Cookie: httpOnly=true, secure=true (production), sameSite='lax'
  */
 import pool from '@/lib/db';
-import { checkTeacherExistsByEmailDetailed, isDatabaseUnavailableError } from '@/lib/db-helpers';
+import { isDatabaseUnavailableError } from '@/lib/db-helpers';
 import { getJwtSecret } from '@/lib/jwt-secret';
 import { clientIpFromRequest, rateLimitOr429Async } from '@/lib/rate-limit-memory';
 import { setSessionCookieOnResponse } from '@/lib/session-cookie';
 import { logLoginFailed, logLoginSuccess } from '@/lib/audit-logger';
 import { filterManagementPermissions } from '@/lib/admin-permission-routes';
+import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { checkAndRecordThreat, isIpBlocked } from '@/lib/brute-force-guard';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -156,6 +158,7 @@ export async function POST(request: NextRequest) {
 
     const hasAdminPerms = permissions.some(p => p.startsWith('/admin'));
     const isAdmin = ['super_admin', 'admin', 'manager'].includes(user.role) || hasAdminPerms;
+    const access = await resolveAppUserAccessForEmail(String(user.email));
 
     const token = jwt.sign(
       {
@@ -171,11 +174,11 @@ export async function POST(request: NextRequest) {
 
 
     let teacherSync:
-      | { exists: boolean; dbUnavailable: boolean }
+      | Awaited<ReturnType<typeof linkTeacherProfile>>
       | undefined;
     if (user.role === 'teacher' && user.email) {
       try {
-        teacherSync = await checkTeacherExistsByEmailDetailed(
+        teacherSync = await linkTeacherProfile(
           String(user.email).trim().toLowerCase(),
         );
       } catch (teacherErr) {
@@ -191,9 +194,12 @@ export async function POST(request: NextRequest) {
       role: user.role,
       isAdmin,
       permissions,
+      userRoles: access.userRoles,
+      assignedCenters: access.assignedCenters,
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,
+            importedCode: teacherSync.importedCode,
             dbUnavailable: teacherSync.dbUnavailable,
           }
         : undefined,

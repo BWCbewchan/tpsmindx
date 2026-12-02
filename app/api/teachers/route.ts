@@ -7,8 +7,8 @@ import pool from "@/lib/db";
 import { Teacher } from "@/types/teacher";
 import { NextRequest, NextResponse } from "next/server";
 
-const TEACHER_PROFILE_CSV_URL = process.env.NEXT_PUBLIC_TEACHER_PROFILE_CSV_URL || "";
-const TEACHER_ONBOARDING_CSV_URL = process.env.TEACHER_ONBOARDING_CSV_URL || "";
+import { readTeacherSheetSnapshot } from "@/lib/teacher-sheet-snapshot";
+
 const TEACHER_EXPERTISE_CSV_URL = process.env.NEXT_PUBLIC_TEACHER_EXPERTISE_CSV_URL || "";
 const TEACHER_EXPERIENCE_CSV_URL = process.env.NEXT_PUBLIC_TEACHER_EXPERIENCE_CSV_URL || "";
 const SHEET_FETCH_TIMEOUT_MS = 30000;
@@ -188,7 +188,7 @@ async function fetchTeachersFromSheet(): Promise<Teacher[]> {
   if (!cache.pendingRequests.teachers) {
     console.log("🔄 Starting fresh fetch for teachers data...");
     cache.pendingRequests.teachers = (async () => {
-      const csvText = await fetchCsvWithRetry(TEACHER_PROFILE_CSV_URL, "teacher profile data");
+      const csvText = await readTeacherSheetSnapshot("profile");
       const lines = csvText.split("\n");
       
       // Skip first 2 rows (title row + header row)
@@ -482,36 +482,33 @@ function mapOnboardingToTeacher(row: OnboardingRow): Teacher {
   };
 }
 
+let onboardingCache: CacheEntry<Map<string, OnboardingRow>> | null = null;
+let pendingOnboarding: Promise<Map<string, OnboardingRow>> | null = null;
+
+async function loadOnboardingIndex() {
+  const csv = await readTeacherSheetSnapshot("onboarding");
+  const rows = new Map<string, OnboardingRow>();
+  for (const line of csv.split("\n").filter(line => line.trim()).slice(2)) {
+    const cols = parseCSVLine(line);
+    const row: OnboardingRow = {};
+    ONBOARDING_HEADERS.forEach((header, idx) => { row[header] = cols[idx] || ""; });
+    const key = normalizeEmail(row["Work email"]);
+    if (key && !rows.has(key)) rows.set(key, row);
+  }
+  onboardingCache = { data: rows, timestamp: Date.now() };
+  return rows;
+}
+
 async function fetchOnboardingByWorkEmail(email: string): Promise<OnboardingRow | null> {
-  if (!TEACHER_ONBOARDING_CSV_URL) return null;
-
+  const key = normalizeEmail(email);
+  if (onboardingCache && isCacheValid(onboardingCache)) return onboardingCache.data.get(key) ?? null;
   try {
-    const csvText = await fetchCsvWithRetry(
-      TEACHER_ONBOARDING_CSV_URL,
-      "teacher onboarding data",
-      { disableRetry: true },
-    );
-    const lines = csvText.split("\n").filter((line) => line.trim());
-    const dataLines = lines.slice(2);
-    const targetEmail = normalizeEmail(email);
-
-    for (const line of dataLines) {
-      const cols = parseCSVLine(line).map((col) => col.trim().replace(/^"|"$/g, ""));
-      const row: OnboardingRow = {};
-
-      ONBOARDING_HEADERS.forEach((header, idx) => {
-        row[header] = cols[idx] || "";
-      });
-
-      if (normalizeEmail(row["Work email"]) === targetEmail) {
-        return row;
-      }
-    }
+    pendingOnboarding ??= loadOnboardingIndex().finally(() => { pendingOnboarding = null; });
+    return (await pendingOnboarding).get(key) ?? null;
   } catch (error) {
     console.warn("fetchOnboardingByWorkEmail failed:", error);
+    return null;
   }
-
-  return null;
 }
 
 async function resolveTeacherFallbackByEmail(email: string): Promise<Teacher | null> {
@@ -559,7 +556,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
   const code = searchParams.get("code");
   const emailParam = searchParams.get("email");
   const isBasicLookup = searchParams.get("basic") === "true";
-  const onboardingByEmail = emailParam ? await fetchOnboardingByWorkEmail(emailParam) : null;
+
 
   if (!code && !emailParam) {
     return NextResponse.json(
@@ -577,7 +574,8 @@ export const GET = withApiProtection(async (request: NextRequest) => {
   if (denied) return denied;
 
   // Fetch teachers từ Google Sheets
-  const teachers = await fetchTeachersFromSheet();
+  const onboardingByEmail = emailParam ? await fetchOnboardingByWorkEmail(emailParam) : null;
+  const teachers = !isBasicLookup || code || !onboardingByEmail ? await fetchTeachersFromSheet() : [];
 
   // Tìm học theo code hoặc email (fallback)
   let teacher: Teacher | undefined;

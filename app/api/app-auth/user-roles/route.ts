@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { clearAppUserAccessCache } from '@/lib/app-user-access'
 import { requireBearerDbRoles, requireBearerSuperAdminMutation } from '@/lib/auth-server';
 import { INTERFACE_SWITCH_DISABLED } from '@/lib/teacher-session-routing';
 import pool from '@/lib/db';
@@ -33,6 +35,7 @@ export async function GET(request: NextRequest) {
 
 // POST: Set roles for a user (replaces all existing)
 export async function POST(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
     try {
         const gate = await requireBearerSuperAdminMutation(request);
         if (!gate.ok) return gate.response;

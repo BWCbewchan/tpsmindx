@@ -32,6 +32,10 @@ function loginHarness(user = account, blocked = false) {
     '@/lib/session-cookie': { setSessionCookieOnResponse() {} },
     '@/lib/audit-logger': { logLoginFailed() { failures++; }, logLoginSuccess() {} },
     '@/lib/admin-permission-routes': { filterManagementPermissions: value => value },
+    '@/lib/app-user-access': { resolveAppUserAccessForEmail: async () => ({
+      userRoles: ['TC'],
+      assignedCenters: [{ id: 1, full_name: 'HCM - 414 Lũy Bán Bích', short_code: '414LBB' }],
+    }) },
     '@/lib/brute-force-guard': { isIpBlocked: async () => ({ blocked }), checkAndRecordThreat: async () => ({ blocked: false }) },
     bcryptjs: { default: bcrypt }, jsonwebtoken: { default: { sign: () => 'test-token' } }, 'next/server': responseModule,
   });
@@ -44,6 +48,8 @@ test('Firebase account can sign in with its hashed TPS backup password', async (
   assert.equal(res.status, 200);
   assert.equal(res.body.appUser, true);
   assert.equal(res.body.role, account.role);
+  assert.deepEqual(Array.from(res.body.userRoles), ['TC']);
+  assert.equal(res.body.assignedCenters[0].short_code, '414LBB');
   assert.equal('password_hash' in res.body, false);
 });
 test('a nonmatching backup password defers to LMS without counting a failure twice', async () => {

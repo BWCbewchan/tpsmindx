@@ -468,7 +468,11 @@ function formatExamAssignmentStatus(rawStatus: string | null | undefined) {
   }
 }
 
-function buildCalendarCells(focusDate: Date, view: CalendarView) {
+function buildCalendarCells(
+  focusDate: Date,
+  view: CalendarView,
+  showMonthContinuation = false,
+) {
   if (view === 'day') {
     return [{ date: new Date(focusDate), inCurrentMonth: true }]
   }
@@ -488,11 +492,25 @@ function buildCalendarCells(focusDate: Date, view: CalendarView) {
   const monthStartOffset = monthStartDay === 0 ? 6 : monthStartDay - 1
   gridStart.setDate(monthStart.getDate() - monthStartOffset)
 
+  const continuationStart = new Date(gridStart)
+  continuationStart.setDate(gridStart.getDate() + 35)
+  const monthEnd = new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0)
+  const hasContinuation = continuationStart <= monthEnd
+  if (hasContinuation && showMonthContinuation) {
+    gridStart.setTime(continuationStart.getTime())
+  }
+
   return Array.from({ length: 35 }, (_, index) => {
     const date = new Date(gridStart)
     date.setDate(gridStart.getDate() + index)
     return { date, inCurrentMonth: date.getMonth() === focusDate.getMonth() }
   })
+}
+
+function setMonthClamped(date: Date, month: number, year = date.getFullYear()) {
+  const day = date.getDate()
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  return new Date(year, month, Math.min(day, lastDay), 12)
 }
 
 export default function MonthlyActivitiesPage() {
@@ -501,6 +519,7 @@ export default function MonthlyActivitiesPage() {
   const searchParams = useSearchParams()
   const [view, setView] = useQueryState<CalendarView>('view', 'month', { values: ["month","week","day"] })
   const [focusDate, setFocusDate] = useQueryDate('date', () => new Date())
+  const [monthPage, setMonthPage] = useQueryState<number>('monthPage', 1, { min: 1, max: 2 })
   const [events, setEvents] = useState<EvaluationEvent[]>([])
   const [examSubjects, setExamSubjects] = useState<Array<{
     id: number
@@ -927,8 +946,8 @@ export default function MonthlyActivitiesPage() {
   }, [])
 
   const calendarCells = useMemo(
-    () => buildCalendarCells(focusDate, view),
-    [focusDate, view],
+    () => buildCalendarCells(focusDate, view, monthPage === 2),
+    [focusDate, monthPage, view],
   )
 
   const eventsByDateKey = useMemo(() => {
@@ -1565,7 +1584,31 @@ export default function MonthlyActivitiesPage() {
     } else if (view === 'week') {
       next.setDate(next.getDate() + amount * 7)
     } else {
-      next.setMonth(next.getMonth() + amount)
+      const monthStart = new Date(next.getFullYear(), next.getMonth(), 1)
+      const monthGridStart = new Date(monthStart)
+      const monthStartDay = monthStart.getDay()
+      const monthStartOffset = monthStartDay === 0 ? 6 : monthStartDay - 1
+      monthGridStart.setDate(monthStart.getDate() - monthStartOffset)
+      const continuationStart = new Date(monthGridStart)
+      continuationStart.setDate(monthGridStart.getDate() + 35)
+      const monthEnd = new Date(next.getFullYear(), next.getMonth() + 1, 0)
+      const isContinuationPage = monthPage === 2
+
+      if (amount > 0 && !isContinuationPage && continuationStart <= monthEnd) {
+        setMonthPage(2)
+        setFocusDate(continuationStart)
+        return
+      }
+      if (amount < 0 && isContinuationPage) {
+        setMonthPage(1)
+        setFocusDate(monthStart)
+        return
+      }
+
+      const target = new Date(next.getFullYear(), next.getMonth() + amount, 1)
+      setMonthPage(1)
+      setFocusDate(setMonthClamped(next, target.getMonth(), target.getFullYear()))
+      return
     }
 
     setFocusDate(next)
@@ -1610,6 +1653,7 @@ export default function MonthlyActivitiesPage() {
     }
 
     setSelectedDate(date)
+    setFocusDate(date)
 
     const dateEvents = visibleEventsByDateKey.get(formatDateKey(date)) || []
     if (dateEvents.length === 0) {
@@ -1644,6 +1688,7 @@ export default function MonthlyActivitiesPage() {
     }
 
     setSelectedDate(date)
+    setFocusDate(date)
 
     if (event.eventType === 'registration') {
       if (isFutureDate(date)) {
@@ -2166,9 +2211,10 @@ export default function MonthlyActivitiesPage() {
               <select
                 value={focusDate.getMonth()}
                 onChange={(event) => {
-                  const next = new Date(focusDate)
-                  next.setMonth(Number(event.target.value))
-                  setFocusDate(next)
+                  setFocusDate(
+                    setMonthClamped(focusDate, Number(event.target.value)),
+                  )
+                  setMonthPage(1)
                 }}
                 className="rounded-md border border-gray-300 px-2.5 py-1.5 text-xs sm:text-sm bg-white"
               >
@@ -2182,9 +2228,14 @@ export default function MonthlyActivitiesPage() {
               <select
                 value={focusDate.getFullYear()}
                 onChange={(event) => {
-                  const next = new Date(focusDate)
-                  next.setFullYear(Number(event.target.value))
-                  setFocusDate(next)
+                  setFocusDate(
+                    setMonthClamped(
+                      focusDate,
+                      focusDate.getMonth(),
+                      Number(event.target.value),
+                    ),
+                  )
+                  setMonthPage(1)
                 }}
                 className="rounded-md border border-gray-300 px-2.5 py-1.5 text-xs sm:text-sm bg-white"
               >
@@ -2835,7 +2886,7 @@ export default function MonthlyActivitiesPage() {
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat opacity-35"
               style={{
-                backgroundImage: `url('/images/teachers-day-bg.jpg')`,
+                backgroundImage: "url('/images/teachers-day-bg.webp'), url('/images/teachers-day-bg.jpg')",
               }}
             />
           )}
@@ -2923,14 +2974,14 @@ export default function MonthlyActivitiesPage() {
                           <div
                             className="sm:hidden w-full aspect-[16/7] rounded-lg overflow-hidden mb-3 bg-cover bg-center border border-rose-200 shadow-2xs"
                             style={{
-                              backgroundImage: `url('/images/teachers-day-bg.jpg')`,
+                              backgroundImage: "url('/images/teachers-day-bg.webp'), url('/images/teachers-day-bg.jpg')",
                             }}
                           />
                           {/* Panoramic right-anchored background on desktop */}
                           <div
                             className="hidden sm:block pointer-events-none absolute inset-0 bg-contain bg-right bg-no-repeat"
                             style={{
-                              backgroundImage: `url('/images/teachers-day-bg.jpg')`,
+                              backgroundImage: "url('/images/teachers-day-bg.webp'), url('/images/teachers-day-bg.jpg')",
                             }}
                           />
                           <div className="hidden sm:block pointer-events-none absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent" />

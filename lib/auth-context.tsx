@@ -279,18 +279,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           [...(user.userRoles || [])].sort(),
         )
         const nextUserRoles = JSON.stringify([...(data.userRoles || [])].sort())
+        const nextAssignedCenters = Array.isArray(data.assignedCenters)
+          ? data.assignedCenters
+          : user.assignedCenters || []
+        const currentCenters = JSON.stringify(user.assignedCenters || [])
+        const nextCenters = JSON.stringify(nextAssignedCenters)
 
         if (
           currentPerms !== newPerms ||
           currentRole !== newRole ||
           user.isAdmin !== data.isAdmin ||
-          currentUserRoles !== nextUserRoles
+          currentUserRoles !== nextUserRoles ||
+          currentCenters !== nextCenters
         ) {
           const updatedUser = {
             ...user,
             role: newRole,
             permissions: data.permissions,
             userRoles: data.userRoles || [],
+            assignedCenters: nextAssignedCenters,
             isAdmin: data.isAdmin,
           }
 
@@ -307,8 +314,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Refresh role changes in open tabs, including revocations while the page is idle.
   useEffect(() => {
     if (!user) return
-    const refresh = () => { if (document.visibilityState === 'visible') void refreshPermissions() }
-    const interval = window.setInterval(refresh, 45_000)
+    // Mỗi tab mở đều poll → giữ nhịp thưa để chịu tải khi đông người dùng; focus bị throttle.
+    let lastRefreshAt = Date.now()
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastRefreshAt < 60_000) return
+      lastRefreshAt = now
+      void refreshPermissions()
+    }
+    const interval = window.setInterval(refresh, 180_000)
     window.addEventListener('focus', refresh)
     return () => {
       window.clearInterval(interval)

@@ -1,4 +1,5 @@
 "use client";
+import { importTeacherScores } from "@/lib/import-linked-teacher-scores";
 
 import { toast } from '@/lib/app-toast';
 import {
@@ -225,6 +226,8 @@ export default function LoginPage() {
         localId?: string;
         isAdmin?: boolean;
         permissions?: string[];
+        userRoles?: string[];
+        assignedCenters?: Array<{ id: number; full_name: string; short_code: string | null }>;
         teacherSync?: TeacherSyncState;
       } = {};
       try {
@@ -247,11 +250,14 @@ export default function LoginPage() {
           isAdmin: Boolean(appAuthData.isAdmin),
           isAppUser: true as const,
           permissions: appAuthData.permissions ?? [],
+          userRoles: appAuthData.userRoles ?? [],
+          assignedCenters: appAuthData.assignedCenters ?? [],
           teacherSync: appAuthData.teacherSync,
         };
 
         updateUser(userData, '');
         persistTeacherSync(appAuthData.teacherSync, emailResolved);
+        importTeacherScores(appAuthData.teacherSync?.importedCode);
 
         const landing = resolvePostLoginPath({
           selectedRole: role,
@@ -311,6 +317,7 @@ export default function LoginPage() {
         isAppUser?: boolean;
         permissions?: string[];
         userRoles?: string[];
+        assignedCenters?: Array<{ id: number; full_name: string; short_code: string | null }>;
         teacherSync?: TeacherSyncState;
       } = {
         email: data.email,
@@ -321,6 +328,7 @@ export default function LoginPage() {
         isAdmin: Boolean(data.isAdmin),
         permissions: Array.isArray(data.permissions) ? data.permissions : [],
         userRoles: Array.isArray(data.userRoles) ? data.userRoles : [],
+        assignedCenters: Array.isArray(data.assignedCenters) ? data.assignedCenters : [],
         teacherSync: data?.teacherSync,
       };
 
@@ -336,6 +344,7 @@ export default function LoginPage() {
 
       const finalRedirectPath = resolveFinalPostLoginPath(landing.redirectPath);
       persistTeacherSync(data?.teacherSync, userData.email);
+      importTeacherScores(data?.teacherSync?.importedCode);
 
       if (landing.isAdminLanding) {
         toast.success(`Chào mừng Admin ${userData.displayName}!`);

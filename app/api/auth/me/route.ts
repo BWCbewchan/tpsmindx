@@ -1,6 +1,6 @@
 import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { requireBearerSession } from '@/lib/datasource-api-auth';
-import { checkTeacherExistsByEmailDetailed } from '@/lib/db-helpers';
+import { linkTeacherProfile } from '@/lib/link-teacher-profile';
 import { NextRequest, NextResponse } from 'next/server';
 
 function isCandidateSessionEmail(email: string) {
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const access = await resolveAppUserAccessForEmail(auth.sessionEmail);
     const teacherSync =
       access.role === 'teacher' && !access.isAdmin
-        ? await checkTeacherExistsByEmailDetailed(auth.sessionEmail)
+        ? await linkTeacherProfile(auth.sessionEmail, false)
         : undefined;
     const assignedCenters = access.assignedCenters.map((center) => ({
       id: center.id,

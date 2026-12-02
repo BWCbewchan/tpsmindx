@@ -195,6 +195,18 @@ const GET_STUDENT_CHECKPOINT_QUERY = /* graphql */ `
   }
 `;
 
+const GET_STUDENT_LETTER_QUERY = /* graphql */ `
+  query FindOneByCriteria($payload: FindOneByConditionPayload) {
+    findOneByCriteria(payload: $payload) {
+      id
+      studentId
+      classId
+      status
+      macros { key value }
+    }
+  }
+`;
+
 const UPDATE_SLOT_COMMENT_MUTATION = /* graphql */ `
   mutation UpdateSlotComment($payload: UpdateSlotCommentCommand!) {
     classes {
@@ -331,29 +343,6 @@ function uniqueAreas(areas: any[]): any[] {
   });
 }
 
-function areaSupportsSlot(area: any, slotType: string): boolean {
-  const expected = normalizeStatus(slotType);
-  return asAreaList(area?.slots).some((slot) => normalizeStatus(slot) === expected);
-}
-
-function isMindxLetterArea(area: any): boolean {
-  const translations = asAreaList(area?.translations).flatMap((translation) => [
-    translation?.key,
-    translation?.value,
-  ]);
-  const lookup = [area?.name, area?.fieldName, ...translations]
-    .map((value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
-    .join(' ')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-  return [
-    'learnedfrommindx',
-    'suggestionsfrommindx',
-    'futuredirection',
-    'thutumindx',
-  ].some((hint) => lookup.includes(hint));
-}
-
 function decorateArea(area: any, extra: Record<string, unknown> = {}): any {
   return {
     ...area,
@@ -371,26 +360,15 @@ function areasForSession(
   cls: any,
   sessionNumber: number,
   fallbackAreas: any[] = [],
-  finalCommentAreas: any[] = [],
 ): AreaSelection {
   const process = courseProcessForClass(cls);
   const total = Number(cls?.numberOfSessions || sortedSlots(cls).length || 14) || 14;
-  const letterAreas = uniqueAreas([
-    ...finalCommentAreas,
-    ...fallbackAreas.filter(isMindxLetterArea),
-    ...asAreaList(process?.defaultCommentAreas).filter(
-      (area) => areaSupportsSlot(area, 'Final') || isMindxLetterArea(area),
-    ),
-  ]).map((area) => decorateArea(area, { sectionTitle: 'Thư từ MindX' }));
 
   if (!process) {
     return {
-      kind: sessionNumber === total && letterAreas.length > 0 ? 'FINAL' : 'NONE',
-      alwaysShow: sessionNumber === total && letterAreas.length > 0,
-      areas: uniqueAreas([
-        ...fallbackAreas.map((area) => decorateArea(area)),
-        ...(sessionNumber === total ? letterAreas : []),
-      ]),
+      kind: sessionNumber === total ? 'FINAL' : 'NONE',
+      alwaysShow: sessionNumber === total,
+      areas: uniqueAreas(fallbackAreas.map((area) => decorateArea(area))),
     };
   }
 
@@ -412,7 +390,7 @@ function areasForSession(
     return {
       kind: 'FINAL',
       alwaysShow: true,
-      areas: uniqueAreas([...demoAreas, ...evaluationAreas, ...letterAreas]),
+      areas: uniqueAreas([...demoAreas, ...evaluationAreas]),
     };
   }
 
@@ -518,7 +496,6 @@ function mapCommentAreaValue(value: any) {
 function mapCommentClass(
   cls: any,
   fallbackAreas: any[] = [],
-  finalCommentAreas: any[] = [],
   userEmail = '',
 ) {
   const slots = sortedSlots(cls);
@@ -537,7 +514,7 @@ function mapCommentClass(
     hasCourseProcess: Boolean(courseProcessForClass(cls)),
     slots: slots.map((slot, index) => {
       const sessionNumber = Number(slot?.index) >= 0 ? Number(slot.index) + 1 : index + 1;
-      const selection = areasForSession(cls, sessionNumber, fallbackAreas, finalCommentAreas);
+      const selection = areasForSession(cls, sessionNumber, fallbackAreas);
       const attendanceByStudent = new Map(
         asAreaList(slot?.studentAttendance).map((attendance) => [
           String(attendance?.student?.id || ''),
@@ -688,6 +665,20 @@ async function fetchCommentClass(classId: string, authHeader: string): Promise<a
     variables: { id: classId },
   }, authHeader);
   return result?.data?.classesById || null;
+}
+
+async function fetchStudentLetter(classId: string, studentId: string, authHeader: string): Promise<any> {
+  const result = await callLmsApi<any>({
+    query: GET_STUDENT_LETTER_QUERY,
+    operationName: 'FindOneByCriteria',
+    variables: {
+      payload: {
+        classId_equals: classId,
+        studentId_equals: studentId,
+      },
+    },
+  }, authHeader);
+  return result?.data?.findOneByCriteria || null;
 }
 
 async function fetchCommentAreas(authHeader: string, slots: string[] = []): Promise<any[]> {
@@ -961,6 +952,19 @@ function sanitizeCommentHtml(value: string): string {
   }
 }
 
+function mapStudentLetter(letter: any) {
+  const macros = new Map(
+    asAreaList(letter?.macros).map((macro) => [String(macro?.key || ''), String(macro?.value || '')]),
+  );
+  return {
+    id: String(letter?.id || ''),
+    status: normalizeStatus(letter?.status),
+    learnedFromMindx: sanitizeCommentHtml(macros.get('@learnedFromMindx') || ''),
+    suggestionsFromMindx: sanitizeCommentHtml(macros.get('@suggestionsFromMindx') || ''),
+    futureDirection: sanitizeCommentHtml(macros.get('@futureDirection') || ''),
+  };
+}
+
 function normalizeSubmittedRichText(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return '';
@@ -994,7 +998,16 @@ function buildLmsAreaContent(area: any, value: any): string {
 
   if (type === 'CHECKPOINT' && value?.checkpoint) {
     const checkpoint = value.checkpoint;
-    return `Điểm thực hành: ${checkpoint.practiceScore}\n    <p>Điểm trắc nghiệm: ${checkpoint.checkpointScore}</p>`;
+    const questions = asAreaList(checkpoint.checkpointQuestions)
+      .map((question) =>
+        `<li>${escapeHtml(question?.title)}: ${escapeHtml(question?.result ? question?.score : 0)} điểm</li>`,
+      )
+      .join('');
+    return [
+      `<p>Điểm thực hành: ${escapeHtml(checkpoint.practiceScore)}</p>`,
+      `<p>Điểm trắc nghiệm: ${escapeHtml(checkpoint.checkpointScore)}</p>`,
+      questions ? `<ul>${questions}</ul>` : '',
+    ].join('');
   }
 
   if (type === 'DEMO' && Array.isArray(value?.demoQuestions)) {
@@ -1198,8 +1211,47 @@ export async function GET(request: NextRequest) {
   }
 
   const authHeader = `Bearer ${firebaseToken}`;
+  const resource = request.nextUrl.searchParams.get('resource');
   const checkpointSlotId = safeIdentifier(request.nextUrl.searchParams.get('slotId'));
   const checkpointStudentId = safeIdentifier(request.nextUrl.searchParams.get('studentId'));
+
+  if (resource === 'student-letter') {
+    if (!checkpointStudentId) {
+      return NextResponse.json({ success: false, message: 'Thiếu mã học viên.' }, { status: 400 });
+    }
+
+    try {
+      const [cls, letter] = await Promise.all([
+        fetchCommentClass(classId, authHeader),
+        fetchStudentLetter(classId, checkpointStudentId, authHeader),
+      ]);
+      if (!cls) {
+        return NextResponse.json({ success: false, message: 'Không tìm thấy lớp trên LMS.' }, { status: 404 });
+      }
+      const studentBelongsToClass = asAreaList(cls?.students).some(
+        (row) => String(row?.student?.id || '') === checkpointStudentId && row?.activeInClass !== false,
+      );
+      if (!studentBelongsToClass) {
+        return NextResponse.json({ success: false, message: 'Học viên không thuộc lớp này.' }, { status: 404 });
+      }
+      if (letter && (
+        String(letter?.classId || '') !== classId
+        || String(letter?.studentId || '') !== checkpointStudentId
+      )) {
+        return NextResponse.json({ success: false, message: 'Dữ liệu thư không khớp với lớp hoặc học viên.' }, { status: 409 });
+      }
+      return NextResponse.json({
+        success: true,
+        studentLetter: letter ? mapStudentLetter(letter) : null,
+      });
+    } catch (error: unknown) {
+      console.error('[nhan-xet-lop-hoc] Student letter lookup failed:', error);
+      return NextResponse.json(
+        { success: false, message: error instanceof Error ? error.message : 'Không thể tải Thư từ MindX.' },
+        { status: 502 },
+      );
+    }
+  }
 
   if (checkpointSlotId && checkpointStudentId) {
     try {
@@ -1228,16 +1280,12 @@ export async function GET(request: NextRequest) {
     if (!cls) {
       return NextResponse.json({ success: false, message: 'Không tìm thấy lớp trên LMS.' }, { status: 404 });
     }
-    const [fallbackAreas, finalCommentAreas] = await Promise.all([
-      fetchCommentAreas(authHeader),
-      fetchCommentAreas(authHeader, ['Final']),
-    ]);
+    const fallbackAreas = await fetchCommentAreas(authHeader);
     return NextResponse.json({
       success: true,
       class: mapCommentClass(
         cls,
         fallbackAreas,
-        finalCommentAreas,
         normalizeEmail(auth.sessionEmail),
       ),
     });
@@ -1343,15 +1391,11 @@ export async function POST(request: NextRequest) {
     );
     const sessionNumber = Number(slot?.index) >= 0 ? Number(slot.index) + 1 : slotIndex + 1;
     const process = courseProcessForClass(freshClass);
-    const [fallbackAreas, finalCommentAreas] = await Promise.all([
-      fetchCommentAreas(authHeader),
-      fetchCommentAreas(authHeader, ['Final']),
-    ]);
+    const fallbackAreas = await fetchCommentAreas(authHeader);
     const selection = areasForSession(
       freshClass,
       sessionNumber,
       fallbackAreas,
-      finalCommentAreas,
     );
     const slotContext = {
       slotType: lmsSlotType(selection.kind),
@@ -1372,7 +1416,7 @@ export async function POST(request: NextRequest) {
           success: true,
           unchanged: true,
           message: 'Tổng kết và bài tập về nhà đã trùng với dữ liệu LMS.',
-          class: mapCommentClass(freshClass, fallbackAreas, finalCommentAreas, userEmail),
+          class: mapCommentClass(freshClass, fallbackAreas, userEmail),
         });
       }
       const summaryHtml = editorTextToHtml(summary);
@@ -1436,7 +1480,7 @@ export async function POST(request: NextRequest) {
           success: true,
           unchanged: true,
           message: 'Nhận xét học viên đã trùng với dữ liệu LMS.',
-          class: mapCommentClass(freshClass, fallbackAreas, finalCommentAreas, userEmail),
+          class: mapCommentClass(freshClass, fallbackAreas, userEmail),
         });
       }
       const combinedComment = buildCommentHtml(selection.areas, valuesForLms);
@@ -1525,7 +1569,6 @@ export async function POST(request: NextRequest) {
         class: mapCommentClass(
           verifiedClass,
           fallbackAreas,
-          finalCommentAreas,
           userEmail,
         ),
       });
@@ -1545,7 +1588,6 @@ export async function POST(request: NextRequest) {
         class: mapCommentClass(
           optimisticClass,
           fallbackAreas,
-          finalCommentAreas,
           userEmail,
         ),
       }, { status: 202 });

@@ -285,6 +285,11 @@ export function Sidebar() {
           icon: ClipboardCheck,
         },
         {
+          href: '/admin/phieu-danh-gia-co-so',
+          label: 'Phiếu đánh giá cơ sở',
+          icon: ClipboardCheck,
+        },
+        {
           href: '/admin/phieu-danh-gia-giao-vien',
           label: 'Phiếu đánh giá giáo viên',
           icon: ClipboardCheck,
@@ -1230,6 +1235,7 @@ export function Sidebar() {
       <GlobalSearch
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
+        navigationItems={menuItems}
       />
     </>
   )

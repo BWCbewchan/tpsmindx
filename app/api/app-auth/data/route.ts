@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { clearAppUserAccessCache } from '@/lib/app-user-access'
 import { requireBearerDbRoles } from '@/lib/auth-server';
 import { requireBearerSession } from '@/lib/datasource-api-auth';
 import pool from '@/lib/db';
@@ -191,6 +193,7 @@ export async function GET(request: NextRequest) {
 
 // POST: Create
 export async function POST(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
     try {
         const gate = await requireBearerDbRoles(request, ['super_admin', 'admin']);
         if (!gate.ok) return gate.response;
@@ -274,6 +277,7 @@ export async function POST(request: NextRequest) {
 
 // PUT: Update
 export async function PUT(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
     try {
         const gate = await requireBearerDbRoles(request, ['super_admin', 'admin']);
         if (!gate.ok) return gate.response;
@@ -381,6 +385,7 @@ export async function PUT(request: NextRequest) {
 
 // DELETE
 export async function DELETE(request: NextRequest) {
+  after(() => clearAppUserAccessCache())
     try {
         const gate = await requireBearerDbRoles(request, ['super_admin', 'admin']);
         if (!gate.ok) return gate.response;

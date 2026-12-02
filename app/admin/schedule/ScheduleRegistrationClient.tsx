@@ -11,6 +11,7 @@ import {
   isOnsiteTeachingSchedulePattern,
   type TeachingSchedulePattern,
 } from '@/lib/teaching-schedule'
+import { buildWeekdayApplyPlan } from '@/lib/teaching-schedule-weekday-plan'
 import {
   AlertCircle,
   ArrowLeft,
@@ -76,6 +77,14 @@ type TeamRow = {
 
 type PageTab = 'register' | 'team' | 'rules'
 type TeamExportFormat = 'excel' | 'csv'
+type EditorMode = 'weekday' | 'date'
+type WeekdayDraftState = {
+  entry: ScheduleEntry
+  patternConfirmed: boolean
+  persisted: boolean
+  saved: boolean
+  dirty: boolean
+}
 
 function toDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -141,10 +150,6 @@ function getCalendarCells(value: string, dates: string[]) {
   return cells
 }
 
-function isTemplateDate(value: string) {
-  return parseDateKey(value).getDate() <= 7
-}
-
 function mapEntries(rows: ScheduleEntry[]) {
   return rows.reduce<Record<string, ScheduleEntry>>((acc, row) => {
     acc[row.date] = {
@@ -173,6 +178,18 @@ function emptyEntry(date: string, centres: Centre[]): ScheduleEntry {
     flexible: false,
     note: '',
   }
+}
+
+function hasRequiredCentres(entry: ScheduleEntry) {
+  if (!isOnsiteTeachingSchedulePattern(entry.pattern)) return true
+  const sessionCount = getTeachingSchedulePattern(entry.pattern)?.sessions.length || 0
+  return entry.centreIds.length === sessionCount
+    && entry.centreIds.every((centreId) => Number.isInteger(centreId) && centreId > 0)
+}
+
+function isWeekdayDraftComplete(state: WeekdayDraftState | undefined) {
+  if (!state || !state.patternConfirmed) return false
+  return hasRequiredCentres(state.entry)
 }
 
 function normalizeCentreIdsForPattern(
@@ -218,8 +235,14 @@ function getSessionCentreSummary(
   }).filter(Boolean).join(' · ')
 }
 
-function serializableEntries(entries: Record<string, ScheduleEntry>) {
-  return Object.values(entries)
+function serializableEntries(
+  entries: Record<string, ScheduleEntry>,
+  selectedDates?: string[],
+) {
+  const selectedEntries = selectedDates
+    ? selectedDates.map((date) => entries[date]).filter((entry) => entry !== undefined)
+    : Object.values(entries)
+  return selectedEntries
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((entry) => ({
       date: entry.date,
@@ -263,6 +286,9 @@ export function ScheduleRegistrationClient() {
   const [savedEntries, setSavedEntries] = useState<Record<string, ScheduleEntry>>({})
   const [team, setTeam] = useState<TeamRow[]>([])
   const [editingDate, setEditingDate] = useState<string | null>(null)
+  const [editorMode, setEditorMode] = useState<EditorMode | null>(null)
+  const [selectedWeekday, setSelectedWeekday] = useState(0)
+  const [weekdayDrafts, setWeekdayDrafts] = useState<Record<number, WeekdayDraftState>>({})
   const [draft, setDraft] = useState<ScheduleEntry | null>(null)
   const [otherCentreSessionIndex, setOtherCentreSessionIndex] = useState<number | null>(null)
   const [centreSearch, setCentreSearch] = useState('')
@@ -286,7 +312,10 @@ export function ScheduleRegistrationClient() {
     [team],
   )
   const registeredDays = Object.keys(entries).length
-  const templateDays = monthDates.slice(0, 7).filter((date) => entries[date]).length
+  const configuredWeekdays = useMemo(
+    () => new Set(Object.keys(entries).map(getMondayIndex)).size,
+    [entries],
+  )
   const onsiteDays = useMemo(
     () => Object.values(entries).filter((entry) => isOnsiteTeachingSchedulePattern(entry.pattern)).length,
     [entries],
@@ -323,6 +352,21 @@ export function ScheduleRegistrationClient() {
     }, {}),
     [filteredOtherCentres],
   )
+  const activeWeekdayDraft = weekdayDrafts[selectedWeekday]
+  const changedWeekdayIndexes = Object.keys(weekdayDrafts)
+    .map(Number)
+    .filter((weekdayIndex) => weekdayDrafts[weekdayIndex]?.dirty)
+  const incompleteChangedWeekdays = changedWeekdayIndexes.filter((weekdayIndex) => {
+    const state = weekdayDrafts[weekdayIndex]
+    return !isWeekdayDraftComplete(state)
+  })
+  const applicableWeekdayIndexes = changedWeekdayIndexes.filter((weekdayIndex) => {
+    const state = weekdayDrafts[weekdayIndex]
+    return isWeekdayDraftComplete(state)
+  })
+  const completedWeekdayCount = Object.values(weekdayDrafts).filter(
+    (state) => state.saved || (state.dirty && isWeekdayDraftComplete(state)),
+  ).length
 
   const loadSchedule = useCallback(async () => {
     setLoading(true)
@@ -363,7 +407,11 @@ export function ScheduleRegistrationClient() {
     if (scrollContainer) scrollContainer.style.overflow = 'hidden'
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setEditingDate(null)
+      if (event.key === 'Escape' && !saving) {
+        setEditingDate(null)
+        setEditorMode(null)
+        setDraft(null)
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => {
@@ -371,29 +419,112 @@ export function ScheduleRegistrationClient() {
       document.body.style.overflow = previousBodyOverflow
       if (scrollContainer) scrollContainer.style.overflow = previousContainerOverflow
     }
-  }, [editingDate])
+  }, [editingDate, saving])
 
-  const openEditor = (date: string) => {
-    const entry = entries[date]
-    const firstOtherCentreIndex = entry?.centreIds.findIndex((centreId) =>
+  const setEditorDraft = (date: string, entry?: ScheduleEntry) => {
+    const nextDraft = entry ? { ...entry, date } : emptyEntry(date, centres)
+    const firstOtherCentreIndex = nextDraft.centreIds.findIndex((centreId) =>
       otherCentres.some((centre) => centre.id === centreId),
-    ) ?? -1
+    )
     setEditingDate(date)
-    setDraft(entry ? { ...entry } : emptyEntry(date, centres))
+    setDraft(nextDraft)
     setOtherCentreSessionIndex(firstOtherCentreIndex >= 0 ? firstOtherCentreIndex : null)
     setCentreSearch('')
     setEditorError('')
   }
 
+  const openEditor = (date: string) => {
+    const entry = entries[date]
+    setEditorMode('date')
+    setEditorDraft(date, entry)
+  }
+
+  const activateWeekdayDraft = (
+    weekdayIndex: number,
+    state: WeekdayDraftState,
+  ) => {
+    setSelectedWeekday(weekdayIndex)
+    setEditorDraft(state.entry.date, state.entry)
+  }
+
+  const selectWeekdayForEditor = (weekdayIndex: number) => {
+    const state = weekdayDrafts[weekdayIndex]
+    if (!state) return
+    activateWeekdayDraft(weekdayIndex, state)
+  }
+
+  const openWeekdayEditor = () => {
+    const nextDrafts = WEEKDAYS.reduce<Record<number, WeekdayDraftState>>(
+      (result, _weekday, weekdayIndex) => {
+        const weekdayDates = monthDates.filter(
+          (date) => getMondayIndex(date) === weekdayIndex,
+        )
+        const existingEntry = weekdayDates
+          .map((date) => entries[date])
+          .find((entry) => entry !== undefined)
+        const representativeDate = existingEntry?.date || weekdayDates[0]
+        const persisted = Boolean(existingEntry)
+        const saved = weekdayDates.length > 0
+          && weekdayDates.every((date) => Boolean(entries[date]))
+        result[weekdayIndex] = {
+          entry: existingEntry
+            ? { ...existingEntry, date: representativeDate }
+            : emptyEntry(representativeDate, centres),
+          patternConfirmed: persisted,
+          persisted,
+          saved,
+          // Chỉ ghi những thứ người dùng thực sự thay đổi trong lần mở modal này.
+          dirty: false,
+        }
+        return result
+      },
+      {},
+    )
+    const initialWeekday = WEEKDAYS.findIndex(
+      (_weekday, weekdayIndex) => !nextDrafts[weekdayIndex].saved,
+    )
+    const nextWeekday = initialWeekday >= 0 ? initialWeekday : 0
+    setWeekdayDrafts(nextDrafts)
+    setEditorMode('weekday')
+    activateWeekdayDraft(nextWeekday, nextDrafts[nextWeekday])
+  }
+
+  const updateActiveDraft = (
+    updater: (current: ScheduleEntry) => ScheduleEntry,
+    options?: { confirmPattern?: boolean },
+  ) => {
+    if (!draft) return
+    const nextDraft = updater(draft)
+    setDraft(nextDraft)
+    setEditorError('')
+    if (editorMode !== 'weekday') return
+    setWeekdayDrafts((current) => {
+      const state = current[selectedWeekday]
+      if (!state) return current
+      return {
+        ...current,
+        [selectedWeekday]: {
+          ...state,
+          entry: nextDraft,
+          patternConfirmed: state.patternConfirmed || Boolean(options?.confirmPattern),
+          dirty: true,
+        },
+      }
+    })
+  }
+
   const closeEditor = () => {
     setEditingDate(null)
+    setEditorMode(null)
     setDraft(null)
+    setWeekdayDrafts({})
     setEditorError('')
     setOtherCentreSessionIndex(null)
   }
 
-  const persistMonth = async (
+  const persistDates = async (
     nextEntries: Record<string, ScheduleEntry>,
+    replaceDates: string[],
     successMessage: string,
   ) => {
     setSaving(true)
@@ -403,7 +534,11 @@ export function ScheduleRegistrationClient() {
       const response = await fetch('/api/teaching-schedules', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-        body: JSON.stringify({ month, entries: serializableEntries(nextEntries) }),
+        body: JSON.stringify({
+          month,
+          replaceDates,
+          entries: serializableEntries(nextEntries, replaceDates),
+        }),
       })
       const body = await response.json().catch(() => ({}))
       if (!response.ok || !body.success) {
@@ -439,8 +574,10 @@ export function ScheduleRegistrationClient() {
       setNotice(successMessage || body.message || 'Đã lưu lịch tháng.')
       return true
     } catch (saveError) {
+      const message = saveError instanceof Error ? saveError.message : 'Không lưu được lịch tháng.'
       setEntries(savedEntries)
-      setError(saveError instanceof Error ? saveError.message : 'Không lưu được lịch tháng.')
+      setError(message)
+      setEditorError(message)
       return false
     } finally {
       setSaving(false)
@@ -449,23 +586,64 @@ export function ScheduleRegistrationClient() {
 
   const commitDraft = async () => {
     if (!draft) return
-    const sessionCount = getTeachingSchedulePattern(draft.pattern)?.sessions.length || 0
-    if (
-      isOnsiteTeachingSchedulePattern(draft.pattern)
-      && (
-        draft.centreIds.length !== sessionCount
-        || draft.centreIds.some((centreId) => !Number.isInteger(centreId) || centreId <= 0)
+
+    if (editorMode === 'weekday') {
+      if (changedWeekdayIndexes.length === 0) {
+        setEditorError('Hãy thiết lập ít nhất một thứ trước khi áp dụng.')
+        return
+      }
+      if (applicableWeekdayIndexes.length === 0) {
+        const firstIncomplete = incompleteChangedWeekdays[0]
+        if (firstIncomplete !== undefined) {
+          activateWeekdayDraft(firstIncomplete, weekdayDrafts[firstIncomplete])
+        }
+        setEditorError(
+          firstIncomplete === undefined
+            ? 'Hãy thiết lập ít nhất một thứ trước khi áp dụng.'
+            : `Hãy hoàn tất mục 2 và 3 của ${WEEKDAYS[firstIncomplete]} trước khi áp dụng.`,
+        )
+        return
+      }
+
+      const applyPlan = buildWeekdayApplyPlan(
+        entries,
+        monthDates,
+        Object.fromEntries(
+          Object.entries(weekdayDrafts).map(([weekdayIndex, state]) => [
+            weekdayIndex,
+            {
+              entry: state.entry,
+              dirty: state.dirty,
+              complete: isWeekdayDraftComplete(state),
+            },
+          ]),
+        ),
+        getMondayIndex,
       )
-    ) {
+
+      const resultParts = [
+        applyPlan.appliedWeekdayIndexes.length > 0
+          ? `${applyPlan.appliedWeekdayIndexes.length} thứ đã thiết lập`
+          : '',
+        incompleteChangedWeekdays.length > 0
+          ? `${incompleteChangedWeekdays.length} thứ chưa đủ thông tin được bỏ qua`
+          : '',
+      ].filter(Boolean)
+      const saved = await persistDates(
+        applyPlan.nextEntries,
+        applyPlan.replaceDates,
+        `Đã áp dụng ${resultParts.join(', ')} cho ${monthLabel(month)}.`,
+      )
+      if (saved) closeEditor()
+      return
+    }
+
+    if (!hasRequiredCentres(draft)) {
       setEditorError('Vui lòng chọn cơ sở làm việc cho từng ca trong ngày này.')
       return
     }
 
-    const repeatsByWeekday = isTemplateDate(draft.date)
-    const weekdayIndex = getMondayIndex(draft.date)
-    const targetDates = repeatsByWeekday
-      ? monthDates.filter((date) => getMondayIndex(date) === weekdayIndex)
-      : [draft.date]
+    const targetDates = [draft.date]
     const nextEntries = { ...entries }
     for (const date of targetDates) {
       nextEntries[date] = {
@@ -475,31 +653,25 @@ export function ScheduleRegistrationClient() {
         updatedAt: undefined,
       }
     }
-    closeEditor()
-    await persistMonth(
+    const saved = await persistDates(
       nextEntries,
-      repeatsByWeekday
-        ? `Đã áp dụng mẫu ${WEEKDAYS[weekdayIndex]} cho ${targetDates.length} ngày trong ${monthLabel(month)}.`
-        : `Đã cập nhật riêng ${formatLongDate(draft.date)}.`,
+      targetDates,
+      `Đã cập nhật riêng ${formatLongDate(draft.date)}.`,
     )
+    if (saved) closeEditor()
   }
 
   const clearDraftDay = async () => {
     if (!draft) return
-    const repeatsByWeekday = isTemplateDate(draft.date)
-    const weekdayIndex = getMondayIndex(draft.date)
-    const targetDates = repeatsByWeekday
-      ? monthDates.filter((date) => getMondayIndex(date) === weekdayIndex)
-      : [draft.date]
+    const targetDates = [draft.date]
     const nextEntries = { ...entries }
     for (const date of targetDates) delete nextEntries[date]
-    closeEditor()
-    await persistMonth(
+    const saved = await persistDates(
       nextEntries,
-      repeatsByWeekday
-        ? `Đã xóa mẫu ${WEEKDAYS[weekdayIndex]} khỏi lịch tháng.`
-        : `Đã xóa lịch ${formatLongDate(draft.date)}.`,
+      targetDates,
+      `Đã xóa lịch ${formatLongDate(draft.date)}.`,
     )
+    if (saved) closeEditor()
   }
 
   const changeMonth = (amount: number) => {
@@ -678,7 +850,7 @@ export function ScheduleRegistrationClient() {
       {activeTab === 'register' && (
         <>
           <section className={styles.statGrid} aria-label="Tổng quan lịch tháng">
-            <article className={styles.statCard}><span>Ngày mẫu đã đặt</span><strong>{templateDays}/7</strong><small>Ngày 01–07 dùng làm tuần mẫu</small></article>
+            <article className={styles.statCard}><span>Thứ đã đăng ký</span><strong>{configuredWeekdays}/7</strong><small>Áp dụng nhanh theo Thứ 2–Chủ nhật</small></article>
             <article className={styles.statCard}><span>Ngày đã có lịch</span><strong>{registeredDays}</strong><small>Trên tổng {monthDates.length} ngày</small></article>
             <article className={styles.statCard}><span>Ngày tại cơ sở</span><strong>{onsiteDays}</strong><small>Có chọn cơ sở làm việc</small></article>
             <article className={styles.statCard}><span>Nghỉ / phép</span><strong>{restDays}</strong><small>Có thể chỉnh riêng từng ngày</small></article>
@@ -689,7 +861,7 @@ export function ScheduleRegistrationClient() {
               <div>
                 <span className={styles.sectionKicker}>LỊCH CỦA TÔI</span>
                 <h2>{monthLabel(month)}</h2>
-                <p className={styles.calendarHint}>Ngày 01–07 là tuần mẫu: lưu một ngày sẽ áp dụng cho các ngày cùng thứ. Từ ngày 08 trở đi chỉ sửa đúng ngày đã chọn.</p>
+                <p className={styles.calendarHint}>Dùng “Đăng ký theo thứ” để đặt một ca cho mọi ngày cùng thứ trong tháng. Bấm trực tiếp một ngày để chỉnh ngoại lệ.</p>
               </div>
               <div className={styles.legend} aria-label="Chú thích">
                 <span><i data-tone="onsite" /> Tại cơ sở</span>
@@ -699,8 +871,10 @@ export function ScheduleRegistrationClient() {
             </div>
             <div className={styles.templateGuide}>
               <CalendarCheck2 size={17} />
-              <span><strong>Cách đăng ký:</strong> điền lần lượt 7 ngày đầu tháng. Lịch sẽ tự phủ xuống các tuần còn lại; sau đó bấm ngày bất kỳ để chỉnh ngoại lệ.</span>
-              <em>{templateDays}/7 ngày mẫu</em>
+              <span><strong>Đăng ký nhanh:</strong> chọn Thứ 2–Chủ nhật, chọn ca và áp dụng một lần cho cả tháng.</span>
+              <button type="button" className={styles.weekdayApplyButton} onClick={openWeekdayEditor} disabled={saving}>
+                <CalendarCheck2 size={15} /> Đăng ký theo thứ
+              </button>
             </div>
             <div className={styles.calendarScroll}>
               <div className={styles.calendarGrid}>
@@ -712,7 +886,6 @@ export function ScheduleRegistrationClient() {
                   const entry = entries[date]
                   const meta = entry ? getTeachingSchedulePattern(entry.pattern) : undefined
                   const centreSummary = entry ? getSessionCentreSummary(entry, centresById) : ''
-                  const template = isTemplateDate(date)
                   return (
                     <button
                       key={date}
@@ -720,13 +893,11 @@ export function ScheduleRegistrationClient() {
                       className={styles.dayCell}
                       data-category={meta?.category || 'empty'}
                       data-today={date === today}
-                      data-template={template}
                       onClick={() => openEditor(date)}
                       disabled={saving}
                     >
                       <div className={styles.dayTopline}>
                         <span className={styles.dayNumber}>{parseDateKey(date).getDate()}</span>
-                        {template && <span className={styles.templateBadge}>Mẫu tuần</span>}
                         {date === today && <span className={styles.todayBadge}>Hôm nay</span>}
                         {entry?.flexible && <span className={styles.flexBadge}>Linh hoạt</span>}
                       </div>
@@ -858,45 +1029,82 @@ export function ScheduleRegistrationClient() {
         </section>
       )}
 
-      {editingDate && draft && typeof document !== 'undefined' && createPortal(
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={closeEditor}>
+      {editorMode && editingDate && draft && typeof document !== 'undefined' && createPortal(
+        <div className={styles.modalBackdrop} role="presentation" onMouseDown={() => { if (!saving) closeEditor() }}>
           <aside className={styles.scheduleModal} role="dialog" aria-modal="true" aria-labelledby="schedule-editor-title" onMouseDown={(event) => event.stopPropagation()}>
             <header className={styles.modalHeader}>
-              <div><span className={styles.sectionKicker}>{isTemplateDate(editingDate) ? 'NGÀY MẪU ĐẦU THÁNG' : 'CHỈNH NGÀY CỤ THỂ'}</span><h2 id="schedule-editor-title">{formatLongDate(editingDate)}</h2></div>
-              <button type="button" onClick={closeEditor} aria-label="Đóng"><X size={19} /></button>
+              <div>
+                <span className={styles.sectionKicker}>{editorMode === 'weekday' ? 'ÁP DỤNG THEO THỨ' : 'CHỈNH NGÀY CỤ THỂ'}</span>
+                <h2 id="schedule-editor-title">{editorMode === 'weekday' ? `${WEEKDAYS[selectedWeekday]} · ${monthLabel(month)}` : formatLongDate(editingDate)}</h2>
+              </div>
+              <button type="button" onClick={closeEditor} aria-label="Đóng" disabled={saving}><X size={19} /></button>
             </header>
             <div className={styles.modalBody}>
-              <div className={isTemplateDate(editingDate) ? styles.templateApplyNotice : styles.exceptionNotice}>
+              <div className={editorMode === 'weekday' ? styles.templateApplyNotice : styles.exceptionNotice}>
                 <CalendarCheck2 size={17} />
-                <span>{isTemplateDate(editingDate)
-                  ? `Lưu ngày mẫu này sẽ áp dụng cho tất cả ${WEEKDAYS[getMondayIndex(editingDate)]} trong ${monthLabel(month)}.`
-                  : 'Thay đổi này chỉ áp dụng cho đúng ngày đã chọn và không ảnh hưởng tuần mẫu.'}</span>
+                <span>{editorMode === 'weekday'
+                  ? `${applicableWeekdayIndexes.length} thứ sẵn sàng áp dụng. Bạn có thể thiết lập liên tiếp nhiều thứ rồi lưu một lần.`
+                  : 'Thay đổi này chỉ áp dụng cho đúng ngày đã chọn và không ảnh hưởng các ngày khác.'}</span>
               </div>
 
+              {editorMode === 'weekday' && (
+                <section className={styles.editorSection}>
+                  <div className={styles.editorLabel}><span>01</span><div><strong>Thiết lập tuần làm việc</strong><small>Hoàn tất mục 2 và 3 rồi chuyển sang thứ tiếp theo; dữ liệu được giữ trong modal</small></div></div>
+                  <div className={styles.weekdayPicker} role="group" aria-label="Chọn thứ áp dụng">
+                    {WEEKDAYS.map((weekday, weekdayIndex) => {
+                      const state = weekdayDrafts[weekdayIndex]
+                      const complete = isWeekdayDraftComplete(state)
+                      const fullyConfigured = complete && Boolean(state?.saved || state?.dirty)
+                      const partial = Boolean(state?.persisted && !state.saved && !state.dirty)
+                      const pending = Boolean(state?.dirty && !complete)
+                      return (
+                        <button
+                          key={weekday}
+                          type="button"
+                          data-selected={selectedWeekday === weekdayIndex}
+                          data-complete={fullyConfigured}
+                          data-partial={partial}
+                          data-pending={pending}
+                          onClick={() => selectWeekdayForEditor(weekdayIndex)}
+                          disabled={saving}
+                        >
+                          <span>{weekday}</span>
+                          <small>{complete ? (state.saved && !state.dirty ? 'Đã lưu' : state.persisted && !state.dirty ? 'Có lịch riêng' : 'Đã xong') : pending ? 'Chưa đủ thông tin' : 'Chưa thiết lập'}</small>
+                          <i aria-hidden="true">{fullyConfigured ? <Check size={12} /> : weekdayIndex + 2}</i>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className={styles.weekdayProgress}>
+                    <span><strong>{completedWeekdayCount}/7</strong> thứ đã hoàn tất</span>
+                    <span>{changedWeekdayIndexes.length} thứ sẽ được cập nhật khi áp dụng</span>
+                  </div>
+                </section>
+              )}
+
               <section className={styles.editorSection}>
-                <div className={styles.editorLabel}><span>01</span><div><strong>Ca làm / trạng thái</strong><small>Chọn theo quy ước lịch Team Teaching</small></div></div>
+                <div className={styles.editorLabel} data-complete={editorMode === 'weekday' && Boolean(activeWeekdayDraft?.patternConfirmed)}><span>{editorMode === 'weekday' && activeWeekdayDraft?.patternConfirmed ? <Check size={13} /> : editorMode === 'weekday' ? '02' : '01'}</span><div><strong>Ca làm / trạng thái</strong><small>{editorMode === 'weekday' && activeWeekdayDraft?.patternConfirmed ? 'Đã chọn ca làm' : 'Chọn theo quy ước lịch Team Teaching'}</small></div></div>
                 <div className={styles.patternGrid}>
                   {TEACHING_SCHEDULE_PATTERNS.map((pattern) => (
                     <button
                       key={pattern.value}
                       type="button"
-                      data-selected={draft.pattern === pattern.value}
+                      data-selected={draft.pattern === pattern.value && (editorMode === 'date' || Boolean(activeWeekdayDraft?.patternConfirmed))}
                       data-category={pattern.category}
                       onClick={() => {
-                        setDraft((current) => current && ({
+                        updateActiveDraft((current) => ({
                           ...current,
                           pattern: pattern.value,
                           centreIds: pattern.category === 'onsite'
                             ? normalizeCentreIdsForPattern(pattern.value, current.centreIds)
                             : [],
                           flexible: pattern.category === 'onsite' ? current.flexible : false,
-                        }))
+                        }), { confirmPattern: true })
                         setOtherCentreSessionIndex(null)
-                        setEditorError('')
                       }}
                     >
                       <span>{pattern.label}</span><small>{pattern.description}</small>
-                      {draft.pattern === pattern.value && <Check size={15} />}
+                      {draft.pattern === pattern.value && (editorMode === 'date' || activeWeekdayDraft?.patternConfirmed) && <Check size={15} />}
                     </button>
                   ))}
                 </div>
@@ -904,7 +1112,7 @@ export function ScheduleRegistrationClient() {
 
               {isOnsiteTeachingSchedulePattern(draft.pattern) && (
                 <section className={styles.editorSection}>
-                  <div className={styles.editorLabel}><span>02</span><div><strong>Cơ sở làm việc</strong><small>Chọn nơi bạn sẽ làm việc trong ngày</small></div></div>
+                  <div className={styles.editorLabel} data-complete={editorMode === 'weekday' && Boolean(activeWeekdayDraft?.patternConfirmed) && hasRequiredCentres(draft)}><span>{editorMode === 'weekday' && activeWeekdayDraft?.patternConfirmed && hasRequiredCentres(draft) ? <Check size={13} /> : editorMode === 'weekday' ? '03' : '02'}</span><div><strong>Cơ sở làm việc</strong><small>{editorMode === 'weekday' && activeWeekdayDraft?.patternConfirmed && hasRequiredCentres(draft) ? 'Đã chọn đủ cơ sở cho từng ca' : 'Chọn nơi bạn sẽ làm việc trong ngày'}</small></div></div>
                   {allCentres.length > 0 ? (
                     <>
                       <div className={styles.sessionCentreList}>
@@ -927,7 +1135,7 @@ export function ScheduleRegistrationClient() {
                                         setCentreSearch('')
                                       } else {
                                         const id = Number(event.target.value)
-                                        setDraft((current) => current && ({
+                                        updateActiveDraft((current) => ({
                                           ...current,
                                           centreIds: updateSessionCentre(
                                             current.centreIds,
@@ -964,7 +1172,7 @@ export function ScheduleRegistrationClient() {
                                               type="button"
                                               data-selected={selected}
                                               onClick={() => {
-                                                setDraft((current) => current && ({
+                                                updateActiveDraft((current) => ({
                                                   ...current,
                                                   centreIds: updateSessionCentre(
                                                     current.centreIds,
@@ -991,7 +1199,7 @@ export function ScheduleRegistrationClient() {
                       </div>
                       {centres.length > 0 && <div className={styles.managedHint}><MapPin size={14} /><span>{profile?.area ? `Khu vực quản lý: ${profile.area}` : `${centres.length} cơ sở được phân công`}</span></div>}
                       <label className={styles.flexToggle}>
-                        <input type="checkbox" checked={draft.flexible} onChange={(event) => setDraft((current) => current && ({ ...current, flexible: event.target.checked }))} />
+                        <input type="checkbox" checked={draft.flexible} onChange={(event) => updateActiveDraft((current) => ({ ...current, flexible: event.target.checked }))} />
                         <span><i><Check size={12} /></i></span>
                         <div><strong>Linh hoạt trong khu vực</strong><small>Có thể hỗ trợ cơ sở khác khi cần điều phối</small></div>
                       </label>
@@ -1000,15 +1208,28 @@ export function ScheduleRegistrationClient() {
                 </section>
               )}
 
+              {editorMode === 'weekday' && activeWeekdayDraft?.patternConfirmed && !isOnsiteTeachingSchedulePattern(draft.pattern) && (
+                <section className={styles.editorSection}>
+                  <div className={styles.editorLabel} data-complete="true"><span><Check size={13} /></span><div><strong>Phạm vi làm việc</strong><small>Ca đã chọn không yêu cầu cơ sở — mục 3 đã hoàn tất</small></div></div>
+                  <div className={styles.noCentreRequired}><CheckCircle2 size={17} /><span>Không cần chọn cơ sở cho trạng thái này.</span></div>
+                </section>
+              )}
+
               <section className={styles.editorSection}>
-                <div className={styles.editorLabel}><span>03</span><div><strong>Ghi chú</strong><small>Thông tin cần thiết cho điều phối</small></div></div>
-                <textarea className={styles.noteInput} value={draft.note} maxLength={500} onChange={(event) => setDraft((current) => current && ({ ...current, note: event.target.value }))} placeholder="Ví dụ: Hỗ trợ sự kiện tại cơ sở…" />
+                <div className={styles.editorLabel}><span>{editorMode === 'weekday' ? '04' : '03'}</span><div><strong>Ghi chú</strong><small>Thông tin cần thiết cho điều phối</small></div></div>
+                <textarea className={styles.noteInput} value={draft.note} maxLength={500} onChange={(event) => updateActiveDraft((current) => ({ ...current, note: event.target.value }))} placeholder="Ví dụ: Hỗ trợ sự kiện tại cơ sở…" />
               </section>
               {editorError && <div className={styles.inlineError}><AlertCircle size={15} /> {editorError}</div>}
             </div>
             <footer className={styles.modalFooter}>
-              <button type="button" className={styles.dangerButton} onClick={() => void clearDraftDay()} disabled={saving}>{isTemplateDate(editingDate) ? 'Xóa mẫu thứ này' : 'Xóa lịch ngày'}</button>
-              <div><button type="button" className={styles.secondaryButton} onClick={closeEditor}>Hủy</button><button type="button" className={styles.primaryButton} onClick={() => void commitDraft()} disabled={saving}>{saving ? <LoaderCircle className={styles.spinner} size={16} /> : <Check size={16} />} {isTemplateDate(editingDate) ? 'Áp dụng cả tháng' : 'Lưu ngày này'}</button></div>
+              {editorMode === 'date' && <button type="button" className={styles.dangerButton} onClick={() => void clearDraftDay()} disabled={saving}>Xóa lịch ngày</button>}
+              {editorMode === 'weekday' && (
+                <div className={styles.applySummary}>
+                  <strong>{applicableWeekdayIndexes.length} thứ sẵn sàng</strong>
+                  <span>{changedWeekdayIndexes.length === 0 ? 'Chưa có thay đổi mới' : `${changedWeekdayIndexes.length} thứ có thay đổi`}</span>
+                </div>
+              )}
+              <div><button type="button" className={styles.secondaryButton} onClick={closeEditor} disabled={saving}>Hủy</button><button type="button" className={styles.primaryButton} onClick={() => void commitDraft()} disabled={saving}>{saving ? <LoaderCircle className={styles.spinner} size={16} /> : <Check size={16} />} {editorMode === 'weekday' ? 'Áp dụng' : 'Lưu ngày này'}</button></div>
             </footer>
           </aside>
         </div>,

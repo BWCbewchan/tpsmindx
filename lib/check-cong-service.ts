@@ -798,7 +798,9 @@ function rowToRecord(row: Record<string, string>): CheckCongRecord {
     status: row.Status || '',
     slotTime: row['Slot time'] || '',
     slotDuration: parseDuration(row['Slot duration'] || '', recordHint),
-    effectiveDuration: parseDuration(row['Effective duration'] || '', recordHint),
+    // Chỉ suy ra thời lượng từ tên lớp khi cả nguồn không có giờ slot.
+    // Effective duration để trống phải dùng slot duration khi tính công.
+    effectiveDuration: parseDuration(row['Effective duration'] || ''),
     studentCount: toNullableNumber(row['Student count'] || ''),
     note: row.Note || '',
     managerNote: row['Manager Note'] || '',
@@ -1594,6 +1596,7 @@ export async function saveCheckCongImportWorkbook(input: {
 
 export async function exportOriginalCheckCongRowsByKeys(
   checkKeys: string[],
+  preferredMonth?: string,
 ): Promise<{ csv: string; count: number; matchedKeys: string[] }> {
   const keys = new Set(checkKeys.filter(Boolean))
   if (keys.size === 0) return { csv: '', count: 0, matchedKeys: [] }
@@ -1601,7 +1604,12 @@ export async function exportOriginalCheckCongRowsByKeys(
   const activeFiles = await listActiveCheckCongImportFiles()
   const csvSources: string[] = []
 
-  for (const file of activeFiles) {
+  const orderedFiles = preferredMonth
+    ? [...activeFiles].sort((a, b) =>
+        Number(b.periodMonth === preferredMonth) - Number(a.periodMonth === preferredMonth),
+      )
+    : activeFiles
+  for (const file of orderedFiles) {
     try {
       csvSources.push(await readStorageCsvText(file))
     } catch (error) {
@@ -1620,17 +1628,13 @@ export async function exportOriginalCheckCongRowsByKeys(
     if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
   }
 
-  let headers: string[] = []
-  const matchedRows: string[][] = []
+  const headers: string[] = []
+  const matchedRows: Record<string, string>[] = []
   const seenKeys = new Set<string>()
 
   for (const csvText of csvSources) {
     const rows = parseCSVRows(csvText)
     const sourceHeaders = rows[0] ?? []
-    if (headers.length === 0 && sourceHeaders.length > 0) {
-      headers = sourceHeaders
-    }
-
     for (const values of rows.slice(1)) {
       const row: Record<string, string> = {}
       sourceHeaders.forEach((header, index) => {
@@ -1638,14 +1642,20 @@ export async function exportOriginalCheckCongRowsByKeys(
       })
       const record = rowToRecord(row)
       if (keys.has(record.checkKey) && !seenKeys.has(record.checkKey)) {
-        const outputHeaders = headers.length > 0 ? headers : sourceHeaders
-        matchedRows.push(outputHeaders.map((header) => row[header] || ''))
+        // Derive the export columns from the rows actually selected. A newer
+        // month's workbook may have a different set of columns from this one.
+        for (const header of sourceHeaders) {
+          if (!headers.includes(header)) headers.push(header)
+        }
+        matchedRows.push(row)
         seenKeys.add(record.checkKey)
       }
     }
   }
 
-  const csvRows = [headers, ...matchedRows].map((row) =>
+  const csvRows = [headers, ...matchedRows.map((row) =>
+    headers.map((header) => row[header] ?? ''),
+  )].map((row) =>
     row
       .map((value) => {
         const text = String(value ?? '')

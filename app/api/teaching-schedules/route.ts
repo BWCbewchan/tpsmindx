@@ -12,6 +12,7 @@ import {
   type TeachingSchedulePattern,
 } from '@/lib/teaching-schedule'
 import { NextRequest, NextResponse } from 'next/server'
+import type { PoolClient } from 'pg'
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 const MAX_NOTE_LENGTH = 500
@@ -196,6 +197,19 @@ async function requireScheduleUser(request: NextRequest) {
   const auth = await requireBearerSession(request)
   if (!auth.ok) return auth
 
+  if (auth.resolvedAccess.unavailable) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        {
+          success: false,
+          error: 'Tạm thời không thể kiểm tra quyền đăng ký lịch. Vui lòng thử lại.',
+        },
+        { status: 503 },
+      ),
+    }
+  }
+
   const identity = await resolveScheduleIdentity(
     auth.sessionEmail.trim().toLowerCase(),
     auth.resolvedAccess.userRoles,
@@ -272,6 +286,23 @@ function parseEntries(
       note: normalizeText(item.note, MAX_NOTE_LENGTH),
     }
   })
+}
+
+function parseReplaceDates(rawDates: unknown, allowedDates: Set<string>): string[] | null {
+  if (rawDates === undefined) return null
+  if (!Array.isArray(rawDates) || rawDates.length === 0 || rawDates.length > 31) {
+    throw new Error('Phạm vi ngày cần cập nhật không hợp lệ.')
+  }
+
+  const dates = rawDates.map((value) => normalizeText(value, 10))
+  const uniqueDates = new Set(dates)
+  if (
+    uniqueDates.size !== dates.length
+    || dates.some((date) => !allowedDates.has(date))
+  ) {
+    throw new Error('Phạm vi ngày cần cập nhật không thuộc tháng đăng ký hoặc bị trùng.')
+  }
+  return dates
 }
 
 function serializeEntry(row: Record<string, unknown>) {
@@ -505,42 +536,55 @@ export async function PUT(request: NextRequest) {
   const originDenied = requireSameOriginMutation(request)
   if (originDenied) return originDenied
 
-  const client = await pool.connect()
+  let client: PoolClient | null = null
   let inTransaction = false
   try {
     const gate = await requireScheduleUser(request)
     if (!gate.ok) return gate.response
 
     const body = await request.json().catch(() => ({}))
-    const { month, start, end, dates } = getMonthBounds(normalizeText(body?.month, 7))
+    const { month, dates } = getMonthBounds(normalizeText(body?.month, 7))
+    const allowedDates = new Set(dates)
+    const replaceDates = parseReplaceDates(body?.replaceDates, allowedDates)
+    const datesToReplace = replaceDates || dates
+    const replaceDateSet = new Set(datesToReplace)
     const selectableCentres = [...gate.centres, ...gate.otherCentres]
     const centresById = new Map(selectableCentres.map((centre) => [centre.id, centre]))
     const entries = parseEntries(
       body?.entries,
-      new Set(dates),
+      allowedDates,
       new Set(centresById.keys()),
     )
+    if (replaceDates && entries.some((entry) => !replaceDateSet.has(entry.date))) {
+      throw new Error('Dữ liệu lịch nằm ngoài phạm vi ngày cần cập nhật.')
+    }
 
-    await client.query('BEGIN')
-    inTransaction = true
-      await client.query(
-        `DELETE FROM teaching_monthly_schedules
-         WHERE staff_email = $1
-           AND (
-             work_date BETWEEN $2::date AND $3::date
-             OR (work_date < $2::date AND $2::date <= CURRENT_DATE)
-           )`,
-        [gate.identity.email, start, end],
-      )
-
-    for (const entry of entries) {
+    const preparedEntries = entries.map((entry) => {
       const selectedCentres = entry.centreIds
         .map((id) => centresById.get(id))
         .filter((centre) => centre !== undefined)
-      const centreCodes = selectedCentres.map(
-        (centre) => centre.short_code || centre.full_name,
-      )
-      const inserted = await client.query(
+      return {
+        ...entry,
+        centreCodes: selectedCentres.map(
+          (centre) => centre.short_code || centre.full_name,
+        ),
+      }
+    })
+
+    // Chỉ giữ connection riêng trong transaction. Các bước xác thực phía trên dùng
+    // pool.query; lấy client sớm sẽ tự khóa request khi DB_POOL_MAX=1.
+    client = await pool.connect()
+    await client.query('BEGIN')
+    inTransaction = true
+    await client.query(
+      `DELETE FROM teaching_monthly_schedules
+       WHERE staff_email = $1
+         AND work_date = ANY($2::date[])`,
+      [gate.identity.email, datesToReplace],
+    )
+
+    const insertedRows = preparedEntries.length > 0
+      ? await client.query(
         `INSERT INTO teaching_monthly_schedules (
            staff_email,
            staff_code,
@@ -553,50 +597,98 @@ export async function PUT(request: NextRequest) {
            is_flexible,
            note
          )
-         VALUES ($1, $2, $3, $4, $5::date, $6, $7::int[], $8::text[], $9, $10)
-         RETURNING id`,
+         SELECT
+           $1,
+           $2,
+           $3,
+           $4,
+           row.work_date::date,
+           row.work_pattern,
+           row.centre_ids,
+           row.centre_codes,
+           row.is_flexible,
+           NULLIF(row.note, '')
+         FROM jsonb_to_recordset($5::jsonb) AS row(
+           work_date text,
+           work_pattern text,
+           centre_ids integer[],
+           centre_codes text[],
+           is_flexible boolean,
+           note text
+         )
+         RETURNING id, work_date`,
         [
           gate.identity.email,
           gate.identity.code,
           gate.identity.name,
           gate.identity.roleCode,
-          entry.date,
-          entry.pattern,
-          entry.centreIds,
-          centreCodes,
-          entry.flexible,
-          entry.note || null,
+          JSON.stringify(preparedEntries.map((entry) => ({
+            work_date: entry.date,
+            work_pattern: entry.pattern,
+            centre_ids: entry.centreIds,
+            centre_codes: entry.centreCodes,
+            is_flexible: entry.flexible,
+            note: entry.note,
+          }))),
         ],
       )
-      const sourceScheduleId = Number(inserted.rows[0].id)
-      const patternMeta = getTeachingSchedulePattern(entry.pattern)
+      : { rows: [] as Array<{ id: string | number; work_date: string }> }
 
-      for (const [sessionIndex, sessionName] of (patternMeta?.sessions || []).entries()) {
+    const scheduleIdsByDate = new Map(
+      insertedRows.rows.map((row) => [String(row.work_date), Number(row.id)]),
+    )
+    const legacyRows = preparedEntries.flatMap((entry) => {
+      const sourceScheduleId = scheduleIdsByDate.get(entry.date)
+      const patternMeta = getTeachingSchedulePattern(entry.pattern)
+      if (!sourceScheduleId) return []
+      return (patternMeta?.sessions || []).map((sessionName, sessionIndex) => {
         const session = TEACHING_SCHEDULE_SESSIONS[sessionName]
-        await client.query(
-          `INSERT INTO dangky_lich_lam (
-             ma_gv,
-             ngay,
-             gio_bat_dau,
-             gio_ket_thuc,
-             co_so_uu_tien,
-             linh_hoat,
-             kieu_lap,
-             schedule_source,
-             source_schedule_id
-           )
-           VALUES ($1, $2::date, $3::time, $4::time, $5::text[], $6, 'thang', 'teaching_monthly', $7)`,
-          [
-            gate.identity.code,
-            entry.date,
-            session.from,
-            session.to,
-            centreCodes[sessionIndex] ? [centreCodes[sessionIndex]] : [],
-            entry.flexible,
-            sourceScheduleId,
-          ],
-        )
-      }
+        return {
+          work_date: entry.date,
+          start_time: session.from,
+          end_time: session.to,
+          centre_codes: entry.centreCodes[sessionIndex]
+            ? [entry.centreCodes[sessionIndex]]
+            : [],
+          flexible: entry.flexible,
+          source_schedule_id: String(sourceScheduleId),
+        }
+      })
+    })
+
+    if (legacyRows.length > 0) {
+      await client.query(
+        `INSERT INTO dangky_lich_lam (
+           ma_gv,
+           ngay,
+           gio_bat_dau,
+           gio_ket_thuc,
+           co_so_uu_tien,
+           linh_hoat,
+           kieu_lap,
+           schedule_source,
+           source_schedule_id
+         )
+         SELECT
+           $1,
+           row.work_date::date,
+           row.start_time::time,
+           row.end_time::time,
+           row.centre_codes,
+           row.flexible,
+           'thang',
+           'teaching_monthly',
+           row.source_schedule_id
+         FROM jsonb_to_recordset($2::jsonb) AS row(
+           work_date text,
+           start_time text,
+           end_time text,
+           centre_codes text[],
+           flexible boolean,
+           source_schedule_id bigint
+         )`,
+        [gate.identity.code, JSON.stringify(legacyRows)],
+      )
     }
 
     await client.query('COMMIT')
@@ -607,12 +699,21 @@ export async function PUT(request: NextRequest) {
       message: `Đã lưu ${entries.length} ngày làm việc cho tháng ${month}.`,
     })
   } catch (error: unknown) {
-    if (inTransaction) await client.query('ROLLBACK')
+    if (inTransaction && client) {
+      await client.query('ROLLBACK').catch(() => undefined)
+    }
     const message = error instanceof Error ? error.message : 'Không lưu được lịch tháng.'
     console.error('[teaching-schedules PUT]', error)
-    const status = /không hợp lệ|vui lòng|bị trùng|không thuộc/i.test(message) ? 400 : 500
-    return NextResponse.json({ success: false, error: message }, { status })
+    const status = /không hợp lệ|vui lòng|bị trùng|không thuộc|ngoài phạm vi/i.test(message)
+      ? 400
+      : /timeout|connect|connection|pool/i.test(message)
+        ? 503
+        : 500
+    const publicMessage = status === 503
+      ? 'Kết nối dữ liệu đang bận. Lịch chưa bị thay đổi, vui lòng thử lại.'
+      : message
+    return NextResponse.json({ success: false, error: publicMessage }, { status })
   } finally {
-    client.release()
+    client?.release()
   }
 }

@@ -238,6 +238,7 @@ export default function AdminCheckCongPage() {
   const tableScrollRef = useRef<HTMLDivElement | null>(null)
   const requestSeqRef = useRef(0)
   const fetchingPageRef = useRef(false)
+  const exportingFeedbackRef = useRef(false)
   const dataRef = useRef<AdminCheckCongResponse | null>(null)
   const [month, setMonth] = useQueryState<string>('month', 'latest')
   const [tab, setTab] = useQueryState<AdminCheckCongTab>('tab', 'records', { values: ["records","feedback","analytics"], history: 'push' })
@@ -261,6 +262,7 @@ export default function AdminCheckCongPage() {
   const [feedbackOpNote, setFeedbackOpNote] = useState('')
   const [reviewingId, setReviewingId] = useState<number | null>(null)
   const [isApprovingAll, setIsApprovingAll] = useState(false)
+  const [isExportingFeedback, setIsExportingFeedback] = useState(false)
   const [canManageSchedule, setCanManageSchedule] = useState(false)
   const [feedbackSchedule, setFeedbackSchedule] = useState({
     isOpen: false,
@@ -550,6 +552,9 @@ export default function AdminCheckCongPage() {
   }
 
   async function handleExportFeedbackCsv() {
+    if (exportingFeedbackRef.current) return
+    exportingFeedbackRef.current = true
+    setIsExportingFeedback(true)
     try {
       const response = await fetch('/api/admin/check-cong/feedback/export', {
         method: 'POST',
@@ -573,14 +578,25 @@ export default function AdminCheckCongPage() {
       URL.revokeObjectURL(url)
       const exportedCount = Number(response.headers.get('X-Exported-Count') || 0)
       const skippedCount = Number(response.headers.get('X-Skipped-Count') || 0)
-      toast.success(`Đã xuất Excel ${formatNumber(exportedCount)} phản hồi đã duyệt`)
-      if (skippedCount > 0) {
-        toast.warning('Có phản hồi chưa thể export', {
-          message: `${formatNumber(skippedCount)} phản hồi không còn dòng công gốc nên chưa được đánh dấu đã export.`,
-        })
-      }
+      const isReexport = response.headers.get('X-Is-Reexport') === 'true'
+      toast.success(
+        isReexport
+          ? `Đã tải lại Excel ${formatNumber(exportedCount)} phản hồi đã duyệt`
+          : `Đã xuất Excel ${formatNumber(exportedCount)} phản hồi đã duyệt`,
+        {
+          id: 'check-cong-feedback-export',
+          message: skippedCount > 0
+            ? `${formatNumber(skippedCount)} phản hồi không còn dòng công gốc nên chưa được đánh dấu đã xuất.`
+            : undefined,
+        },
+      )
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể xuất Excel')
+      toast.error(error instanceof Error ? error.message : 'Không thể xuất Excel', {
+        id: 'check-cong-feedback-export',
+      })
+    } finally {
+      exportingFeedbackRef.current = false
+      setIsExportingFeedback(false)
     }
   }
 
@@ -991,9 +1007,10 @@ export default function AdminCheckCongPage() {
                         type="button"
                         variant="mindx"
                         onClick={handleExportFeedbackCsv}
+                        disabled={isExportingFeedback}
                       >
                         <Download className="h-4 w-4" />
-                        Xuất Excel Approved
+                        {isExportingFeedback ? 'Đang xuất Excel...' : 'Xuất Excel Approved'}
                       </Button>
                     </div>
                   </div>

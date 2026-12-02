@@ -11,6 +11,8 @@ import {
 
 export type AppUserAccess = {
   found: boolean
+  /** Không thể đọc quyền do lỗi DB tạm thời; không được hiểu là tài khoản không tồn tại. */
+  unavailable?: boolean
   /** Email chuẩn hóa (lower case). */
   email: string
   role: string
@@ -19,6 +21,7 @@ export type AppUserAccess = {
   userRoles: string[]
   isAppUser: boolean
   isActive: boolean
+  canReviewCheckCong: boolean
   /** Centers assigned to this manager/admin */
   assignedCenters: Array<{
     id: number
@@ -137,6 +140,7 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
           userRoles: roleCode ? [roleCode] : [],
           isAppUser: false,
           isActive,
+          canReviewCheckCong: false,
           assignedCenters: await getAccessibleCenters(normalized),
         }
       }
@@ -150,6 +154,7 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
         userRoles: [],
         isAppUser: false,
         isActive: true,
+        canReviewCheckCong: false,
         assignedCenters: [],
       }
     }
@@ -234,6 +239,21 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
         hasManagementRole ||
         hasTrainingInputRole)
 
+    let canReviewCheckCong = Boolean(appUser.is_active) &&
+      (effectiveRole === 'super_admin' || effectiveRole === 'admin')
+    if (!canReviewCheckCong && appUser.is_active && effectiveRole === 'manager') {
+      try {
+        const reviewAssignment = await pool.query(
+          `SELECT 1 FROM check_cong_active_center_reviewers WHERE email = $1 LIMIT 1`,
+          [normalized],
+        )
+        canReviewCheckCong = (reviewAssignment.rowCount ?? 0) > 0
+      } catch (error) {
+        // During first startup the assignment migration may still be running.
+        if ((error as { code?: string }).code !== '42P01') throw error
+      }
+    }
+
     return {
       found: true,
       email: normalized,
@@ -243,12 +263,14 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
       userRoles: userRoles.rows.map((r: { role_code: string }) => r.role_code),
       isAppUser: appUser.auth_type === 'app',
       isActive: Boolean(appUser.is_active),
+      canReviewCheckCong,
       assignedCenters,
     }
   } catch (e) {
     console.error('resolveAppUserAccessForEmail:', e)
     const fallback: AppUserAccess = {
       found: false,
+      unavailable: true,
       email: normalized,
       role: 'teacher',
       isAdmin: false,
@@ -256,6 +278,7 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
       userRoles: [],
       isAppUser: false,
       isActive: true,
+      canReviewCheckCong: false,
       assignedCenters: [],
     }
     failedResults.add(fallback)

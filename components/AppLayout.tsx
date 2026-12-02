@@ -11,7 +11,7 @@ import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import { checkHrefPermission } from '@/lib/menu-permissions'
 import { authHeaders } from '@/lib/auth-headers'
 import { isUnauthorizedStatus, parseJsonSafe } from '@/lib/auth-error-handling'
-import { ArrowLeft, Mail, MessageCircle, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, Mail, MessageCircle, RefreshCw, ShieldAlert } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -36,7 +36,7 @@ export default function AppLayout({
     useAuth()
   /** Không tin role/permissions trong localStorage — chỉ render /admin sau khi /api/check-admin + Bearer hợp lệ. */
   const [adminAccessState, setAdminAccessState] = useState<
-    'idle' | 'checking' | 'allowed' | 'denied'
+    'idle' | 'checking' | 'allowed' | 'denied' | 'unavailable'
   >('idle')
   const router = useRouter()
   const pathname = usePathname()
@@ -184,7 +184,7 @@ export default function AppLayout({
     }
 
     // Đã xác thực trong phiên này — không gọi lại API khi chỉ đổi route con
-    if (adminAccessState === 'allowed') return
+    if (adminAccessState === 'allowed' || adminAccessState === 'unavailable') return
 
     const verifyEmail = user.email.trim().toLowerCase()
     let cancelled = false
@@ -212,14 +212,15 @@ export default function AppLayout({
         if (cancelled) return
 
         if (!res.ok) {
-          setAdminAccessState('denied')
-          if (!hasRedirected.current) {
-            hasRedirected.current = true
-            if (isUnauthorizedStatus(res.status)) {
+          if (isUnauthorizedStatus(res.status)) {
+            setAdminAccessState('denied')
+            if (!hasRedirected.current) {
+              hasRedirected.current = true
               logout(getLoginRedirectPath())
-            } else {
-              router.replace('/user/thong-tin-giao-vien')
             }
+          } else {
+            // Lỗi DB/mạng không phải là bằng chứng người dùng mất quyền.
+            setAdminAccessState('unavailable')
           }
           return
         }
@@ -266,11 +267,7 @@ export default function AppLayout({
       } catch (error) {
         if (cancelled) return
         console.warn('[AppLayout] Admin access check failed', error)
-        setAdminAccessState('denied')
-        if (!hasRedirected.current) {
-          hasRedirected.current = true
-          router.replace('/user/thong-tin-giao-vien')
-        }
+        setAdminAccessState('unavailable')
       }
     })()
 
@@ -409,6 +406,36 @@ export default function AppLayout({
   // Show nothing while checking authentication - let page-level skeleton handle it
   if (isLoading || (managementOnly && pathname.startsWith('/user'))) {
     return null
+  }
+
+  if (
+    requireAdmin
+    && pathname.startsWith('/admin')
+    && user
+    && adminAccessState === 'unavailable'
+  ) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8 text-center">
+          <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <RefreshCw className="h-10 w-10 text-amber-700" />
+          </div>
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">
+            Chưa thể kiểm tra quyền
+          </h2>
+          <p className="text-gray-600 mb-8">
+            Kết nối dữ liệu đang bận. Vai trò của bạn không bị thay đổi; vui lòng thử lại sau ít phút.
+          </p>
+          <button
+            type="button"
+            onClick={() => setAdminAccessState('idle')}
+            className="flex items-center justify-center gap-2 w-full py-3 bg-[#a1001f] text-white rounded-lg font-bold hover:bg-[#c41230] transition-colors shadow-md"
+          >
+            <RefreshCw className="h-4 w-4" /> Thử lại
+          </button>
+        </div>
+      </div>
+    )
   }
 
   const adminGateBlocking =

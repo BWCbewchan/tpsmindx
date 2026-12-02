@@ -76,6 +76,20 @@ test('super administrators retain the parent route', () => {
   assert.equal(getFilteredAdminMenuItems([training], { role: 'super_admin' })[0].href, '/admin/hr-candidates');
 });
 
+test('the Kiểm tra công tab and navigation search follow reviewer assignment', () => {
+  const menu = [{ label: 'Quản lý Giáo viên & Vận hành', submenu: [
+    { href: '/admin/check-cong', label: 'Kiểm tra công' },
+  ] }];
+  const reviewer = { role: 'manager', isAdmin: true, canReviewCheckCong: true, permissions: [] };
+  const unassigned = { role: 'manager', isAdmin: true, canReviewCheckCong: false, permissions: ['/admin/check-cong'] };
+  const labels = items => items.flatMap(item => [item.label, ...labels(item.submenu || [])]);
+
+  assert.ok(labels(getFilteredAdminMenuItems(menu, reviewer)).includes('Kiểm tra công'));
+  assert.ok(!labels(getFilteredAdminMenuItems(menu, unassigned)).includes('Kiểm tra công'));
+  assert.equal(checkHrefPermission('/admin/check-cong', reviewer), true);
+  assert.equal(checkHrefPermission('/admin/check-cong', unassigned), false);
+});
+
 test('the dedicated HC account sees only the two requested navigation groups', () => {
   const hc = {
     email: 'hc@mindx.edu.vn',
@@ -161,6 +175,7 @@ test('assigned TC can see check-cong feedback without a separate screen grant', 
     isAdmin: true,
     isActive: true,
     userRoles: ['TC'],
+    canReviewCheckCong: true,
     permissions: [],
     assignedCenters: [
       { id: 1, short_code: '414LBB', full_name: 'HCM - 414 Lũy Bán Bích' },
@@ -172,7 +187,7 @@ test('assigned TC can see check-cong feedback without a separate screen grant', 
     { label: 'Quản lý Giáo viên & Vận hành', submenu: [{ href: '/admin/check-cong', label: 'Kiểm tra công' }] },
   ], account);
   assert.equal(menu[0].submenu[0].label, 'Kiểm tra công');
-  assert.equal(checkHrefPermission(path, { ...account, assignedCenters: [] }), false);
+  assert.equal(checkHrefPermission(path, { ...account, canReviewCheckCong: false }), false);
 });
 
 test('descriptive teacher profile URLs preserve legacy grants without granting sibling screens', () => {

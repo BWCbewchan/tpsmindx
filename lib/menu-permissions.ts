@@ -225,8 +225,7 @@ export function checkHrefPermission(href: string, user: any): boolean {
       path === '/candidate-portal' || path.startsWith('/candidate-portal/')) return true
   if (normalizeRoleToken(user.role) === 'super_admin') return true
   if (path === '/admin/check-cong') {
-    const reviewRoles = new Set(['tc', 'te', 'tegl', 'tegl+', 'tm', 'rl', 'cl', 'al'])
-    if (Array.isArray(user.userRoles) && user.userRoles.some((code: string) => reviewRoles.has(normalizeRoleToken(code))) && user.assignedCenters?.length > 0) return true
+    return user.canReviewCheckCong === true
   }
   if (path === '/admin/system-metrics' || path.startsWith('/admin/system-metrics/')) return false
   if (path === '/admin/profile') return Boolean(user.isAdmin)

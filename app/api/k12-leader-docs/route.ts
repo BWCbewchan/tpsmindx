@@ -4,6 +4,12 @@ import pool from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { clearK12LeaderDocsCache } from "@/lib/k12-leader-docs";
 import { effectiveLeaderParent, planLeaderMove, planLeaderReorder, type LeaderTreeRow } from '@/lib/k12-leader-tree';
+import {
+  canAccessK12LeaderDocs,
+  checkHrefPermission,
+  K12_LEADER_ADMIN_PATH,
+  K12_LEADER_MANAGE_PATH,
+} from "@/lib/menu-permissions";
 
 let k12LeaderSchemaEnsured = false;
 
@@ -179,6 +185,21 @@ async function ensureAdminOrSuperAdmin(request: NextRequest): Promise<AdminAuthR
     };
   }
   const email = auth.sessionEmail;
+  const resolvedAccess = (auth as { resolvedAccess?: Parameters<typeof checkHrefPermission>[1] }).resolvedAccess;
+
+  if (resolvedAccess) {
+    if (!resolvedAccess.isActive || !checkHrefPermission(K12_LEADER_MANAGE_PATH, resolvedAccess)) {
+      return {
+        ok: false,
+        email,
+        response: NextResponse.json(
+          { success: false, error: "Bạn không có quyền thực hiện thao tác này" },
+          { status: 403 }
+        ),
+      };
+    }
+    return { ok: true, email };
+  }
 
   const result = await pool.query(
     "SELECT role FROM app_users WHERE LOWER(email) = $1 AND is_active = true LIMIT 1",
@@ -200,15 +221,73 @@ async function ensureAdminOrSuperAdmin(request: NextRequest): Promise<AdminAuthR
   return { ok: true, email };
 }
 
+async function ensureLeaderDocsReader(
+  request: NextRequest,
+  includeDraft: boolean,
+): Promise<AdminAuthResult> {
+  const auth = await requireBearerSession(request);
+  if (!auth.ok) {
+    return {
+      ok: false,
+      email: "",
+      response: (auth as { ok: false; response: NextResponse }).response,
+    };
+  }
+  const email = auth.sessionEmail;
+  const resolvedAccess = (auth as { resolvedAccess?: Parameters<typeof canAccessK12LeaderDocs>[0] }).resolvedAccess;
+
+  if (resolvedAccess) {
+    const allowed = includeDraft
+      ? resolvedAccess.isActive &&
+        (checkHrefPermission(K12_LEADER_ADMIN_PATH, resolvedAccess) ||
+          checkHrefPermission(K12_LEADER_MANAGE_PATH, resolvedAccess))
+      : canAccessK12LeaderDocs(resolvedAccess);
+
+    if (!allowed) {
+      return {
+        ok: false,
+        email,
+        response: NextResponse.json(
+          { success: false, error: "Bạn không có quyền truy cập tài liệu quy trình, quy định Leader/TE/TC" },
+          { status: 403 }
+        ),
+      };
+    }
+    return { ok: true, email };
+  }
+
+  const result = await pool.query(
+    "SELECT role FROM app_users WHERE LOWER(email) = $1 AND is_active = true LIMIT 1",
+    [email]
+  );
+  const role = result.rows[0]?.role;
+  const fallbackUser = { email, role: role || "teacher", isActive: true };
+  const allowed = includeDraft
+    ? ["super_admin", "admin"].includes(String(role || ""))
+    : canAccessK12LeaderDocs(fallbackUser);
+
+  if (!allowed) {
+    return {
+      ok: false,
+      email,
+      response: NextResponse.json(
+        { success: false, error: "Bạn không có quyền truy cập tài liệu quy trình, quy định Leader/TE/TC" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { ok: true, email };
+}
+
 export async function GET(request: NextRequest) {
   try {
-    await ensureK12LeaderSchema();
-
     const action = request.nextUrl.searchParams.get("action");
 
     if (action === "history") {
       const auth = await ensureAdminOrSuperAdmin(request);
       if (auth.ok === false) return auth.response;
+      await ensureK12LeaderSchema();
 
       const latest = await pool.query(
         `SELECT id, document_count, created_by_email, created_at
@@ -232,6 +311,10 @@ export async function GET(request: NextRequest) {
     }
 
     const includeDraft = request.nextUrl.searchParams.get("includeDraft") === "1";
+    const readerAuth = await ensureLeaderDocsReader(request, includeDraft);
+    if (readerAuth.ok === false) return readerAuth.response;
+
+    await ensureK12LeaderSchema();
     const slug = request.nextUrl.searchParams.get("slug");
 
     if (slug) {

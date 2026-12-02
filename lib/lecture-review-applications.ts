@@ -1,4 +1,17 @@
 import pool from '@/lib/db'
+import {
+  canAccessLectureReviewApplication,
+  canDeleteLectureReviewApplication,
+  getLectureReviewVisibilityScope,
+  type LectureReviewVisibilityScope,
+} from '@/lib/lecture-review-visibility'
+
+export {
+  canAccessLectureReviewApplication,
+  canDeleteLectureReviewApplication,
+  getLectureReviewVisibilityScope,
+  type LectureReviewVisibilityScope,
+}
 
 export const LECTURE_REVIEW_ALLOWED_ROLE_CODES = [
   'CL',
@@ -99,6 +112,7 @@ export type LectureReviewAccess = {
   appUserId: number | null
   email: string
   displayName: string
+  leaderCode: string | null
   roleCodes: string[]
   isSystemAdmin: boolean
   isSuperAdmin: boolean
@@ -156,6 +170,17 @@ export async function resolveLectureReviewAccess(
       `SELECT code, full_name, role_code, status
        FROM teaching_leaders
        WHERE LOWER(TRIM(email)) = $1
+          OR EXISTS (
+            SELECT 1 FROM teachers t
+            WHERE (
+              LOWER(TRIM(COALESCE(t.work_email, ''))) = $1
+              OR LOWER(TRIM(COALESCE(t."Work email", ''))) = $1
+            )
+              AND LOWER(TRIM(t.code)) = LOWER(TRIM(teaching_leaders.code))
+          )
+       ORDER BY
+         CASE WHEN LOWER(TRIM(COALESCE(email, ''))) = $1 THEN 0 ELSE 1 END,
+         CASE WHEN UPPER(TRIM(COALESCE(status, ''))) <> 'DEACTIVE' THEN 0 ELSE 1 END
        LIMIT 1`,
       [email],
     ),
@@ -172,6 +197,7 @@ export async function resolveLectureReviewAccess(
     | undefined
   const leader = leaderResult.rows[0] as
     | {
+        code: string | null
         full_name: string | null
         role_code: string | null
         status: string | null
@@ -209,11 +235,14 @@ export async function resolveLectureReviewAccess(
       ),
     )
 
+  const leaderCode = leader?.code ? String(leader.code).trim() || null : null
+
   return {
     allowed: appUserActive && leaderActive && (isSystemAdmin || hasAllowedRole || Boolean(assignedReviewer)),
     appUserId: appUser?.id ?? null,
     email,
     displayName,
+    leaderCode,
     roleCodes,
     isSystemAdmin,
     isSuperAdmin,

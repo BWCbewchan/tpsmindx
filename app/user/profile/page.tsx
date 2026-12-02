@@ -115,26 +115,30 @@ export default function TeacherProfilePage() {
 
   // Fetch certificates
   const { data: certificatesData, mutate: mutateCertificates } = useSWR(
-    user?.email ? `/api/teacher-certificates?email=${encodeURIComponent(user.email)}` : null,
+    user?.email && token
+      ? `/api/teacher-certificates?email=${encodeURIComponent(user.email)}`
+      : null,
     fetcher,
   )
 
   // Fetch privacy settings
   const { data: privacyData, mutate: mutatePrivacy } = useSWR(
-    user?.email ? `/api/teacher-privacy?email=${user.email}` : null,
+    user?.email && token
+      ? `/api/teacher-privacy?email=${encodeURIComponent(user.email)}`
+      : null,
     fetcher,
   )
 
   // Fetch teacher info from DB
   const { data: rawTeacherData } = useSWR(
-    user?.email
+    user?.email && token
       ? `/api/teachers/info?email=${encodeURIComponent(user.email)}`
       : null,
     fetcher,
   )
 
   const { data: avatarData, mutate: mutateAvatar } = useSWR(
-    user?.email ? '/api/teacher-avatar' : null,
+    user?.email && token ? '/api/teacher-avatar' : null,
     fetcher,
   )
 
@@ -158,7 +162,10 @@ export default function TeacherProfilePage() {
     try {
       const response = await fetch('/api/teacher-privacy', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(token),
+        },
         body: JSON.stringify({
           teacher_email: user.email,
           ...privacySettings,

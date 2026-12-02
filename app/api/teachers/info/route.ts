@@ -1,6 +1,7 @@
 import { withApiProtection } from "@/lib/api-protection";
 import { requireBearerOrSessionCookie } from "@/lib/datasource-api-auth";
 import pool from "@/lib/db";
+import { findTeacherRowByEmailOrCode } from "@/lib/teacher-profile-bundle";
 import { teacherRowWorkEmail } from "@/lib/verify-bearer-session";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -134,14 +135,23 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       );
     }
 
-    if (result.rows.length === 0) {
+    let rawRow: Record<string, unknown> | null =
+      (result.rows[0] as Record<string, unknown>) || null;
+
+    if (!rawRow && !code) {
+      rawRow = await findTeacherRowByEmailOrCode(pool, {
+        email: emailParam || sessionEmail,
+      });
+    }
+
+    if (!rawRow) {
       return NextResponse.json(
         { success: false, error: "Không tìm thấy giáo viên trong bảng teachers" },
         { status: 404 },
       );
     }
 
-    const teacher = mergeTeacherRow(result.rows[0] as Record<string, unknown>);
+    const teacher = mergeTeacherRow(rawRow);
 
     return NextResponse.json({ success: true, teacher });
   } catch (error: unknown) {

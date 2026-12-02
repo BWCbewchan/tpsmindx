@@ -6,6 +6,7 @@ import { authHeaders } from '@/lib/auth-headers'
 import { logger } from '@/lib/logger'
 import type { TeacherSyncState } from '@/lib/teacher-session-routing'
 import { useRouter } from 'next/navigation'
+import { mutate as globalMutate } from 'swr'
 import {
     createContext,
     useCallback,
@@ -219,6 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('refreshToken')
       setUser(null)
       setToken(null)
+      await globalMutate(() => true, undefined, { revalidate: false })
 
       toast.success('Đăng xuất thành công!', { icon: '👋' })
       logger.success('User logged out successfully')
@@ -238,15 +240,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('user', JSON.stringify(safeUser))
       localStorage.removeItem('token')
       localStorage.removeItem('refreshToken')
+      const previousEmail = user?.email?.trim().toLowerCase() || ''
+      const nextEmail = safeUser.email?.trim().toLowerCase() || ''
       setUser(safeUser)
       setToken(newToken)
+      if (previousEmail && nextEmail && previousEmail !== nextEmail) {
+        void globalMutate(() => true, undefined, { revalidate: false })
+      }
 
       logger.success('Auth context updated successfully')
     } catch (error: any) {
       logger.error('Error updating user', { error: error.message })
       toast.error('Có lỗi khi cập nhật thông tin')
     }
-  }, [])
+  }, [user?.email])
 
   const refreshPermissions = useCallback(async () => {
     if (!user) return

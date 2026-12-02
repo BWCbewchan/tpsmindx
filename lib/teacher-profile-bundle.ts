@@ -33,7 +33,66 @@ export async function findTeacherRowByEmailOrCode(
        LIMIT 1`,
       [email]
     );
-    return (r.rows[0] as Record<string, unknown>) || null;
+    if (r.rows[0]) {
+      return r.rows[0] as Record<string, unknown>;
+    }
+
+    // Fallback cho tài khoản manager/leader không có dòng khớp email trong bảng teachers
+    const leaderRes = await pool.query(
+      `SELECT code, full_name, role_code, role_name, area, areas, email, status
+       FROM teaching_leaders
+       WHERE LOWER(TRIM(email)) = $1
+       LIMIT 1`,
+      [email]
+    );
+    const leader = leaderRes.rows[0] as Record<string, unknown> | undefined;
+    if (leader) {
+      const leaderCode = String(leader.code ?? "").trim();
+      if (leaderCode) {
+        const byCodeRes = await pool.query(
+          `SELECT * FROM teachers WHERE LOWER(TRIM(code)) = LOWER(TRIM($1)) LIMIT 1`,
+          [leaderCode]
+        );
+        if (byCodeRes.rows[0]) {
+          return byCodeRes.rows[0] as Record<string, unknown>;
+        }
+      }
+
+      const areasValue = Array.isArray(leader.areas)
+        ? (leader.areas as unknown[]).map((v) => String(v || "").trim()).filter(Boolean).join(", ")
+        : String(leader.area ?? "").trim();
+
+      return {
+        code: leaderCode || email.split("@")[0],
+        full_name: String(leader.full_name ?? "").trim() || email.split("@")[0],
+        work_email: String(leader.email ?? "").trim() || email,
+        role: String(leader.role_code ?? leader.role_name ?? "Manager").trim(),
+        status: String(leader.status ?? "Active").trim() || "Active",
+        centers: areasValue,
+        main_centre: areasValue,
+        bu_check: areasValue,
+      };
+    }
+
+    const appUserRes = await pool.query(
+      `SELECT email, display_name, role, is_active
+       FROM app_users
+       WHERE LOWER(TRIM(email)) = $1 AND is_active = true
+       LIMIT 1`,
+      [email]
+    );
+    const appUser = appUserRes.rows[0] as Record<string, unknown> | undefined;
+    if (appUser) {
+      return {
+        code: email.split("@")[0],
+        full_name: String(appUser.display_name ?? "").trim() || email.split("@")[0],
+        work_email: String(appUser.email ?? "").trim() || email,
+        role: String(appUser.role ?? "manager").trim(),
+        status: appUser.is_active === false ? "Deactive" : "Active",
+      };
+    }
+
+    return null;
   }
 
   if (code) {

@@ -1,6 +1,9 @@
 import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
-import { resolveLectureReviewAccess } from '@/lib/lecture-review-applications'
+import {
+  canAccessLectureReviewApplication,
+  resolveLectureReviewAccess,
+} from '@/lib/lecture-review-applications'
 import {
   calculateLectureReviewTotalScore,
   isLectureReviewPassed,
@@ -45,6 +48,9 @@ export async function GET(
          candidate_name,
          lms_code,
          reviewer_name,
+         manager_leader_code,
+         registered_by_email,
+         registered_by_user_id,
          review_date::text AS review_date,
          TO_CHAR(review_time, 'HH24:MI') AS review_time,
          room_name,
@@ -71,8 +77,17 @@ export async function GET(
     }
 
     const row = result.rows[0]
-    // Quyền chấm/sửa điểm: Chỉ dành cho Ban giám khảo và Super Admin
-    const canScore = access.isSuperAdmin || Boolean(access.assignedReviewer)
+    if (!canAccessLectureReviewApplication(access, row)) {
+      return NextResponse.json(
+        { success: false, error: 'Bạn không có quyền xem phiếu duyệt giảng này' },
+        { status: 403 },
+      )
+    }
+    // Quyền chấm/sửa điểm: Chỉ dành cho Ban giám khảo được phân công và Super Admin
+    const canScore =
+      access.isSuperAdmin ||
+      (Boolean(access.assignedReviewer) &&
+        canAccessLectureReviewApplication(access, row))
 
     return NextResponse.json({
       success: true,
@@ -116,7 +131,16 @@ export async function POST(
     }
 
     const appResult = await pool.query(
-      `SELECT id, reviewer_name, candidate_name, lms_code, theory_score, total_lesson
+      `SELECT
+         id,
+         reviewer_name,
+         manager_leader_code,
+         registered_by_email,
+         registered_by_user_id,
+         candidate_name,
+         lms_code,
+         theory_score,
+         total_lesson
        FROM lecture_review_applications
        WHERE id = $1
        LIMIT 1`,
@@ -131,8 +155,11 @@ export async function POST(
     }
 
     const appRow = appResult.rows[0]
-    // Quyền chấm/sửa điểm: Chỉ dành cho Ban giám khảo và Super Admin
-    const canScore = access.isSuperAdmin || Boolean(access.assignedReviewer)
+    // Quyền chấm/sửa điểm: Chỉ dành cho Ban giám khảo được phân công và Super Admin
+    const canScore =
+      access.isSuperAdmin ||
+      (Boolean(access.assignedReviewer) &&
+        canAccessLectureReviewApplication(access, appRow))
 
     if (!canScore) {
       return NextResponse.json(

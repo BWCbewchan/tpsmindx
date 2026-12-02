@@ -196,6 +196,7 @@ export async function POST(request: NextRequest) {
       permissions,
       userRoles: access.userRoles,
       assignedCenters: access.assignedCenters,
+      canReviewCheckCong: access.canReviewCheckCong,
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,

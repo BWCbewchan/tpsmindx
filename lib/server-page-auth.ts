@@ -73,6 +73,7 @@ export const getServerSessionAccess = cache(
           userRoles: [],
           isAppUser: false,
           isActive: true,
+          canReviewCheckCong: false,
           assignedCenters: [],
         },
         isCandidate: true,

@@ -39,6 +39,16 @@ export async function GET(request: NextRequest) {
         ? auth.resolvedAccess
         : await resolveAppUserAccessForEmail(lookupEmail)
 
+    if (access.unavailable) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Tạm thời không thể kiểm tra quyền truy cập. Vui lòng thử lại.',
+        },
+        { status: 503 },
+      )
+    }
+
     const responseBody = access.found
       ? {
           success: true,
@@ -49,6 +59,7 @@ export async function GET(request: NextRequest) {
           permissions: access.permissions,
           userRoles: access.userRoles,
           assignedCenters: access.assignedCenters,
+          canReviewCheckCong: access.canReviewCheckCong,
           message: 'Checked from app database',
         }
       : {
@@ -60,6 +71,7 @@ export async function GET(request: NextRequest) {
           permissions: [],
           userRoles: [],
           assignedCenters: [],
+          canReviewCheckCong: false,
           message: 'Email not found',
         }
 

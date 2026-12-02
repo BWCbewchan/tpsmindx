@@ -3856,6 +3856,264 @@ const migrations: Migration[] = [
       ON user_roles (user_id);
     `,
   },
+  {
+    name: 'V139_align_payroll_center_codes_with_lms',
+    version: 139,
+    sql: `
+      -- Keep center IDs and their manager assignments; align only confirmed
+      -- one-to-one records with the active LMS shortName values.
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_centers_short_code_normalized_unique
+      ON centers ((LOWER(BTRIM(short_code))))
+      WHERE short_code IS NOT NULL;
+
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1
+          FROM (VALUES
+            ('25LB', 'HN-VHRS'), ('HN-OP', 'Oceanpark1'),
+            ('BN-TS', '01NVT'), ('HN-CLDA', 'HN-CL'),
+            ('HN-NGD', 'HN-NGĐ'), ('HN-TPGL', 'HN-GL'),
+            ('HY-ECOPARK', 'HN-ECP'), ('MB-BGBN', '182NTMK'),
+            ('MB-HPHD', '169BĐ'), ('MB-HYTB', '309LTK'),
+            ('MB-NDNB', '162VNG'), ('MN-BDTA', '40LT1'),
+            ('MN-TNLA', '45QL62'),
+            ('MN-VTBR', '106LD')
+          ) AS m(old_code, new_code)
+          JOIN centers old_center ON old_center.short_code = m.old_code
+          JOIN centers new_center ON new_center.short_code = m.new_code
+            AND new_center.id <> old_center.id
+        ) THEN
+          RAISE EXCEPTION 'Cannot align center codes: target code already belongs to another TPS center';
+        END IF;
+      END $$;
+
+      WITH code_map(old_code, new_code, lms_name) AS (
+        VALUES
+          ('25LB', 'HN-VHRS', 'HN - Vinhomes Riverside'),
+          ('HN-OP', 'Oceanpark1', 'HN - Ocean Park 1'),
+          ('BN-TS', '01NVT', 'Từ Sơn - Số 01 Nguyễn Văn Trỗi'),
+          ('HN-CLDA', 'HN-CL', 'HN - Cao Lỗ'),
+          ('HN-NGD', 'HN-NGĐ', 'HN - Khu Ngoại Giao Đoàn'),
+          ('HN-TPGL', 'HN-GL', 'HN - TP Giao Lưu'),
+          ('HY-ECOPARK', 'HN-ECP', 'HN - Ecopark'),
+          ('MB-BGBN', '182NTMK', 'Bắc Ninh - Bắc Giang'),
+          ('MB-HPHD', '169BĐ', 'Hải Phòng - Hải Dương'),
+          ('MB-HYTB', '309LTK', 'Hưng Yên - Thái Bình'),
+          ('MB-NDNB', '162VNG', 'Ninh Bình - Nam Định'),
+          ('MN-BDTA', '40LT1', 'Thuận An - Bình Dương'),
+          ('MN-TNLA', '45QL62', 'Tây Ninh - Long An'),
+          ('MN-VTBR', '106LD', 'Vũng Tàu - Bà Rịa')
+      )
+      UPDATE centers c
+      SET short_code = m.new_code,
+          full_name = m.lms_name,
+          updated_at = CURRENT_TIMESTAMP
+      FROM code_map m
+      WHERE c.short_code = m.old_code
+        -- LMS also has a separate 25LB (Long Biên). Only rename the TPS
+        -- record that represents Vinhomes Riverside.
+        AND (m.old_code <> '25LB' OR LOWER(c.full_name) LIKE '%vinhomes riverside%');
+
+      -- 10TP (10 Trần Phú) and 102TP (102 Trần Phú) are distinct addresses.
+      -- 1564367 is present only in the November 2026 payroll export; every
+      -- class row under that code starts with 3T2-.
+      INSERT INTO centers (short_code, full_name, display_name, region, status)
+      VALUES
+        ('102TP', 'HN - 102 Trần Phú', 'Hà Nội - 102 Trần Phú', 'HN 1', 'Active'),
+        ('22CTC', 'HN - 22C Thành Công', 'Hà Nội - Thành Công', 'HN 2', 'Active'),
+        ('MN-HCM-NDT-01', 'Trường mầm non Chào bạn nhỏ (Redbean)', 'Chào bạn nhỏ (Redbean)', 'MiniBU', 'Active'),
+        ('MN-HCM-CTLGV', 'Trường Mầm non Kokoro Cityland', 'Kokoro Cityland', 'MiniBU', 'Active'),
+        ('1564367', 'HCM - 3 Tháng 2', '3 Tháng 2 (1564367)', 'HCM 3', 'Active')
+      ON CONFLICT DO NOTHING;
+    `,
+  },
+  {
+    name: 'V140_check_cong_center_reviewers',
+    version: 140,
+    sql: `
+      -- Two active LMS centres listed in the staffing roster were missing in TPS.
+      INSERT INTO centers (short_code, full_name, display_name, region, status)
+      VALUES
+        ('01QT', 'HCM - 01 Quang Trung', 'Quang Trung', 'HCM 1', 'Active'),
+        ('25LB', 'HN - Long Biên', 'Long Biên', 'HN 1', 'Active')
+      ON CONFLICT DO NOTHING;
+
+      -- These work emails were confirmed for the TC/TE names in the staffing roster.
+      INSERT INTO app_users (email, display_name, role, auth_type, is_active)
+      VALUES
+        ('anhttm01@mindx.com.vn', 'Trần Thị Minh Anh', 'manager', 'firebase', true),
+        ('thinhth01@mindx.com.vn', 'Trịnh Hưng Thịnh', 'manager', 'firebase', true),
+        ('hoanhx01@mindx.com.vn', 'Hồ Xuân Hoàn', 'manager', 'firebase', true)
+      ON CONFLICT (email) DO NOTHING;
+
+      INSERT INTO user_roles (user_id, role_code)
+      SELECT u.id, r.role_code
+      FROM (VALUES
+        ('anhttm01@mindx.com.vn', 'TC'),
+        ('thinhth01@mindx.com.vn', 'TC'),
+        ('hoanhx01@mindx.com.vn', 'TE')
+      ) AS r(email, role_code)
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = r.email
+      ON CONFLICT (user_id, role_code) DO NOTHING;
+
+      -- Manager-centre membership also makes the assigned centres available
+      -- in the existing management navigation and other centre pickers.
+      WITH wanted(email, code) AS (
+        SELECT 'hunghv@mindx.com.vn', c.short_code FROM centers c
+        WHERE c.short_code IN (
+          'HN-VHRS', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', 'HN-GL', 'HN-DM',
+          'HN-ECP', '169BĐ', '309LTK', '182NTMK', '162VNG'
+        )
+        UNION ALL
+        SELECT 'huyenhvt@mindx.com.vn', c.short_code FROM centers c
+        WHERE c.short_code IN (
+          'HCM-VHCP', 'HCM-VHGP', '106LD', '40LT1', '45QL62',
+          'HCM-NDT', 'HCM-MIZUKI', 'MN-HCM-NDT-01', 'MN-HCM-CTLGV'
+        )
+        UNION ALL
+        SELECT 'anhttm01@mindx.com.vn', c.short_code FROM centers c
+        WHERE c.region = 'HN 2' OR c.short_code IN ('HN-VHSC', 'HN-CL', 'HN-NGĐ')
+        UNION ALL
+        SELECT 'thinhth01@mindx.com.vn', '268TNH'
+        UNION ALL
+        SELECT 'hoanhx01@mindx.com.vn', '67ĐLLN'
+      )
+      INSERT INTO manager_centers (user_id, center_id)
+      SELECT DISTINCT u.id, c.id
+      FROM wanted w
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = w.email AND u.is_active IS TRUE
+      JOIN centers c ON c.short_code = w.code
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS check_cong_center_reviewers (
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        reviewer_type VARCHAR(2) NOT NULL CHECK (reviewer_type IN ('TC', 'TE')),
+        priority INTEGER NOT NULL DEFAULT 0,
+        source VARCHAR(40) NOT NULL,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        PRIMARY KEY (center_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_check_cong_center_reviewers_user
+      ON check_cong_center_reviewers (user_id);
+
+      -- Area TC: one person covers every active centre in that region.
+      WITH regional(region, email) AS (VALUES
+        ('HCM 1', 'binhttt@mindx.com.vn'),
+        ('HCM 4', 'binhttt@mindx.com.vn'),
+        ('HCM 2', 'huyenhvt@mindx.com.vn'),
+        ('HCM 3', 'huyenhvt@mindx.com.vn'),
+        ('HN 1', 'ducha01@mindx.com.vn'),
+        ('HN 2', 'anhttm01@mindx.com.vn')
+      )
+      INSERT INTO check_cong_center_reviewers (center_id, user_id, reviewer_type, priority, source)
+      SELECT c.id, u.id, 'TC', 0, 'staff_roster_area'
+      FROM regional r
+      JOIN centers c ON c.region = r.region AND c.status = 'Active' AND c.short_code <> 'testmail'
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = r.email
+      ON CONFLICT (center_id, user_id) DO UPDATE SET
+        reviewer_type = EXCLUDED.reviewer_type,
+        priority = EXCLUDED.priority,
+        source = EXCLUDED.source,
+        is_active = true;
+
+      -- A named TC at a centre takes precedence over the MiniHub TC.
+      WITH named(code, email) AS (VALUES
+        ('HN-VHRS', 'ducha01@mindx.com.vn'),
+        ('HN-VHSC', 'anhttm01@mindx.com.vn'),
+        ('HN-CL', 'anhttm01@mindx.com.vn'),
+        ('HN-NGĐ', 'anhttm01@mindx.com.vn'),
+        ('268TNH', 'thinhth01@mindx.com.vn')
+      )
+      INSERT INTO check_cong_center_reviewers (center_id, user_id, reviewer_type, priority, source)
+      SELECT c.id, u.id, 'TC', 0, 'staff_roster_centre'
+      FROM named n
+      JOIN centers c ON c.short_code = n.code
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = n.email
+      ON CONFLICT (center_id, user_id) DO UPDATE SET
+        reviewer_type = EXCLUDED.reviewer_type,
+        priority = EXCLUDED.priority,
+        source = EXCLUDED.source,
+        is_active = true;
+
+      -- MiniHub TC covers unassigned northern/southern MiniBU centres.
+      WITH mini(email, code) AS (
+        SELECT 'hunghv@mindx.com.vn', c.short_code FROM centers c
+        WHERE c.short_code IN (
+          'HN-VHRS', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', 'HN-GL', 'HN-DM',
+          'HN-ECP', '169BĐ', '309LTK', '182NTMK', '162VNG'
+        )
+        UNION ALL
+        SELECT 'huyenhvt@mindx.com.vn', c.short_code FROM centers c
+        WHERE c.short_code IN (
+          'HCM-VHCP', 'HCM-VHGP', '106LD', '40LT1', '45QL62',
+          'HCM-NDT', 'HCM-MIZUKI', 'MN-HCM-NDT-01', 'MN-HCM-CTLGV'
+        )
+      )
+      INSERT INTO check_cong_center_reviewers (center_id, user_id, reviewer_type, priority, source)
+      SELECT c.id, u.id, 'TC', 10, 'mini_hub'
+      FROM mini m
+      JOIN centers c ON c.short_code = m.code
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = m.email
+      ON CONFLICT (center_id, user_id) DO UPDATE SET
+        reviewer_type = EXCLUDED.reviewer_type,
+        priority = EXCLUDED.priority,
+        source = EXCLUDED.source,
+        is_active = true;
+
+      -- TE is eligible only when no active TC is available for that centre.
+      -- Phạm Tiến Thịnh also acts as TE at Hải Phòng/Từ Sơn per the roster.
+      WITH executive(code, email) AS (VALUES
+        ('HCM-Online', 'trungn@mindx.com.vn'),
+        ('DArt', 'nhanpt@mindx.net.vn'),
+        ('253PVT', 'vuta@mindx.com.vn'),
+        ('40LT1', 'vuta@mindx.com.vn'),
+        ('BD-TA', 'vuta@mindx.com.vn'),
+        ('76NAN', 'quangcd@mindx.com.vn'),
+        ('205ALHP', 'tuanpa@mindx.com.vn'),
+        ('153QTHD', 'trungn@mindx.com.vn'),
+        ('230ĐLBD', 'khiemlt@mindx.com.vn'),
+        ('268TNH', 'thinhpt@mindx.com.vn'),
+        ('01NVT', 'thinhpt@mindx.com.vn'),
+        ('70NVC', 'datnt12@mindx.net.vn'),
+        ('299LTT', 'songh@mindx.com.vn'),
+        ('04HVT', 'minhdt@mindx.com.vn'),
+        ('01TP', 'khanhnn@mindx.com.vn'),
+        ('1606AHV', 'vuonglq@mindx.net.vn'),
+        ('255-257HV', 'nguyentrongquymanh@mindx.net.vn'),
+        ('DLLL', 'tunglk@mindx.com.vn'),
+        ('67ĐLLN', 'hoanhx01@mindx.com.vn')
+      )
+      INSERT INTO check_cong_center_reviewers (center_id, user_id, reviewer_type, priority, source)
+      SELECT c.id, u.id, 'TE', 0, 'staff_roster_centre'
+      FROM executive e
+      JOIN centers c ON c.short_code = e.code
+      JOIN app_users u ON LOWER(BTRIM(u.email)) = e.email
+      ON CONFLICT (center_id, user_id) DO UPDATE SET
+        reviewer_type = EXCLUDED.reviewer_type,
+        priority = EXCLUDED.priority,
+        source = EXCLUDED.source,
+        is_active = true;
+
+      CREATE OR REPLACE VIEW check_cong_active_center_reviewers AS
+      SELECT DISTINCT ON (a.center_id)
+        a.center_id,
+        a.user_id,
+        LOWER(BTRIM(u.email)) AS email,
+        a.reviewer_type
+      FROM check_cong_center_reviewers a
+      JOIN app_users u ON u.id = a.user_id
+        AND u.is_active IS TRUE
+        AND u.role IN ('manager', 'admin', 'super_admin')
+      JOIN centers c ON c.id = a.center_id AND c.status = 'Active'
+      WHERE a.is_active IS TRUE
+      ORDER BY a.center_id,
+        CASE WHEN a.reviewer_type = 'TC' THEN 0 ELSE 1 END,
+        a.priority,
+        a.user_id;
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
           .slice(0, 10)}.xlsx"`,
         'X-Exported-Count': String(result.count),
         'X-Skipped-Count': String(result.skippedCount),
+        'X-Is-Reexport': String(result.isReexport),
       },
     })
   } catch (error: unknown) {

@@ -3,6 +3,7 @@
 import { toast } from '@/lib/app-toast'
 import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import { authHeaders } from '@/lib/auth-headers'
+import { isUnauthorizedStatus } from '@/lib/auth-error-handling'
 import { logger } from '@/lib/logger'
 import type { TeacherSyncState } from '@/lib/teacher-session-routing'
 import { useRouter } from 'next/navigation'
@@ -24,6 +25,7 @@ interface User {
   isAppUser?: boolean
   permissions?: string[]
   userRoles?: string[]
+  canReviewCheckCong?: boolean
   assignedCenters?: Array<{
     id: number
     full_name: string
@@ -160,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             userRoles: Array.isArray(data.userRoles)
               ? data.userRoles
               : cachedUser?.userRoles ?? [],
+            canReviewCheckCong: Boolean(data.canReviewCheckCong),
             assignedCenters: Array.isArray(data.assignedCenters)
               ? data.assignedCenters
               : cachedUser?.assignedCenters ?? [],
@@ -183,17 +186,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setToken(null)
           logger.info('Auth session verification failed')
         }
-      } else {
+      } else if (isUnauthorizedStatus(response.status)) {
         localStorage.removeItem('user')
         setUser(null)
         setToken(null)
         logger.info('No active auth session')
+      } else {
+        // DB/network failure is temporary. Keep the last verified UI identity;
+        // protected routes still verify permissions on the server.
+        logger.error('Auth session verification temporarily unavailable', {
+          status: response.status,
+        })
       }
     } catch (error: any) {
       logger.error('Error initializing auth', { error: error.message })
-      localStorage.removeItem('user')
-      setUser(null)
-      setToken(null)
+      // Preserve cached identity on transient network errors. A real expired
+      // session is handled by the explicit unauthorized branch above.
     } finally {
       if (!cancelled) {
         setIsLoading(false)
@@ -283,6 +291,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           currentRole !== newRole ||
           user.isAdmin !== data.isAdmin ||
           currentUserRoles !== nextUserRoles ||
+          user.canReviewCheckCong !== Boolean(data.canReviewCheckCong) ||
           currentCenters !== nextCenters
         ) {
           const updatedUser = {
@@ -290,6 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             role: newRole,
             permissions: data.permissions,
             userRoles: data.userRoles || [],
+            canReviewCheckCong: Boolean(data.canReviewCheckCong),
             assignedCenters: nextAssignedCenters,
             isAdmin: data.isAdmin,
           }

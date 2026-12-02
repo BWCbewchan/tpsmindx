@@ -186,6 +186,105 @@ test('Excel export includes approved feedback from the selected payroll month on
   assert.equal(result.count, 1)
 })
 
+test('Excel export downloads approved feedback again when every case was already exported', async () => {
+  let updatedExportTime = false
+  const h = harness({
+    query: sql => {
+      if (sql.includes("WHERE feedback_status = 'approved'")) {
+        return { rows: [{
+          ...feedbackRow(1, 'nov-key'),
+          slot_time: 'Sun Nov 01 2026 08:00:00 GMT+0700 (Indochina Time)',
+          exported_at: '2026-12-02T03:51:16.466Z',
+        }] }
+      }
+      if (sql.includes('SET exported_at = CURRENT_TIMESTAMP')) updatedExportTime = true
+      return { rows: [] }
+    },
+    exportRows: keys => {
+      assert.deepEqual(Array.from(keys), ['nov-key'])
+      return { csv: 'csv', count: 1, matchedKeys: ['nov-key'] }
+    },
+  })
+
+  const result = await h.api.exportApprovedCheckCongFeedbackCsv(undefined, '2026-11')
+  assert.equal(result.count, 1)
+  assert.equal(result.isReexport, true)
+  assert.equal(updatedExportTime, false, 're-download must preserve the first export timestamp')
+})
+
+test('Excel export still prioritizes newly approved cases over already exported cases', async () => {
+  const h = harness({
+    query: sql => sql.includes("WHERE feedback_status = 'approved'")
+      ? { rows: [
+          { ...feedbackRow(1, 'old-key'), slot_time: 'Sun Nov 01 2026 08:00:00 GMT+0700 (Indochina Time)', exported_at: '2026-12-02T03:51:16.466Z' },
+          { ...feedbackRow(2, 'new-key'), slot_time: 'Sun Nov 01 2026 09:00:00 GMT+0700 (Indochina Time)' },
+        ] }
+      : { rows: [] },
+    exportRows: keys => {
+      assert.deepEqual(Array.from(keys), ['new-key'])
+      return { csv: 'csv', count: 1, matchedKeys: ['new-key'] }
+    },
+  })
+
+  const result = await h.api.exportApprovedCheckCongFeedbackCsv(undefined, '2026-11')
+  assert.equal(result.isReexport, false)
+  assert.equal(result.count, 1)
+})
+
+test('exporting one TC area does not consume or include another TC area', async () => {
+  const approvedRows = [
+    {
+      ...feedbackRow(1, 'area-a-key'),
+      centre: '414LBB',
+      slot_time: 'Sun Nov 01 2026 08:00:00 GMT+0700 (Indochina Time)',
+      exported_at: null,
+    },
+    {
+      ...feedbackRow(2, 'area-b-key'),
+      centre: '02SH',
+      slot_time: 'Sun Nov 01 2026 09:00:00 GMT+0700 (Indochina Time)',
+      exported_at: null,
+    },
+  ]
+  const exportedKeys = []
+  const scopeA = { canReview: true, canViewAll: false, centreNames: ['414lbb'], canManageSchedule: false }
+  const scopeB = { canReview: true, canViewAll: false, centreNames: ['02sh'], canManageSchedule: false }
+  const h = harness({
+    query: (sql, params) => {
+      if (sql.includes("WHERE feedback_status = 'approved'")) {
+        assert.match(sql, /LOWER\(BTRIM\(centre\)\) = ANY/)
+        return { rows: approvedRows.filter(row => params[1].includes(row.centre.toLowerCase())) }
+      }
+      if (sql.includes('SET exported_at = CURRENT_TIMESTAMP')) {
+        assert.match(sql, /LOWER\(BTRIM\(centre\)\) = ANY\(\$3::text\[\]\)/)
+        assert.equal(params[1], false)
+        for (const row of approvedRows) {
+          if (params[0].includes(row.id) && params[2].includes(row.centre.toLowerCase())) {
+            row.exported_at = '2026-12-02T04:00:00.000Z'
+          }
+        }
+      }
+      return { rows: [] }
+    },
+    exportRows: keys => {
+      const requested = Array.from(keys)
+      exportedKeys.push(requested)
+      return { csv: 'csv', count: requested.length, matchedKeys: requested }
+    },
+  })
+
+  const firstA = await h.api.exportApprovedCheckCongFeedbackCsv(scopeA, '2026-11')
+  assert.equal(firstA.isReexport, false)
+  assert.equal(approvedRows[0].exported_at !== null, true)
+  assert.equal(approvedRows[1].exported_at, null)
+
+  const firstB = await h.api.exportApprovedCheckCongFeedbackCsv(scopeB, '2026-11')
+  assert.equal(firstB.isReexport, false)
+  const repeatA = await h.api.exportApprovedCheckCongFeedbackCsv(scopeA, '2026-11')
+  assert.equal(repeatA.isReexport, true)
+  assert.deepEqual(exportedKeys, [['area-a-key'], ['area-b-key'], ['area-a-key']])
+})
+
 test('Excel export explains when the selected month has no approved feedback', async () => {
   const h = harness({ query: () => ({ rows: [] }) })
   await assert.rejects(
@@ -352,7 +451,7 @@ test('schedule processor closes once and sends the expected closing notification
       if (sql.includes('SELECT is_open, opens_at')) {
         return { rows: [{ is_open: false, opened_notified_at: '2026-12-01T00:00:00.000Z' }] }
       }
-      if (sql.includes('FROM app_users')) {
+      if (sql.includes('FROM check_cong_active_center_reviewers')) {
         return { rows: [{ email: 'reviewer@mindx.com.vn' }] }
       }
       return { rows: [] }

@@ -23,6 +23,12 @@ export async function GET(request: NextRequest) {
     }
 
     const access = await resolveAppUserAccessForEmail(auth.sessionEmail);
+    if (access.unavailable) {
+      return NextResponse.json(
+        { success: false, error: 'Tạm thời không thể tải quyền tài khoản.' },
+        { status: 503 },
+      );
+    }
     const teacherSync =
       access.role === 'teacher' && !access.isAdmin
         ? await linkTeacherProfile(auth.sessionEmail, false)
@@ -59,6 +65,7 @@ export async function GET(request: NextRequest) {
       permissions: access.permissions,
       userRoles: access.userRoles,
       assignedCenters,
+      canReviewCheckCong: access.canReviewCheckCong,
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,

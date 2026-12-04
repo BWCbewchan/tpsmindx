@@ -779,6 +779,25 @@ export async function exportApprovedCheckCongFeedbackCsv(scope?: CheckCongReview
   // Convert the source CSV before marking any row as exported. The source CSV
   // retains the same columns and order as the imported payroll workbook.
   const workbook = XLSX.read((exported.csv || '').replace(/^\uFEFF/, ''), { type: 'string', raw: true })
+  const sheet = workbook.Sheets[workbook.SheetNames[0]]
+  if (sheet?.['!ref']) {
+    const range = XLSX.utils.decode_range(sheet['!ref'])
+    const numericHeaders = new Set(['Slot duration', 'Student count', 'Effective duration'])
+    for (let column = range.s.c; column <= range.e.c; column++) {
+      const header = sheet[XLSX.utils.encode_cell({ r: range.s.r, c: column })]?.v
+      if (!numericHeaders.has(String(header ?? ''))) continue
+      for (let row = range.s.r + 1; row <= range.e.r; row++) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: row, c: column })]
+        if (!cell || cell.t !== 's') continue
+        const value = String(cell.v ?? '')
+        // Only restore canonical numbers. Text such as "01" or "1,5" stays text.
+        if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) continue
+        cell.t = 'n'
+        cell.v = Number(value)
+        delete cell.w
+      }
+    }
+  }
   const xlsx = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 
   if (!isReexport && exportedIds.length > 0) {

@@ -302,6 +302,7 @@ export function EditCheckoutModal({
                     Khung giờ trải nghiệm <span className="text-[#b00020]">*</span>
                   </span>
                   <TrialTimeRangeField
+                    className="h-10"
                     startTime={form.trialTimeStart}
                     endTime={form.trialTimeEnd}
                     onStartTimeChange={(value) => updateField('trialTimeStart', value)}

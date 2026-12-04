@@ -100,6 +100,10 @@ export function classifyEmailError(error: unknown): {
     }
   }
 
+  if (['GMAIL_NOT_CONFIGURED', 'EMAIL_CREDENTIAL_UNAVAILABLE', 'EMAIL_NO_BACKUP'].includes(code)) {
+    return { category: 'configuration', code, message, responseCode, retryable: true }
+  }
+
   if (
     code === 'EAUTH' ||
     responseCode === 534 ||

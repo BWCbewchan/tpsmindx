@@ -191,3 +191,8 @@ test('lecture review mail uses the shared database sender and preserves routing 
   assert.equal(calls[0].senderAccountDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
   assert.equal(calls[0].metadata.requiredSenderDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
 });
+
+test('encrypted sender without deployment key reports a configuration failure', async () => {
+  const h = accountsHarness([{ ...row, encrypted_app_password: 'cipher' }], {})
+  await assert.rejects(h.api.selectNextEmailSenderAccount(), { code: 'EMAIL_CREDENTIAL_UNAVAILABLE' })
+})

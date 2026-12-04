@@ -655,6 +655,22 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const action = String(body.action || '')
 
+    if (action === 'retry_leave') {
+      const id = Number(body.logId)
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return NextResponse.json({ success: false, error: 'Mã nhật ký không hợp lệ.' }, { status: 400 })
+      }
+      const { retryLeaveEmail } = await import('@/lib/retry-leave-email')
+      try {
+        const result = await retryLeaveEmail(id, gate.sessionEmail)
+        return NextResponse.json({ success: true, warning: result.warning })
+      } catch (error) {
+        return NextResponse.json({
+          success: false, error: error instanceof Error ? error.message : 'Chưa gửi được. Kiểm tra nhật ký.',
+        }, { status: 409 })
+      }
+    }
+
     if (action === 'verify') {
       const accountId = body.accountId ? toInteger(body.accountId) : undefined
       const result = await verifyMailTransport(accountId)

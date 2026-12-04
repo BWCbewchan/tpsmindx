@@ -1198,11 +1198,6 @@ export function ScheduleRegistrationClient() {
                         })}
                       </div>
                       {centres.length > 0 && <div className={styles.managedHint}><MapPin size={14} /><span>{profile?.area ? `Khu vực quản lý: ${profile.area}` : `${centres.length} cơ sở được phân công`}</span></div>}
-                      <label className={styles.flexToggle}>
-                        <input type="checkbox" checked={draft.flexible} onChange={(event) => updateActiveDraft((current) => ({ ...current, flexible: event.target.checked }))} />
-                        <span><i><Check size={12} /></i></span>
-                        <div><strong>Linh hoạt trong khu vực</strong><small>Có thể hỗ trợ cơ sở khác khi cần điều phối</small></div>
-                      </label>
                     </>
                   ) : <div className={styles.inlineWarning}><AlertCircle size={17} /> Hệ thống chưa có danh sách cơ sở hoạt động.</div>}
                 </section>

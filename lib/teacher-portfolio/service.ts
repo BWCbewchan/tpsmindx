@@ -295,19 +295,6 @@ function average(values: unknown[]): number | null {
   return Math.round((valid.reduce((sum, value) => sum + value, 0) / valid.length) * 10) / 10
 }
 
-function hasMeaningfulInternalTraining(
-  internal: TeacherPortfolioDto['training']['internal'],
-): boolean {
-  return [
-    internal.totalVideosAssigned,
-    internal.videosCompleted,
-    internal.assignmentsTaken,
-    internal.assignmentsPassed,
-    internal.averageVideoScore,
-    internal.averageAssignmentScore,
-  ].some((value) => (finiteNumber(value) ?? 0) > 0)
-}
-
 async function loadTraining(teacher: TeacherPortfolioOwnerRow) {
   const code = normalize(teacher.code)
   const username = normalize(teacher.user_name || teacher['User name'])
@@ -373,10 +360,10 @@ async function loadTraining(teacher: TeacherPortfolioOwnerRow) {
              mt.teacher_code,
              COALESCE(vs.total_videos_assigned, 0) AS total_videos_assigned,
              COALESCE(vs.videos_completed, 0) AS videos_completed,
-             COALESCE(vs.avg_video_score, 0) AS avg_video_score,
+             vs.avg_video_score,
              COALESCE(ats.total_assignments_taken, 0) AS total_assignments_taken,
              COALESCE(ats.assignments_passed, 0) AS assignments_passed,
-             COALESCE(ats.avg_assignment_score, 0) AS avg_assignment_score
+             ats.avg_assignment_score
            FROM matched_teacher mt
            LEFT JOIN video_stats vs ON vs.teacher_code = mt.teacher_code
            LEFT JOIN assignment_stats ats ON ats.teacher_code = mt.teacher_code`,
@@ -609,21 +596,6 @@ async function composeDto(
     }
   }
 
-  if (useDemoData && !hasMeaningfulInternalTraining(training.internal)) {
-    demoSections.push('internal_training')
-    training = {
-      ...training,
-      internal: {
-        available: true,
-        videosCompleted: 8,
-        totalVideosAssigned: 10,
-        averageVideoScore: 8.7,
-        assignmentsPassed: 4,
-        assignmentsTaken: 5,
-        averageAssignmentScore: 8.5,
-      },
-    }
-  }
   const achievements = selfReported.achievements.map((achievement) => ({
     ...achievement,
     ...(!options.canEditSelfReported && !options.canVerifyAchievements

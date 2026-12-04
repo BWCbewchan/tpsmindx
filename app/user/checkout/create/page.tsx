@@ -974,8 +974,8 @@ export default function UserCheckoutCreatePage() {
                 </div>
               )}
 
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2 md:col-span-2">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
                   <FieldLabel>Tên giáo viên Trial</FieldLabel>
                   <div className="relative">
                     <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
@@ -1026,8 +1026,8 @@ export default function UserCheckoutCreatePage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2 md:col-span-2">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
                   <FieldLabel>Họ tên học viên</FieldLabel>
                   <input
                     value={form.studentName}

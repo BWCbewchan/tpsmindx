@@ -357,6 +357,7 @@ export async function sendLeaveSubstituteConfirmedEmail(
 export async function sendLeaveRequestSubmittedEmail(
   data: LeaveRequestSubmittedData,
   metadata?: Record<string, unknown>,
+  deliver: typeof sendMail = sendMail,
 ): Promise<LeaveEmailSendResult> {
   const buTo = String(data.campus_bu_email ?? '').trim();
   const teacherEmail = String(data.teacher_email ?? '').trim();
@@ -433,7 +434,7 @@ export async function sendLeaveRequestSubmittedEmail(
   const recipients = { to, ...(cc.length > 0 ? { cc } : {}) };
 
   try {
-    const sendResult = await sendMail({
+    const sendResult = await deliver({
       to,
       cc: cc.length > 0 ? cc : undefined,
       subject,

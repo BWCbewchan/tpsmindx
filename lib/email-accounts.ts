@@ -16,6 +16,7 @@ export interface EmailSenderAccount {
   isActive: boolean
   dailyToLimit: number
   dailyCcLimit: number
+  coolingDown?: boolean
   sortOrder: number
 }
 
@@ -33,6 +34,7 @@ type AccountRow = {
   is_active: unknown
   daily_to_limit: unknown
   daily_cc_limit: unknown
+  cooling_down?: boolean
   sort_order: unknown
 }
 
@@ -57,6 +59,7 @@ function mapAccountRow(row: AccountRow): EmailSenderAccount {
     isActive: Boolean(row.is_active),
     dailyToLimit: Number(row.daily_to_limit || 2000),
     dailyCcLimit: Number(row.daily_cc_limit || 2000),
+    coolingDown: row.cooling_down,
     sortOrder: Number(row.sort_order || 0),
   }
 }
@@ -79,7 +82,8 @@ async function getAccountRows(
     `SELECT
        id, account_key, email, display_name, source,
        encrypted_app_password, is_active,
-       daily_to_limit, daily_cc_limit, sort_order
+       daily_to_limit, daily_cc_limit, sort_order,
+       (last_verify_ok IS FALSE AND last_verified_at > NOW() - INTERVAL '2 minutes') AS cooling_down
      FROM email_sender_accounts
      WHERE ${whereSql}
      ORDER BY sort_order, id`,
@@ -160,16 +164,20 @@ export async function selectNextEmailSenderAccount(excludedIds: number[] = []): 
        WHERE id = 1
        FOR UPDATE`,
     )
-    const candidates = await getAccountRows(client, `is_active = TRUE AND (
-      last_verify_ok IS DISTINCT FROM FALSE OR last_verified_at IS NULL
-      OR last_verified_at <= NOW() - INTERVAL '2 minutes'
-    )`)
+    const candidates = await getAccountRows(client, 'is_active = TRUE')
     const credentials = new Map<number, string>()
-    const accounts = candidates.filter(account => {
+    const readable = candidates.filter(account => {
       if (excludedIds.includes(account.id)) return false
       try { credentials.set(account.id, resolveCredential(account)); return true }
       catch { return false }
     })
+    if (!readable.length && candidates.some(account => account.encryptedAppPassword && !excludedIds.includes(account.id))) {
+      throw Object.assign(new Error('Không đọc được App Password. Kiểm tra EMAIL_CREDENTIAL_ENCRYPTION_KEY trên máy chủ gửi.'), {
+        code: 'EMAIL_CREDENTIAL_UNAVAILABLE',
+      })
+    }
+    const ready = readable.filter(account => !account.coolingDown)
+    const accounts = ready.length ? ready : readable
     const nextId = chooseNextEmailAccountId(
       accounts.map((account) => account.id),
       stateResult.rows[0]?.last_account_id

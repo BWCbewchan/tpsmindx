@@ -264,6 +264,7 @@ export default function EmailMonitorPage() {
   const [status, setStatus] = useQueryState<string>('status', '')
   const [category, setCategory] = useQueryState<string>('category', '')
   const [emailType, setEmailType] = useQueryState<string>('emailType', '')
+  const [retryId, setRetryId] = useState<number | null>(null)
   const [selectedLog, setSelectedLog] = useState<EmailDeliveryLog | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
@@ -411,6 +412,22 @@ export default function EmailMonitorPage() {
       throw error
     } finally {
       window.clearTimeout(timer)
+    }
+  }
+
+  const retryLeave = async (log: EmailDeliveryLog) => {
+    const recipients = [...log.to_recipients, ...log.cc_recipients].join(', ')
+    if (retryId !== null || !window.confirm(`Gửi lại “${log.subject}” đến ${recipients}?`)) return
+    setRetryId(log.id)
+    try {
+      const result = await mutate('POST', { action: 'retry_leave', logId: log.id })
+      if (result.warning) toast.warning('SMTP chỉ chấp nhận một phần người nhận. Kiểm tra nhật ký.')
+      else toast.success('Máy chủ email đã chấp nhận thư gửi lại.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Chưa gửi được email.')
+    } finally {
+      setRetryId(null)
+      await loadData(true)
     }
   }
 
@@ -1141,6 +1158,22 @@ export default function EmailMonitorPage() {
                         <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusClass(log.status)}`}>
                           {log.status === 'sent' && log.metadata?.recoveredAt ? 'Đã gửi bù' : STATUS_LABELS[log.status] || log.status}
                         </span>
+                        {log.status !== 'sent' && log.email_type === 'leave_request_submitted' && (
+                          log.metadata?.recoveredAt ? (
+                            <p className="mt-2 text-xs font-semibold text-emerald-700">
+                              {log.metadata.recoveryWarning ? 'Đã gửi một phần' : 'Đã gửi bù'}
+                            </p>
+                          ) : log.metadata?.recoveryClaimedAt ? (
+                            <p className="mt-2 text-xs text-amber-700">Đang gửi hoặc cần đối soát</p>
+                          ) : (
+                            <button type="button" disabled={retryId !== null}
+                              aria-label={`Gửi lại email #${log.id}`}
+                              onClick={event => { event.stopPropagation(); void retryLeave(log) }}
+                              className="mt-2 block whitespace-nowrap rounded-md border border-rose-200 px-3 py-2 text-xs font-semibold text-[#a1001f] hover:bg-rose-50 disabled:opacity-50">
+                              {retryId === log.id ? 'Đang gửi…' : 'Gửi lại'}
+                            </button>
+                          )
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-slate-600">{formatDateTime(log.created_at)}</td>
                       <td className="max-w-[340px] px-5 py-4">

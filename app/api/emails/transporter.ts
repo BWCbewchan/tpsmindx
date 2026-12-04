@@ -146,6 +146,10 @@ async function sendMailAttempt(payload: MailPayload, excludedIds: number[]): Pro
     throw error
   }
 
+  if (!account && excludedIds.length) {
+    // The original SMTP failure is already logged.
+    return { sent: false, warning: 'EMAIL_NO_BACKUP', durationMs: Date.now() - startedAt }
+  }
   if (!account) {
     const durationMs = Date.now() - startedAt
     await recordEmailDelivery({

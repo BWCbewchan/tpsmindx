@@ -284,10 +284,8 @@ export function LectureReviewManagementClient() {
           rows: RegistrationRow[]
           total: number
           totalPages: number
-          visibilityScope?: 'all' | 'reviewer' | 'leader'
+          visibilityScope?: 'all' | 'reviewer'
           currentReviewer?: string | null
-          currentLeaderCode?: string | null
-          currentLeaderName?: string | null
         }
       })
       .then((data) => {

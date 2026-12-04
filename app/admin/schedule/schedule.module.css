@@ -1037,6 +1037,11 @@
   font-weight: 500;
 }
 
+.scheduleModal .locationSelect select:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
 .managedHint {
   display: flex;
   align-items: center;
@@ -1081,7 +1086,12 @@
 }
 
 .searchBox:focus-within { border-color: var(--schedule-red); box-shadow: 0 0 0 3px rgba(161, 0, 31, 0.07); }
-.searchBox input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--schedule-ink); font-family: inherit; font-size: 0.72rem; }
+.searchBox input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--schedule-ink); font-family: inherit; font-size: 0.72rem; }
+
+.scheduleModal .searchBox input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
 
 .centreList {
   max-height: 280px;
@@ -1126,7 +1136,6 @@
   text-align: center;
 }
 
-.flexToggle,
 .repeatToggle {
   display: flex;
   align-items: center;
@@ -1139,17 +1148,9 @@
   cursor: pointer;
 }
 
-.flexToggle > input,
 .repeatToggle > input { position: absolute; opacity: 0; pointer-events: none; }
-.flexToggle > span { display: block; width: 36px; height: 21px; padding: 2px; border-radius: 999px; background: #d8d4d0; transition: 160ms ease; }
-.flexToggle > span i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: white; color: transparent; box-shadow: 0 1px 3px rgba(0,0,0,.16); transition: 160ms ease; }
-.flexToggle > input:checked + span { background: #31788b; }
-.flexToggle > input:checked + span i { transform: translateX(15px); color: #31788b; }
-.flexToggle div,
 .repeatToggle div { display: flex; flex-direction: column; gap: 2px; }
-.flexToggle strong,
 .repeatToggle strong { font-size: 0.69rem; font-weight: 600; }
-.flexToggle small,
 .repeatToggle small { color: #8b9195; font-size: 0.57rem; line-height: 1.4; }
 
 .repeatToggle > span {

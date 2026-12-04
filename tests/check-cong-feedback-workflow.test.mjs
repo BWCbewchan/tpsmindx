@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
+import * as XLSX from 'xlsx'
 
 const source = fs.readFileSync(
   new URL('../lib/check-cong-feedback.ts', import.meta.url),
@@ -56,10 +57,7 @@ function harness({ query, exportRows } = {}) {
       exportOriginalCheckCongRowsByKeys: async keys =>
         exportRows?.(keys) ?? { csv: '', count: 0, matchedKeys: [] },
     },
-    xlsx: {
-      read: csv => ({ csv }),
-      write: workbook => Buffer.from(workbook.csv),
-    },
+    xlsx: XLSX,
   }
 
   vm.runInNewContext(compiled, {
@@ -165,6 +163,34 @@ test('export marks only feedback rows that were present in the generated CSV', a
   assert.deepEqual(updatedIds, [1])
   assert.equal(result.count, 1)
   assert.equal(result.skippedCount, 1)
+})
+
+test('Excel export keeps source column positions and restores numeric payroll cells', async () => {
+  const headers = ['Centre shortname', 'Class Site Centre', 'Class Site', 'Slot duration', 'Student count']
+  const h = harness({
+    query: sql => sql.includes("WHERE feedback_status = 'approved'")
+      ? { rows: [feedbackRow(1, 'numeric-key')] }
+      : { rows: [] },
+    exportRows: () => ({
+      csv: `\uFEFF${headers.join(',')}\r\n001,,,1.5,2`,
+      count: 1,
+      matchedKeys: ['numeric-key'],
+    }),
+  })
+  const result = await h.api.exportApprovedCheckCongFeedbackCsv()
+  const workbook = XLSX.read(result.xlsx, { type: 'buffer' })
+  const sheet = workbook.Sheets[workbook.SheetNames[0]]
+  assert.deepEqual(
+    XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })[0],
+    headers,
+  )
+  assert.equal(sheet.A2.v, '001')
+  assert.equal(sheet.D2.t, 'n')
+  assert.equal(sheet.D2.v, 1.5)
+  assert.equal(sheet.E2.t, 'n')
+  assert.equal(sheet.E2.v, 2)
+  assert.equal(sheet.B2, undefined)
+  assert.equal(sheet.C2, undefined)
 })
 
 test('Excel export includes approved feedback from the selected payroll month only', async () => {

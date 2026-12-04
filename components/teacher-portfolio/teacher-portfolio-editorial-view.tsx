@@ -348,7 +348,7 @@ export function TeacherPortfolioEditorialView({
                       {[
                         { label: 'Tiến độ video', value: trainingCompletion !== null ? `${trainingCompletion}%` : '—', color: 'text-amber-600' },
                         { label: 'Điểm video', value: internalTraining.averageVideoScore ?? '—', color: 'text-[#9e0b22]' },
-                        { label: 'Bài đạt', value: `${internalTraining.assignmentsPassed ?? 0}/${internalTraining.assignmentsTaken ?? 0}`, color: 'text-slate-950' },
+                        { label: 'Bài đạt', value: internalTraining.assignmentsTaken ? `${internalTraining.assignmentsPassed ?? 0}/${internalTraining.assignmentsTaken}` : '—', color: 'text-slate-950' },
                         { label: 'Điểm bài', value: internalTraining.averageAssignmentScore ?? '—', color: 'text-amber-600' },
                       ].map((metric) => (
                         <div key={metric.label} className="flex min-h-24 flex-col items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 p-4 text-center">

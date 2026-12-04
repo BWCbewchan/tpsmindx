@@ -115,17 +115,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    if (visibilityScope === 'leader') {
-      // Leader/TE: chỉ hiện các phiếu có Leader/TE quản lý trực thuộc tài khoản đó
-      if (access.leaderCode) {
-        conditions.push(
-          `LOWER(TRIM(COALESCE(manager_leader_code, ''))) = LOWER(TRIM(${addValue(access.leaderCode)}))`,
-        )
-      } else {
-        conditions.push('FALSE')
-      }
-    }
-
     const block = String(searchParams.get('block') || '').trim()
     if (block && isLectureReviewBlock(block)) {
       conditions.push(`teaching_block = ${addValue(block)}`)
@@ -211,8 +200,6 @@ export async function GET(request: NextRequest) {
         totalPages: Math.max(1, Math.ceil(total / limit)),
         visibilityScope,
         currentReviewer: reviewerForAccount || null,
-        currentLeaderCode: visibilityScope === 'leader' ? access.leaderCode : null,
-        currentLeaderName: visibilityScope === 'leader' ? access.displayName : null,
         isSuperAdmin: access.isSuperAdmin,
         isManagerOrAdmin,
         canDelete: access.canDelete,

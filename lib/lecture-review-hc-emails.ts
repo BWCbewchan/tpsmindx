@@ -125,7 +125,7 @@ export async function sendLectureReviewHcInvitation(
   })
   const recipient = getLectureReviewHcRecipient(area)
   const formattedDate = formatReviewDate(data.reviewDate)
-  const subject = `[TPS] Mời tham gia duyệt giảng - ${data.candidateName} - ${formattedDate}`
+  const subject = `[TPS] Mời tham gia duyệt giảng - ${data.candidateName} - Ngày duyệt ${formattedDate}`
 
   try {
     const html = renderTemplate('lecture-review-hc-invitation', {

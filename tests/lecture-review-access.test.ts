@@ -69,7 +69,7 @@ test('Examiner (Ban giám khảo) only sees applications assigned to their revie
   )
 })
 
-test('Leader/TE only sees applications where manager_leader_code matches their leaderCode', () => {
+test('Management users can view all lecture review applications', () => {
   const leader = makeAccess({
     appUserId: 42,
     email: 'leader.a@mindx.com.vn',
@@ -77,7 +77,7 @@ test('Leader/TE only sees applications where manager_leader_code matches their l
     leaderCode: 'LDR_A',
   })
 
-  assert.equal(getLectureReviewVisibilityScope(leader), 'leader')
+  assert.equal(getLectureReviewVisibilityScope(leader), 'all')
 
   // Matches manager_leader_code
   assert.equal(
@@ -90,7 +90,7 @@ test('Leader/TE only sees applications where manager_leader_code matches their l
     true,
   )
 
-  // Different manager_leader_code even if registered_by_email / user_id matches
+  // Quản lý được xem phiếu thuộc Leader/TE khác.
   assert.equal(
     canAccessLectureReviewApplication(leader, {
       reviewer_name: 'Thầy Cao Quang Sơn',
@@ -98,10 +98,10 @@ test('Leader/TE only sees applications where manager_leader_code matches their l
       registered_by_email: 'leader.a@mindx.com.vn',
       registered_by_user_id: 42,
     }),
-    false,
+    true,
   )
 
-  // Belongs to another Leader/TE
+  // Quản lý cũng được xem phiếu do tài khoản khác tạo.
   assert.equal(
     canAccessLectureReviewApplication(leader, {
       reviewer_name: 'Thầy Hoàng Việt Hùng',
@@ -109,8 +109,9 @@ test('Leader/TE only sees applications where manager_leader_code matches their l
       registered_by_email: 'leader.b@mindx.com.vn',
       registered_by_user_id: 77,
     }),
-    false,
+    true,
   )
+
 })
 
 test('Only creator or Super Admin can delete a lecture review application', () => {

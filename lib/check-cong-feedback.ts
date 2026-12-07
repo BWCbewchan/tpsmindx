@@ -599,11 +599,12 @@ export async function submitCheckCongFeedback(input: {
 
 async function notifyCheckCongReviewersForClosing() {
   const reviewers = await pool.query(
-    `SELECT DISTINCT LOWER(TRIM(email)) AS email
-     FROM app_users
-     WHERE is_active IS TRUE
-       AND role IN ('super_admin', 'admin', 'manager')
-       AND NULLIF(TRIM(email), '') IS NOT NULL`,
+    `SELECT DISTINCT r.email
+     FROM check_cong_active_center_reviewers r
+     JOIN centers c ON c.id = r.center_id
+     JOIN check_cong_feedbacks f
+       ON LOWER(BTRIM(f.centre)) = LOWER(BTRIM(c.short_code))
+      AND f.feedback_status = 'pending'`,
   )
   await Promise.allSettled(
     reviewers.rows.map((row) =>
@@ -747,20 +748,25 @@ export async function exportApprovedCheckCongFeedbackCsv(scope?: CheckCongReview
     SELECT *
     FROM check_cong_feedbacks
     WHERE feedback_status = 'approved'
-      AND exported_at IS NULL
       AND ($1::boolean OR LOWER(BTRIM(centre)) = ANY($2::text[]))
     ORDER BY created_at ASC
     `,
     [scope?.canViewAll ?? true, scope?.centreNames ?? []],
   )
-  const pendingExport = result.rows
+  const approvedForMonth = result.rows
     .map(mapFeedbackRow)
     .filter((feedback) => !/^\d{4}-\d{2}$/.test(month) || getFeedbackMonth(feedback) === month)
-  if (pendingExport.length === 0) {
-    throw new CheckCongFeedbackValidationError('Tháng đã chọn chưa có phản hồi Approved chưa xuất Excel')
+  if (approvedForMonth.length === 0) {
+    throw new CheckCongFeedbackValidationError('Tháng đã chọn chưa có phản hồi Approved để xuất Excel')
   }
+  // Export only newly approved cases by default. Once they have all been
+  // exported, allow a repeat download without changing the original export time.
+  const newFeedbacks = approvedForMonth.filter((feedback) => !feedback.exportedAt)
+  const isReexport = newFeedbacks.length === 0
+  const pendingExport = isReexport ? approvedForMonth : newFeedbacks
   const exported = await exportOriginalCheckCongRowsByKeys(
     pendingExport.map((row) => row.checkKey),
+    month,
   )
   if (exported.count === 0) {
     throw new CheckCongFeedbackValidationError('Không tìm thấy dòng công gốc để xuất Excel')
@@ -772,18 +778,40 @@ export async function exportApprovedCheckCongFeedbackCsv(scope?: CheckCongReview
 
   // Convert the source CSV before marking any row as exported. The source CSV
   // retains the same columns and order as the imported payroll workbook.
-  const workbook = XLSX.read(exported.csv || '', { type: 'string', raw: true })
+  const workbook = XLSX.read((exported.csv || '').replace(/^\uFEFF/, ''), { type: 'string', raw: true })
+  const sheet = workbook.Sheets[workbook.SheetNames[0]]
+  if (sheet?.['!ref']) {
+    const range = XLSX.utils.decode_range(sheet['!ref'])
+    const numericHeaders = new Set(['Slot duration', 'Student count', 'Effective duration'])
+    for (let column = range.s.c; column <= range.e.c; column++) {
+      const header = sheet[XLSX.utils.encode_cell({ r: range.s.r, c: column })]?.v
+      if (!numericHeaders.has(String(header ?? ''))) continue
+      for (let row = range.s.r + 1; row <= range.e.r; row++) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: row, c: column })]
+        if (!cell || cell.t !== 's') continue
+        const value = String(cell.v ?? '')
+        // Only restore canonical numbers. Text such as "01" or "1,5" stays text.
+        if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) continue
+        cell.t = 'n'
+        cell.v = Number(value)
+        delete cell.w
+      }
+    }
+  }
   const xlsx = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 
-  if (exportedIds.length > 0) {
+  if (!isReexport && exportedIds.length > 0) {
     await pool.query(
       `
       UPDATE check_cong_feedbacks
       SET exported_at = CURRENT_TIMESTAMP,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ANY($1::bigint[])
+        AND feedback_status = 'approved'
+        AND exported_at IS NULL
+        AND ($2::boolean OR LOWER(BTRIM(centre)) = ANY($3::text[]))
       `,
-      [exportedIds],
+      [exportedIds, scope?.canViewAll ?? true, scope?.centreNames ?? []],
     )
   }
 
@@ -792,5 +820,6 @@ export async function exportApprovedCheckCongFeedbackCsv(scope?: CheckCongReview
     xlsx,
     count: exported.count,
     skippedCount: pendingExport.length - exportedIds.length,
+    isReexport,
   }
 }

@@ -484,6 +484,33 @@
 .templateGuide > svg { flex: 0 0 auto; color: var(--schedule-red); }
 .templateGuide > span { flex: 1; }
 .templateGuide strong { font-weight: 600; }
+.weekdayApplyButton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--schedule-red-dark);
+  border-radius: 10px;
+  background: var(--schedule-red);
+  box-shadow: 0 7px 16px rgba(161, 0, 31, 0.18);
+  color: white;
+  font-family: inherit;
+  font-size: 0.64rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: 150ms ease;
+}
+
+.weekdayApplyButton:not(:disabled):hover {
+  background: var(--schedule-red-dark);
+  transform: translateY(-1px);
+}
+
+.weekdayApplyButton:disabled { cursor: wait; opacity: 0.58; }
+
 .templateGuide em {
   flex: 0 0 auto;
   padding: 4px 7px;
@@ -771,9 +798,145 @@
   font-weight: 600;
 }
 
+.editorLabel[data-complete='true'] > span {
+  background: #2c8653;
+  box-shadow: 0 5px 14px rgba(44, 134, 83, 0.18);
+}
+
+.editorLabel[data-complete='true'] strong { color: #236e45; }
+.editorLabel[data-complete='true'] small { color: #609173; }
+
 .editorLabel div { display: flex; flex-direction: column; gap: 2px; }
 .editorLabel strong { font-size: 0.78rem; font-weight: 600; }
 .editorLabel small { color: #8b9195; font-size: 0.62rem; }
+
+.weekdayPicker {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.weekdayPicker button {
+  position: relative;
+  display: flex;
+  min-height: 62px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 26px 10px 11px;
+  border: 1px solid #e5ded9;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--schedule-ink);
+  font-family: inherit;
+  text-align: left;
+  transition: 150ms ease;
+}
+
+.weekdayPicker button:not(:disabled):hover {
+  border-color: #cbbeb6;
+  transform: translateY(-1px);
+}
+
+.weekdayPicker button[data-selected='true'] {
+  border-color: var(--schedule-red);
+  background: var(--schedule-red-soft);
+  box-shadow: 0 0 0 2px rgba(161, 0, 31, 0.06);
+  color: var(--schedule-red-dark);
+}
+
+.weekdayPicker button[data-complete='true'] {
+  border-color: #9bc7ad;
+  background: #f1faf4;
+}
+
+.weekdayPicker button[data-complete='true'][data-selected='true'] {
+  border-color: #2c8653;
+  background: #eaf7ef;
+  box-shadow: 0 0 0 2px rgba(44, 134, 83, 0.1);
+}
+
+.weekdayPicker button[data-pending='true'] {
+  border-color: #e4b466;
+  background: #fff9ec;
+}
+
+.weekdayPicker button[data-partial='true'] {
+  border-color: #b8cbd3;
+  background: #f3f8fa;
+}
+
+.weekdayPicker button > span { font-size: 0.69rem; font-weight: 600; }
+.weekdayPicker button > small { color: #8b9195; font-size: 0.56rem; }
+.weekdayPicker button > i {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  width: 19px;
+  height: 19px;
+  place-items: center;
+  border-radius: 999px;
+  background: #f0ebe7;
+  color: #8c8179;
+  font-size: 0.54rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.weekdayPicker button[data-complete='true'] > i {
+  background: #2c8653;
+  color: white;
+}
+
+.weekdayPicker button[data-pending='true'] > i {
+  background: #d9962d;
+  color: white;
+}
+
+.weekdayPicker button[data-partial='true'] > i {
+  background: #628392;
+  color: white;
+}
+
+.weekdayProgress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f7f3f0;
+  color: #7c736d;
+  font-size: 0.59rem;
+}
+
+.weekdayProgress strong { color: #2c8653; font-size: 0.68rem; }
+
+.noCentreRequired {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 13px;
+  border: 1px solid #bddbc8;
+  border-radius: 11px;
+  background: #f1faf4;
+  color: #347250;
+  font-size: 0.64rem;
+  font-weight: 550;
+}
+
+.applySummary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.applySummary strong { color: #2c8653; font-size: 0.7rem; font-weight: 650; }
+.applySummary span { color: var(--schedule-muted); font-size: 0.58rem; }
 
 .patternGrid {
   display: grid;
@@ -874,6 +1037,11 @@
   font-weight: 500;
 }
 
+.scheduleModal .locationSelect select:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
 .managedHint {
   display: flex;
   align-items: center;
@@ -918,7 +1086,12 @@
 }
 
 .searchBox:focus-within { border-color: var(--schedule-red); box-shadow: 0 0 0 3px rgba(161, 0, 31, 0.07); }
-.searchBox input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--schedule-ink); font-family: inherit; font-size: 0.72rem; }
+.searchBox input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--schedule-ink); font-family: inherit; font-size: 0.72rem; }
+
+.scheduleModal .searchBox input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
 
 .centreList {
   max-height: 280px;
@@ -963,7 +1136,6 @@
   text-align: center;
 }
 
-.flexToggle,
 .repeatToggle {
   display: flex;
   align-items: center;
@@ -976,17 +1148,9 @@
   cursor: pointer;
 }
 
-.flexToggle > input,
 .repeatToggle > input { position: absolute; opacity: 0; pointer-events: none; }
-.flexToggle > span { display: block; width: 36px; height: 21px; padding: 2px; border-radius: 999px; background: #d8d4d0; transition: 160ms ease; }
-.flexToggle > span i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: white; color: transparent; box-shadow: 0 1px 3px rgba(0,0,0,.16); transition: 160ms ease; }
-.flexToggle > input:checked + span { background: #31788b; }
-.flexToggle > input:checked + span i { transform: translateX(15px); color: #31788b; }
-.flexToggle div,
 .repeatToggle div { display: flex; flex-direction: column; gap: 2px; }
-.flexToggle strong,
 .repeatToggle strong { font-size: 0.69rem; font-weight: 600; }
-.flexToggle small,
 .repeatToggle small { color: #8b9195; font-size: 0.57rem; line-height: 1.4; }
 
 .repeatToggle > span {
@@ -1515,16 +1679,22 @@
   .statIcon { width: 36px; height: 36px; }
   .calendarHeading { align-items: flex-start; padding: 13px; }
   .legend { max-width: 140px; justify-content: flex-end; gap: 6px 10px; }
+  .templateGuide { align-items: flex-start; flex-wrap: wrap; }
+  .templateGuide > span { min-width: calc(100% - 28px); }
+  .weekdayApplyButton { width: 100%; }
   .scheduleModal { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .modalBackdrop { padding: 0; }
   .modalHeader,
   .modalFooter { padding: 15px; }
   .modalFooter { align-items: stretch; flex-direction: column; gap: 10px; }
   .modalFooter > div { justify-content: flex-end; }
+  .modalFooter > .applySummary { align-items: flex-start; margin-right: 0; }
   .modalFooter > .dangerButton { align-self: flex-start; }
   .modalBody { padding: 16px; }
   .patternGrid,
   .centreGroup > div { grid-template-columns: 1fr; }
+  .weekdayPicker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weekdayProgress { align-items: flex-start; flex-direction: column; gap: 3px; }
   .mobileSaveBar {
     position: fixed;
     right: 12px;

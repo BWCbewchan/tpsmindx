@@ -1,4 +1,4 @@
-export type LectureReviewVisibilityScope = 'all' | 'reviewer' | 'leader'
+export type LectureReviewVisibilityScope = 'all' | 'reviewer'
 
 export type LectureReviewVisibilitySubject = {
   appUserId: number | null
@@ -20,7 +20,7 @@ export function getLectureReviewVisibilityScope(
 ): LectureReviewVisibilityScope {
   if (access.isSuperAdmin) return 'all'
   if (access.assignedReviewer) return 'reviewer'
-  return 'leader'
+  return 'all'
 }
 
 export function canAccessLectureReviewApplication(
@@ -36,9 +36,7 @@ export function canAccessLectureReviewApplication(
     )
   }
 
-  const rowLeaderCode = String(row.manager_leader_code || '').trim().toLowerCase()
-  const userLeaderCode = String(access.leaderCode || '').trim().toLowerCase()
-  return Boolean(userLeaderCode && rowLeaderCode && rowLeaderCode === userLeaderCode)
+  return true
 }
 
 export function canDeleteLectureReviewApplication(

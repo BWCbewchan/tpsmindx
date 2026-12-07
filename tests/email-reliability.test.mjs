@@ -187,6 +187,12 @@ test('lecture review mail uses the shared database sender and preserves routing 
   });
   const result=await api.sendLectureReviewHcInvitation({applicationId:1,candidateName:'Test',reviewDate:'2026-11-23',reviewTime:'09:00',centerName:'HN',centerId:1,roomName:'1',teachingBlock:'coding'});
   assert.equal(result.sent,true);assert.equal(calls.length,1);assert.equal(calls[0].emailType,'lecture_review_hc_invitation');assert.equal(calls[0].to,'hc@example.test');
+  assert.equal(calls[0].subject,'[TPS] Mời tham gia duyệt giảng - Test - Ngày duyệt 23/11/2026');
   assert.equal(calls[0].senderAccountDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
   assert.equal(calls[0].metadata.requiredSenderDisplayName,'TPS Teaching | Thư Mời Duyệt Giảng');
 });
+
+test('encrypted sender without deployment key reports a configuration failure', async () => {
+  const h = accountsHarness([{ ...row, encrypted_app_password: 'cipher' }], {})
+  await assert.rejects(h.api.selectNextEmailSenderAccount(), { code: 'EMAIL_CREDENTIAL_UNAVAILABLE' })
+})

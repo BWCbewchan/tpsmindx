@@ -112,7 +112,7 @@ function extractCodeFromEmail(email: string): string {
 }
 
 export default function TrainingPage() {
-  const { user } = useAuth()
+  const { user, isLoading: isAuthLoading } = useAuth()
   const router = useRouter()
   const dispatch = useAppDispatch()
   const searchParams = useSearchParams()
@@ -121,10 +121,9 @@ export default function TrainingPage() {
   const { mutate } = useSWRConfig()
 
   const [tab, setTab] = useQueryState<'lessons' | 'stats' | 'tests'>('tab', 'lessons', { values: ["lessons","stats","tests"], history: 'push' })
-  const [submitCode, setSubmitCode] = useState('')
+  const [fallbackCode, setSubmitCode] = useState('')
   const [hasAutoSearched, setHasAutoSearched] = useState(false)
   const [isResolvingCode, setIsResolvingCode] = useState(false)
-  const [isMounted, setIsMounted] = useState(false)
   const prewarmedLessonIdsRef = useRef<Set<number>>(new Set())
   const prewarmedGroupIdsRef = useRef<Set<string>>(new Set())
   const prewarmInFlightRef = useRef<Map<string, Promise<void>>>(new Map())
@@ -140,14 +139,17 @@ export default function TrainingPage() {
     refreshProfile: () => Promise<void>
   }
 
-  // ── Guard: block non-admin users if teacher profile is missing ──
-  const [missingProfile, setMissingProfile] = useState(false)
+  const awaitingProfile = Boolean(user?.teacherSync?.awaitingProfile && !teacherProfile)
+  const profileCode = teacherProfile?.code?.trim().toLowerCase()
+  const submitCode = profileCode || (awaitingProfile ? user?.email.trim().toLowerCase() || '' : fallbackCode)
+  const authUser = user as UserAccessLike | null
+  const requiresProfile = authUser?.role !== 'admin' && !authUser?.isAdmin
 
   const refetchTrainingData = useCallback(() => {
     if (!submitCode) return
 
-    mutate(`/api/training-db?code=${submitCode}`)
-    mutate(`/api/training-assignments?status=published&teacher_code=${submitCode}`)
+    mutate(`/api/training-db?code=${encodeURIComponent(submitCode)}`)
+    mutate(`/api/training-assignments?status=published&teacher_code=${encodeURIComponent(submitCode)}`)
   }, [mutate, submitCode])
 
   // Khi startAssignmentId biến mất (user quay về từ bài kiểm tra) → refetch ngay
@@ -160,28 +162,6 @@ export default function TrainingPage() {
       refetchTrainingData()
     }
   }, [startAssignmentId, refetchTrainingData])
-
-  useEffect(() => {
-    if (!user) return
-
-    // Skip check while loading
-    if (isTeacherLoading) return
-
-    const authUser = user as UserAccessLike
-    const isAdmin = authUser.role === 'admin' || authUser.isAdmin === true
-    if (isAdmin) return
-
-    if (!teacherProfile) {
-      setMissingProfile(true)
-    } else {
-      setMissingProfile(false)
-    }
-  }, [user, isTeacherLoading, teacherProfile])
-
-  const handleRetryProfile = async () => {
-    setMissingProfile(false)
-    await refreshProfile()
-  }
 
   const secureFetcher = useCallback(async (url: string) => {
     const token = localStorage.getItem('token')
@@ -220,14 +200,8 @@ export default function TrainingPage() {
 
   // Mã LMS: ưu tiên TeacherProvider — chỉ gọi /api/teachers/info khi context không có sau khi load xong
   useEffect(() => {
-    if (!user?.email || submitCode) return
+    if (!user?.email || submitCode || awaitingProfile) return
     if (isTeacherLoading) return
-
-    if (teacherProfile?.code) {
-      setSubmitCode(teacherProfile.code.toLowerCase().trim())
-      setIsResolvingCode(false)
-      return
-    }
 
     if (hasAutoSearched) return
     setHasAutoSearched(true)
@@ -262,11 +236,12 @@ export default function TrainingPage() {
     isTeacherLoading,
     teacherProfile,
     hasAutoSearched,
+    awaitingProfile,
     secureFetcher,
   ])
 
-  const { data: teacherData, isLoading: isLoadingTeacher } = useSWR<TeacherLookupResponse>(
-    submitCode && user ? `/api/teachers/info?code=${submitCode}` : null,
+  const { data: teacherData, isLoading: isLoadingTeacher, mutate: retryTeacher } = useSWR<TeacherLookupResponse>(
+    !awaitingProfile && !profileCode && submitCode && user ? `/api/teachers/info?code=${encodeURIComponent(submitCode)}` : null,
     secureFetcher,
     {
       revalidateOnFocus: false,
@@ -276,7 +251,7 @@ export default function TrainingPage() {
     },
   )
 
-  const teacher = teacherData?.teacher || null
+  const teacher = profileCode ? teacherProfile : teacherData?.teacher
 
   // Teacher code dùng cho assignments API — ưu tiên submitCode (= email prefix = match với scores DB)
   // teacher.code (canonical) có thể khác với email prefix nên dùng submitCode để đảm bảo match
@@ -293,9 +268,9 @@ export default function TrainingPage() {
     sessionStorage.removeItem('training_completion_invalidate')
 
     // Force revalidate bypass dedup — truyền undefined data + revalidate: true
-    mutate(`/api/training-db?code=${submitCode}`, undefined, { revalidate: true })
+    mutate(`/api/training-db?code=${encodeURIComponent(submitCode)}`, undefined, { revalidate: true })
     mutate(
-      `/api/training-assignments?status=published&teacher_code=${submitCode}`,
+      `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(submitCode)}`,
       undefined,
       { revalidate: true },
     )
@@ -314,9 +289,9 @@ export default function TrainingPage() {
       const flag = sessionStorage.getItem('training_completion_invalidate')
       if (flag && submitCode) {
         sessionStorage.removeItem('training_completion_invalidate')
-        mutate(`/api/training-db?code=${submitCode}`, undefined, { revalidate: true })
+        mutate(`/api/training-db?code=${encodeURIComponent(submitCode)}`, undefined, { revalidate: true })
         mutate(
-          `/api/training-assignments?status=published&teacher_code=${submitCode}`,
+          `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(submitCode)}`,
           undefined,
           { revalidate: true },
         )
@@ -330,7 +305,7 @@ export default function TrainingPage() {
   }, [mutate, refetchTrainingData, submitCode, teacherProfile?.code])
 
   const { data: trainingData, isLoading: isLoadingTraining } = useSWR<TrainingData>(
-    teacher && user ? `/api/training-db?code=${submitCode}` : null,
+    (teacher || awaitingProfile) && submitCode && user ? `/api/training-db?code=${encodeURIComponent(submitCode)}` : null,
     secureFetcher,
     {
       revalidateOnFocus: true,
@@ -340,8 +315,8 @@ export default function TrainingPage() {
     },
   )
   const { data: assignmentsData, isLoading: isLoadingAssignments } = useSWR<TrainingAssignmentsResponse>(
-    assignmentsTeacherCode && teacher && user
-      ? `/api/training-assignments?status=published&teacher_code=${assignmentsTeacherCode}`
+    assignmentsTeacherCode && (teacher || awaitingProfile) && user
+      ? `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(assignmentsTeacherCode)}`
       : null,
     secureFetcher,
     {
@@ -357,27 +332,6 @@ export default function TrainingPage() {
       (l: TrainingLesson) => l.completion_status === 'completed',
     ).length
   }, [trainingData])
-
-  // Set isMounted to true after all initial data is loaded
-  useEffect(() => {
-    if (
-      !isLoadingTraining &&
-      !isLoadingAssignments &&
-      !isTeacherLoading &&
-      !isResolvingCode &&
-      submitCode &&
-      (teacher || isLoadingTeacher === false)
-    ) {
-      setIsMounted(true)
-    }
-  }, [
-    isLoadingTraining,
-    isLoadingAssignments,
-    isTeacherLoading,
-    isResolvingCode,
-    submitCode,
-    teacher,
-  ])
 
   const prewarmLessonManifest = useCallback(async (lessonId: number) => {
     if (!lessonId || prewarmedLessonIdsRef.current.has(lessonId)) return
@@ -490,40 +444,26 @@ export default function TrainingPage() {
     return <AssignmentsPage />
   }
 
-  // Show skeleton while loading - check ALL conditions
-  if (
-    isLoadingTraining ||
-    isLoadingAssignments ||
-    isTeacherLoading ||
-    isResolvingCode ||
-    !submitCode ||  // Still resolving code
-    (submitCode && !teacher && !isLoadingTeacher) ||  // Waiting for teacher data
-    !isMounted  // Prevent content flash on initial render
-  ) {
+  if (isAuthLoading || isTeacherLoading || isResolvingCode || isLoadingTeacher ||
+      (!awaitingProfile && user?.email && !submitCode && !hasAutoSearched) ||
+      isLoadingTraining || isLoadingAssignments) {
     return <PageSkeleton variant="grid" itemCount={12} showHeader={true} />
   }
 
-  // localStorage guard modal
-  if (missingProfile) {
+  if (!(awaitingProfile && submitCode) && (!teacher || (requiresProfile && !teacherProfile))) {
     return (
-      <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center bg-black/50 backdrop-blur-sm">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4 text-center">
-          <div className="text-4xl mb-4">⚠️</div>
-          <h2 className="text-lg font-bold text-slate-800 mb-2">
-            Chưa đồng bộ được thông tin
-          </h2>
-          <p className="text-slate-500 text-sm mb-6">
-            Không tải được thông tin giáo viên. Vui lòng tải lại dữ liệu rồi
-            thử lại.
+      <PageContainer title="Đào Tạo Nâng Cao">
+        <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold">{awaitingProfile ? 'Đang chờ đồng bộ hồ sơ giáo viên' : 'Chưa tải được hồ sơ giáo viên'}</h2>
+          <p className="mt-2 text-sm text-gray-600">
+            {awaitingProfile ? 'Vui lòng đăng nhập lại để xác minh email.' : 'Vui lòng kiểm tra lại để tải danh sách bài học của bạn.'}
           </p>
-          <button
-            onClick={handleRetryProfile}
-            className="w-full bg-[#a1001f] text-white font-semibold py-2.5 rounded-xl hover:bg-[#80001a] transition-colors"
-          >
-            Tải lại dữ liệu
-          </button>
+          <button type="button" className="mt-4 text-sm font-semibold text-[#a1001f]" onClick={() => {
+            void Promise.allSettled([refreshProfile(), retryTeacher()])
+            if (!submitCode) setHasAutoSearched(false)
+          }}>Kiểm tra lại</button>
         </div>
-      </div>
+      </PageContainer>
     )
   }
 

@@ -1,10 +1,10 @@
 import pool from '@/lib/db';
 import { requireBearerAdminOrSuperMutation } from '@/lib/auth-server';
 import {
-  rejectIfDatasourceLookupForbidden,
+  rejectIfTrainingLookupForbidden,
   requireBearerSession,
 } from '@/lib/datasource-api-auth';
-import { resolveTrainingTeacherCode } from '@/lib/training-teacher-code';
+import { pendingTrainingCode, resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
 import {
   effectiveCompletionForGroupedLesson,
   type TrainingVideoScoreRow,
@@ -43,7 +43,13 @@ export async function GET(request: NextRequest) {
     const video_id = searchParams.get('video_id');
     const assignment_context = searchParams.get('assignment_context');
     // Normalize teacher_code/candidate_code: lowercase + trim to avoid case mismatch
-    const teacher_code = (
+    const self = searchParams.get('self')
+    if (self !== null && (!self || self !== auth.sessionEmail.trim().toLowerCase())) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    const stats = self ? await trainingStatsByEmail(pool, self) : undefined
+    const ownCode = String(stats?.teacher_code ?? (self ? pendingTrainingCode(self) : '')).trim().toLowerCase()
+    const teacher_code = self ? ownCode : (
       searchParams.get('candidate_code') ||
       searchParams.get('learner_code') ||
       searchParams.get('teacher_code') ||
@@ -52,8 +58,10 @@ export async function GET(request: NextRequest) {
     // status column đã bị xóa (migration V42) — không dùng nữa
 
     let allTeacherCodes: string[] = [];
-    if (teacher_code) {
-      const denied = await rejectIfDatasourceLookupForbidden(
+    if (self) {
+      allTeacherCodes = ownCode ? [ownCode] : []
+    } else if (teacher_code) {
+      const denied = await rejectIfTrainingLookupForbidden(
         auth.sessionEmail,
         Boolean(auth.resolvedAccess.isAdmin),
         '',
@@ -62,7 +70,7 @@ export async function GET(request: NextRequest) {
       if (denied) return denied;
 
       allTeacherCodes = (
-        await resolveTrainingTeacherCode(pool, teacher_code)
+        await resolveTrainingTeacherCode(pool, teacher_code, auth.sessionEmail)
       ).aliases;
     }
 

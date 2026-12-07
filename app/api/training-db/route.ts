@@ -1,5 +1,5 @@
 import {
-  rejectIfDatasourceLookupForbidden,
+  rejectIfTrainingLookupForbidden,
   requireBearerSession,
 } from '@/lib/datasource-api-auth';
 import { withApiProtection } from '@/lib/api-protection';
@@ -11,7 +11,7 @@ import {
   lessonDurationSecondsFromSegments,
   mergedWatchSecondsForVideoIds,
 } from '@/lib/training-effective-video-completion';
-import { resolveTrainingTeacherCode } from '@/lib/training-teacher-code';
+import { pendingTrainingCode, resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const GET = withApiProtection(async (request: NextRequest) => {
@@ -20,15 +20,21 @@ export const GET = withApiProtection(async (request: NextRequest) => {
     if (!auth.ok) return auth.response;
 
     const searchParams = request.nextUrl.searchParams;
-    const teacherCode = (searchParams.get('code') || '').toLowerCase().trim();
+    const self = searchParams.get('self')
+    if (self !== null && (!self || self !== auth.sessionEmail.trim().toLowerCase())) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    const stats = self ? await trainingStatsByEmail(pool, self) : undefined
+    const ownCode = String(stats?.teacher_code ?? (self ? pendingTrainingCode(self) : '')).trim().toLowerCase()
+    const teacherCode = self ? ownCode : (searchParams.get('code') || '').toLowerCase().trim();
 
     console.log('[Training DB API] Fetching data for teacher code:', teacherCode);
 
-    if (!teacherCode) {
+    if (!self && !teacherCode) {
       return NextResponse.json({ error: 'Teacher code is required' }, { status: 400 });
     }
 
-    const denied = await rejectIfDatasourceLookupForbidden(
+    const denied = self ? null : await rejectIfTrainingLookupForbidden(
       auth.sessionEmail,
       auth.privileged,
       '',
@@ -37,7 +43,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
     if (denied) return denied;
 
     const { canonicalCode, aliases: allTeacherCodes } =
-      await resolveTrainingTeacherCode(pool, teacherCode);
+      self ? { canonicalCode: ownCode, aliases: ownCode ? [ownCode] : [] } : await resolveTrainingTeacherCode(pool, teacherCode, auth.sessionEmail);
 
     // Fetch teacher stats - auto-create if not exists, but always enrich from teachers table when possible.
     const teacherInfoQuery = `
@@ -51,7 +57,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       WHERE LOWER(TRIM(code)) = $1
       LIMIT 1
     `;
-    const teacherInfoResult = await pool.query(teacherInfoQuery, [canonicalCode]);
+    const teacherInfoResult = self ? { rows: [] } : await pool.query(teacherInfoQuery, [canonicalCode]);
     const teacherInfo = teacherInfoResult.rows[0] || null;
 
     const teacherQuery = `
@@ -68,11 +74,11 @@ export const GET = withApiProtection(async (request: NextRequest) => {
         updated_at = CURRENT_TIMESTAMP
       RETURNING *
     `;
-    const teacherResult = await pool.query(teacherQuery, [
+    const teacherResult = self ? { rows: [stats ?? {}] } : await pool.query(teacherQuery, [
       canonicalCode,
       teacherInfo?.full_name || canonicalCode,
       teacherInfo?.username || null,
-      teacherInfo?.work_email || '',
+      teacherInfo?.work_email || (canonicalCode.startsWith('@tps:') ? auth.sessionEmail : ''),
       teacherInfo?.center || null,
       teacherInfo?.teaching_block || null,
     ]);

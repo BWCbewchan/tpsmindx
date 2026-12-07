@@ -13,8 +13,8 @@ export const POST = withApiProtection(async (request: NextRequest) => {
     return NextResponse.json({ success: false }, { status: 403 })
   }
   const result = await linkTeacherProfile(auth.sessionEmail)
-  if (!result.exists) {
+  if (!result.exists && !result.awaitingProfile) {
     return NextResponse.json({ success: false, error: result.error }, { status: result.dbUnavailable ? 503 : 409 })
   }
-  return NextResponse.json({ success: true, importedCode: result.importedCode })
+  return NextResponse.json({ success: true, awaitingProfile: result.awaitingProfile, importedCode: result.importedCode })
 })

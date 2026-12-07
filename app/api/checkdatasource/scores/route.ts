@@ -18,6 +18,15 @@ export const GET = withApiProtection(async (request: NextRequest) => {
 
     const { sessionEmail, privileged } = auth;
 
+    if (request.nextUrl.searchParams.has('self')) {
+      const email = sessionEmail.trim().toLowerCase()
+      if (!email || request.nextUrl.searchParams.get('self') !== email) {
+        return NextResponse.json({ success: false }, { status: 403 })
+      }
+      const scores = await loadTeacherScoresOnly(pool, email, { exactEmail: email })
+      return NextResponse.json({ success: true, ...scores })
+    }
+
     const code = String(request.nextUrl.searchParams.get("code") || "").trim();
     if (!code) {
       return NextResponse.json(

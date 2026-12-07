@@ -1,5 +1,6 @@
 export type TeacherSyncState = {
   importedCode?: string
+  awaitingProfile?: boolean
   foundInDatabase: boolean
   dbUnavailable: boolean
 }
@@ -40,7 +41,7 @@ export function resolveAuthenticatedLanding({
     return '/user/truyenthong'
   }
 
-  if (teacherSync?.foundInDatabase) {
+  if (teacherSync?.foundInDatabase || teacherSync?.awaitingProfile) {
     return '/user/truyenthong'
   }
 

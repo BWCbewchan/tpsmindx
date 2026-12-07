@@ -223,7 +223,8 @@ function collectTeacherCodeAliases(code: string, alternateCodes?: string[]): str
 export async function fetchExpertiseBundleByCode(
   pool: Pool,
   code: string,
-  alternateCodes?: string[]
+  alternateCodes?: string[],
+  exactEmail?: string
 ) {
   const client = await pool.connect();
   try {
@@ -274,11 +275,12 @@ export async function fetchExpertiseBundleByCode(
          AND r.xu_ly_diem IS NOT NULL  -- chỉ lấy bài đã xử lý (đã thi hoặc chờ giải trình)
          AND COALESCE(mh.loai_ky_thi, 'expertise') = 'expertise'  -- CHỈ lấy kiểm tra chuyên sâu, không lấy trải nghiệm
          AND (
-           LOWER(TRIM(COALESCE(r.ma_giao_vien, ''))) = ANY($1::text[])
+           LOWER(TRIM(r.dia_chi_email)) = $2::text
+           OR LOWER(TRIM(COALESCE(r.ma_giao_vien, ''))) = ANY($1::text[])
            OR LOWER(TRIM(SPLIT_PART(COALESCE(r.dia_chi_email, ''), '@', 1))) = ANY($1::text[])
          )
        ORDER BY year DESC, month DESC`,
-      [codeAliases]
+      [exactEmail ? [] : codeAliases, exactEmail ?? null]
     );
 
     console.log('📊 Raw query result rows:', result.rows.length);
@@ -446,7 +448,8 @@ const CSV_URL = process.env.NEXT_PUBLIC_RAWDATA_EXPERIENCE_CSV_URL || "";
 export async function fetchExperienceDbBundleByCode(
   pool: Pool,
   code: string,
-  alternateCodes?: string[]
+  alternateCodes?: string[],
+  exactEmail?: string
 ) {
   const client = await pool.connect();
   try {
@@ -495,11 +498,12 @@ export async function fetchExperienceDbBundleByCode(
          AND r.xu_ly_diem IS NOT NULL
          AND COALESCE(mh.loai_ky_thi, 'expertise') = 'experience'  -- CHỈ lấy kiểm tra trải nghiệm
          AND (
-           LOWER(TRIM(COALESCE(r.ma_giao_vien, ''))) = ANY($1::text[])
+           LOWER(TRIM(r.dia_chi_email)) = $2::text
+           OR LOWER(TRIM(COALESCE(r.ma_giao_vien, ''))) = ANY($1::text[])
            OR LOWER(TRIM(SPLIT_PART(COALESCE(r.dia_chi_email, ''), '@', 1))) = ANY($1::text[])
          )
        ORDER BY year DESC, month DESC`,
-      [codeAliases]
+      [exactEmail ? [] : codeAliases, exactEmail ?? null]
     );
 
     type DbRecord = {
@@ -567,7 +571,7 @@ export async function fetchExperienceDbBundleByCode(
 }
 
 /** Trải nghiệm — cùng logic với /api/rawdata-experience */
-export async function fetchExperienceBundleByCode(code: string) {
+export async function fetchExperienceBundleByCode(code: string, exactEmail?: string) {
   type TestRecord = {
     area: string;
     name: string;
@@ -626,7 +630,7 @@ export async function fetchExperienceBundleByCode(code: string) {
     columns.push(currentColumn);
 
     const teacherCode = columns[4]?.trim().toLowerCase();
-    if (teacherCode !== code.toLowerCase()) continue;
+    if (exactEmail ? columns[2]?.trim().toLowerCase() !== exactEmail : teacherCode !== code.toLowerCase()) continue;
 
     const score = parseFloat(columns[12]?.replace(",", ".") || "0");
     const emailExplanation = columns[13]?.trim() || "";
@@ -752,7 +756,7 @@ export type TeacherProfileBundle = {
 export async function loadTeacherScoresOnly(
   pool: Pool,
   code: string,
-  opts?: { alternateCodes?: string[] }
+  opts?: { alternateCodes?: string[]; exactEmail?: string }
 ) {
   const trimmed = code.trim();
   if (!trimmed) {
@@ -763,9 +767,9 @@ export async function loadTeacherScoresOnly(
   }
   const alt = opts?.alternateCodes?.filter((c) => String(c).trim()) ?? [];
   const [expertise, csvExperience, dbExperience] = await Promise.all([
-    fetchExpertiseBundleByCode(pool, trimmed, alt).catch(() => null),
-    fetchExperienceBundleByCode(trimmed).catch(() => null),
-    fetchExperienceDbBundleByCode(pool, trimmed, alt).catch(() => null),
+    fetchExpertiseBundleByCode(pool, trimmed, alt, opts?.exactEmail).catch(() => null),
+    fetchExperienceBundleByCode(trimmed, opts?.exactEmail).catch(() => null),
+    fetchExperienceDbBundleByCode(pool, trimmed, alt, opts?.exactEmail).catch(() => null),
   ]);
 
   // Merge dữ liệu trải nghiệm từ CSV và DB

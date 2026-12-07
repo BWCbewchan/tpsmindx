@@ -189,7 +189,9 @@ export default function TeacherAssignmentPage() {
   const [trainingLoading, setTrainingLoading] = useState(true)
   const [examLoading, setExamLoading] = useState(true)
   const [error, setError] = useState('')
-  const [teacherCode, setTeacherCode] = useState('')
+  const [examCode, setTeacherCode] = useState('')
+  const teacherCode = teacherProfile?.code?.trim().toLowerCase() ||
+    (user?.teacherSync?.awaitingProfile ? user.email.trim().toLowerCase() : examCode)
   const [activeMainTab, setActiveMainTab] = useQueryState<'available' | 'list' | 'training'>('tab', 'available', { values: ["available","list","training"], history: 'push' })
 
   const [selectedExamMonth, setSelectedExamMonth] = useState('6months')
@@ -377,7 +379,7 @@ export default function TeacherAssignmentPage() {
           return
         }
 
-        if (!teacherProfile) {
+        if (!teacherProfile && !user?.teacherSync?.awaitingProfile) {
           toast.error(
             'Thiếu thông tin giáo viên. Vui lòng tải lại dữ liệu rồi thử lại.',
           )
@@ -388,7 +390,7 @@ export default function TeacherAssignmentPage() {
         // Cơ sở chỉ là metadata để đồng bộ thống kê, không phải điều kiện làm bài.
         // Một số hồ sơ cũ chỉ có branchIn, nên dùng làm fallback khi gửi lên API.
         const teacherBranch =
-          teacherProfile.branchCurrent || teacherProfile.branchIn
+          teacherProfile?.branchCurrent || teacherProfile?.branchIn
 
         // Fetch questions
         const questionsRes = await fetch(
@@ -526,7 +528,7 @@ export default function TeacherAssignmentPage() {
         setTrainingLoading(true)
 
         // 1. Fetch assignments list with teacher_code to get video completion status
-        const response = await fetch(`/api/training-assignments?status=published&teacher_code=${teacherCode}`, { headers: authHeaders(token) })
+        const response = await fetch(`/api/training-assignments?status=published&teacher_code=${encodeURIComponent(teacherCode)}`, { headers: authHeaders(token) })
         const data = await response.json()
 
         if (data.success) {
@@ -537,7 +539,7 @@ export default function TeacherAssignmentPage() {
             try {
               // Fetch only graded/submitted submissions, ordered by created_at DESC
               const subRes = await fetch(
-                `/api/training-submissions?teacher_code=${teacherCode}&status=graded`,
+                `/api/training-submissions?teacher_code=${encodeURIComponent(teacherCode)}&status=graded`,
                 { headers: authHeaders(token) },
               )
               const subData: { success?: boolean; data?: TrainingSubmissionSummary[] } =
@@ -594,6 +596,7 @@ export default function TeacherAssignmentPage() {
         if (!isBackgroundUpdate) setExamLoading(true)
 
         // TeacherProvider already resolved the canonical code before this loader runs.
+        const teacherCode = teacherProfile?.code || examCode || extractCodeFromEmail(user?.email || '') || ''
         const canonicalTeacherCode = teacherCode.trim()
 
         const candidates = new Set<string>()
@@ -642,7 +645,7 @@ export default function TeacherAssignmentPage() {
         if (!isBackgroundUpdate) setExamLoading(false)
       }
     },
-    [teacherCode, user],
+    [teacherProfile?.code, examCode, user],
   )
 
   // Auto-start assignment logic

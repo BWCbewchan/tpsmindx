@@ -1,3 +1,9 @@
+import { createHash } from 'node:crypto'
+
+export function pendingTrainingCode(email: string) {
+  return '@tps:' + createHash('sha256').update(normalizeCode(email)).digest('hex').slice(0, 40)
+}
+
 type Queryable = {
   query: (
     text: string,
@@ -33,15 +39,22 @@ function uniqCodes(values: unknown[]): string[] {
 export async function resolveTrainingTeacherCode(
   db: Queryable,
   rawCode: unknown,
+  sessionEmail?: string,
 ): Promise<TrainingTeacherCodeResolution> {
   const inputCode = normalizeCode(rawCode)
   if (!inputCode) {
     return { canonicalCode: '', aliases: [] }
   }
 
+  if (inputCode.includes('@')) {
+    const canonicalCode = inputCode.startsWith('@tps:') ? inputCode : pendingTrainingCode(inputCode)
+    return { canonicalCode, aliases: [canonicalCode] }
+  }
+
   const result = await db.query(
     `SELECT
        LOWER(TRIM(code)) AS canonical_code,
+       COALESCE(NULLIF(work_email, ''), "Work email") AS full_email,
        LOWER(TRIM(COALESCE(NULLIF(user_name, ''), NULLIF("User name", '')))) AS user_name,
        LOWER(TRIM(SPLIT_PART(COALESCE(NULLIF(work_email, ''), NULLIF("Work email", '')), '@', 1))) AS work_email_prefix
      FROM teachers
@@ -60,8 +73,19 @@ export async function resolveTrainingTeacherCode(
     canonicalCode,
     row?.user_name,
     row?.work_email_prefix,
+    sessionEmail && normalizeCode(row?.full_email) === normalizeCode(sessionEmail)
+      ? pendingTrainingCode(sessionEmail) : undefined,
     inputCode,
   ])
 
   return { canonicalCode, aliases }
+}
+
+export async function trainingStatsByEmail(pool: Queryable, email: string) {
+  const result = await pool.query(
+    'SELECT * FROM training_teacher_stats WHERE lower(trim(work_email)) = $1 LIMIT 2',
+    [email],
+  )
+  if (result.rows.length > 1) throw new Error('Ambiguous training identity')
+  return result.rows[0]
 }

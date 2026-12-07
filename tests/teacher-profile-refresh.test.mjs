@@ -31,7 +31,7 @@ test('ambiguous or malformed source data is rejected instead of overwriting a pr
   assert.throws(() => parseOnboardingCsv('title\nheaders\n"unterminated', email));
 });
 
-function harness({allowed=true, csrf=false, limited=false, row=source, outage=false, exists=true} = {}) {
+function harness({allowed=true, csrf=false, limited=false, row=source, outage=false, linked={exists:true}, exists=true} = {}) {
   const reads=[], writes=[];
   const route = load('../app/api/user/teacher-profile/refresh/route.ts', {
     'next/server': {NextResponse:{json:(body,init)=>({body,status:init?.status||200})}},
@@ -39,6 +39,7 @@ function harness({allowed=true, csrf=false, limited=false, row=source, outage=fa
     '@/lib/datasource-api-auth':{requireBearerSession:async()=>allowed?{ok:true,sessionEmail:email}:{ok:false,response:{status:401}}},
     '@/lib/rate-limit-memory':{rateLimitOr429Async:async()=>limited?{status:429}:null},
     '@/lib/teacher-onboarding-source':{loadTeacherOnboarding:async identity=>{reads.push(identity);if(outage)throw new Error('timeout');return row;}},
+    '@/lib/link-teacher-profile':{linkTeacherProfile:async identity=>{assert.equal(identity,email);return linked;}},
     '@/lib/db':{default:{query:async(sql,values)=>{writes.push({sql,values});return {rows:exists?[{code:'GV01',updated_at:'2026-10-28'}]:[]};}}},
   });
   return {reads,writes,run:()=>route.POST({json:async()=>({userEmail:'victim@example.test',onboardingData:{Rank:'Fake'}})})};
@@ -81,7 +82,15 @@ test('blank source fields preserve current profile values and are excluded from 
   assert.equal('Teacher point' in snapshot,false);
   assert.equal(snapshot.Rank,'Level 2');
 });
-test('refresh does not create a teacher record if onboarding has not completed', async () => {
-  const h=harness({exists:false});assert.equal((await h.run()).status,404);
-  assert.ok(h.writes.every(w=>!w.sql.includes('INSERT')));
+test('refresh updates a newly linked profile in the same request', async () => {
+  const h=harness({linked:{exists:true, importedCode:'GV01'}});
+  assert.equal((await h.run()).status,200);
+  assert.equal(h.writes.length,1);
+});
+test('identity conflict or pending source stops the refresh before the update', async () => {
+  for (const [linked,status] of [[{exists:false,error:'Conflict'},409],[{exists:false,awaitingProfile:true},422],[{exists:false,dbUnavailable:true},503]]) {
+    const h=harness({linked});
+    assert.equal((await h.run()).status,status);
+    assert.equal(h.writes.length,0);
+  }
 });

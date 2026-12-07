@@ -5,18 +5,16 @@ import { linkTeacherProfile } from '@/lib/link-teacher-profile'
  * ═══════════════════════════════════════════════════════════════════════
  *
  * ## LUỒNG XÁC THỰC
- *   1. Kiểm tra IP bị block (brute force guard)
- *   2. Rate limiting: 40 req/phút mỗi IP
- *   3. Tra cứu user trong bảng `app_users` theo email hoặc username
- *   4. Thử mật khẩu TPS nếu có; Firebase fallback nếu mật khẩu TPS không khớp
- *   5. So sánh password với bcrypt hash
- *   6. Ký JWT (HS256, 30 ngày) và set httpOnly cookie
- *   7. Ghi audit log (login_success / login_failed)
+ *   1. Rate limiting: 40 req/phút mỗi IP
+ *   2. Tra cứu user trong bảng `app_users` theo email hoặc username
+ *   3. Thử mật khẩu TPS nếu có; Firebase fallback nếu mật khẩu TPS không khớp
+ *   4. So sánh password với bcrypt hash
+ *   5. Ký JWT (HS256, 30 ngày) và set httpOnly cookie
+ *   6. Ghi audit log (login_success / login_failed)
  *
  * ## BẢO MẬT
  *   - SELECT chỉ các cột cần thiết (không SELECT *) — tránh làm rò rỉ
  *     password_hash vào các biến không cần thiết
- *   - `checkAndRecordThreat`: tăng điểm threat score sau mỗi lần thất bại
  *   - `logLoginSuccess/Failed`: ghi audit log với IP, user-agent
  *   - JWT không chứa password_hash hay thông tin nhạy cảm
  *   - Cookie: httpOnly=true, secure=true (production), sameSite='lax'
@@ -29,7 +27,6 @@ import { setSessionCookieOnResponse } from '@/lib/session-cookie';
 import { logLoginFailed, logLoginSuccess } from '@/lib/audit-logger';
 import { filterManagementPermissions } from '@/lib/admin-permission-routes';
 import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
-import { checkAndRecordThreat, isIpBlocked } from '@/lib/brute-force-guard';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { NextRequest, NextResponse } from 'next/server';
@@ -40,15 +37,6 @@ export async function POST(request: NextRequest) {
   const endpoint  = 'POST /api/app-auth/login';
 
   try {
-    // ── Kiểm tra IP có đang bị block do brute force không ──
-    const blockStatus = await isIpBlocked(ip);
-    if (blockStatus.blocked) {
-      return NextResponse.json(
-        { error: 'Quá nhiều lần thử đăng nhập. Vui lòng thử lại sau.' },
-        { status: 429 },
-      );
-    }
-
     const rl = await rateLimitOr429Async(
       `app-auth-login:${ip}`,
       40,
@@ -125,16 +113,7 @@ export async function POST(request: NextRequest) {
     }
     if (!isValidPassword) {
       console.error(`❌ [APP-AUTH LOGIN FAILED] Mật khẩu không chính xác cho tài khoản: "${normalizedInput}" (IP: ${ip})`);
-      // Ghi log thất bại + kiểm tra brute force
       logLoginFailed({ email: normalizedInput, ip, userAgent, reason: 'wrong_password' });
-      const threat = await checkAndRecordThreat(ip, 'LOGIN_FAIL');
-      if (threat.blocked) {
-        console.error(`❌ [APP-AUTH LOGIN FAILED] IP ${ip} bị khóa 30 phút do thử quá nhiều lần.`);
-        return NextResponse.json(
-          { error: `Quá nhiều lần thử. IP bị block 30 phút.` },
-          { status: 429 },
-        );
-      }
       return NextResponse.json({ error: 'Email hoặc mật khẩu không chính xác' }, { status: 401 });
     }
 

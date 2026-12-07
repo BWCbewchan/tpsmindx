@@ -1,7 +1,6 @@
 import { linkTeacherProfile } from '@/lib/link-teacher-profile'
 import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { logLoginFailed, logLoginSuccess } from '@/lib/audit-logger';
-import { checkAndRecordThreat, isIpBlocked } from '@/lib/brute-force-guard';
 import pool from '@/lib/db';
 
 import { getJwtSecret } from '@/lib/jwt-secret';
@@ -45,14 +44,6 @@ export async function POST(request: NextRequest) {
   const userAgent = request.headers.get('user-agent') ?? '';
 
   try {
-    const blockStatus = await isIpBlocked(ip);
-    if (blockStatus.blocked) {
-      return NextResponse.json(
-        { error: 'Quá nhiều lần thử đăng nhập. Vui lòng thử lại sau.' },
-        { status: 429 },
-      );
-    }
-
     const rl = await rateLimitOr429Async(
       `auth-login:${ip}`,
       40,
@@ -138,14 +129,6 @@ export async function POST(request: NextRequest) {
         reason: lastError || 'firebase_login_failed',
       });
 
-      const threat = await checkAndRecordThreat(ip, 'LOGIN_FAIL');
-      if (threat.blocked) {
-        console.error(`❌ [FIREBASE LOGIN FAILED] IP ${ip} bị khóa do thử quá nhiều lần.`);
-        return NextResponse.json(
-          { error: 'Quá nhiều lần thử. IP bị block tạm thời.' },
-          { status: 429 },
-        );
-      }
 
       return NextResponse.json({ error: errorMessage }, { status: 401 });
     }

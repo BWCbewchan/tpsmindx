@@ -84,7 +84,7 @@ export default function AppLayout({
       !user.isAdmin &&
       pathname.startsWith('/user') &&
       user.teacherSync &&
-      !user.teacherSync.foundInDatabase,
+      !user.teacherSync.foundInDatabase && !user.teacherSync.awaitingProfile,
   )
 
   const needsTeacherDbCheck = useMemo(() => {
@@ -129,10 +129,15 @@ export default function AppLayout({
         )
         const data = ((await parseJsonSafe(res)) ?? {}) as {
           success?: boolean
+          awaitingProfile?: boolean
           exists?: boolean
           dbUnavailable?: boolean
         }
         if (cancelled) return
+        if (res.ok && data.success && data.awaitingProfile) {
+          setTeacherGateBlocking(false)
+          return
+        }
         if (res.ok && data.success && data.exists === true) {
           try {
             localStorage.setItem(PROFILE_CHECK_DONE_EMAIL_KEY, cur)
@@ -368,6 +373,7 @@ export default function AppLayout({
         )
         const data = ((await parseJsonSafe(response)) ?? {}) as {
           success?: boolean
+          awaitingProfile?: boolean
           exists?: boolean
           dbUnavailable?: boolean
         }
@@ -375,6 +381,7 @@ export default function AppLayout({
           response.ok &&
           data.success &&
           data.exists === false &&
+          !data.awaitingProfile &&
           !data.dbUnavailable
         ) {
           localStorage.removeItem(PROFILE_CHECK_DONE_EMAIL_KEY)

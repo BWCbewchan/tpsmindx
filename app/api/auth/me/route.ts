@@ -69,6 +69,7 @@ export async function GET(request: NextRequest) {
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,
+            awaitingProfile: teacherSync.awaitingProfile,
             dbUnavailable: teacherSync.dbUnavailable,
           }
         : undefined,

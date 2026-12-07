@@ -439,6 +439,8 @@ const PROFILE_FIELDS: {
   { key: 'full_name', label: 'Họ và tên', icon: 'user' },
   { key: 'user_name', label: 'Tên người dùng (Username)', icon: 'user' },
   { key: 'work_email', label: 'Email (MindX)', icon: 'mail' },
+  { key: 'login_email', label: 'Email đăng nhập', icon: 'mail' },
+  { key: 'account_role', label: 'Vai trò tài khoản', icon: 'shield' },
   { key: 'personal_email', label: 'Email (Cá nhân)', icon: 'mail' },
   {
     key: 'phone_number',
@@ -682,7 +684,7 @@ function AvailabilitySkeleton() {
 }
 
 export default function Page1() {
-  const { user, token } = useAuth()
+  const { user, token, updateUser } = useAuth()
   const { refreshProfile } = useTeacher()
   const [updatingProfile, setUpdatingProfile] = useState(false)
   const profileRefreshLock = useRef(false)
@@ -871,7 +873,10 @@ export default function Page1() {
       .trim()
   }, [profileBundle])
 
-  const scoresUrl =
+  const selfQuery = !isLoadingProfile && !teacherLmsCode && user?.email && user.teacherSync?.awaitingProfile
+    ? 'self=' + encodeURIComponent(user.email.trim().toLowerCase())
+    : null
+  const scoresUrl = selfQuery ? '/api/checkdatasource/scores?' + selfQuery :
     !isLoadingProfile &&
     user?.email &&
     profileBundle &&
@@ -898,7 +903,7 @@ export default function Page1() {
     refreshInterval: 0,
   })
 
-  const advancedTrainingUrl =
+  const advancedTrainingUrl = selfQuery ? "/api/training-db?" + selfQuery :
     !isLoadingProfile &&
     user?.email &&
     profileBundle &&
@@ -918,7 +923,7 @@ export default function Page1() {
     shouldRetryOnError: false,
   })
 
-  const trainingAssignmentsUrl =
+  const trainingAssignmentsUrl = selfQuery ? "/api/training-assignments?" + selfQuery :
     advancedTrainingUrl && teacherLmsCode
       ? `/api/training-assignments?teacher_code=${encodeURIComponent(
           teacherLmsCode,
@@ -938,7 +943,7 @@ export default function Page1() {
     )
 
   const mergedProfileBundle = useMemo(() => {
-    if (!profileBundle) return undefined
+    if (!profileBundle) return scoresBundle?.success ? scoresBundle : undefined
     
     const s = scoresBundle as
       | { success?: boolean; expertise?: unknown; experience?: unknown }
@@ -1035,7 +1040,7 @@ export default function Page1() {
       !isLoadingProfile &&
       bundle !== undefined &&
       bundle !== null &&
-      (!teacherLmsCode || !isLoadingScores)
+      !isLoadingScores
     const isLoadingTraining =
       isLoadingProfile ||
       Boolean(advancedTrainingUrl && isLoadingAdvancedTraining)
@@ -1776,6 +1781,9 @@ export default function Page1() {
       const result = await response.json()
       if (!response.ok || !result.success) throw new Error(result.error || 'Không thể cập nhật thông tin')
       persisted = true
+      if (user.teacherSync?.awaitingProfile && token) {
+        updateUser({ ...user, teacherSync: { foundInDatabase: true, dbUnavailable: false } }, token)
+      }
       dataCache.clear()
       await mutateProfile()
       await Promise.allSettled([refreshProfile(), ...(scoresUrl ? [scoresMutate()] : [])])
@@ -1792,6 +1800,15 @@ export default function Page1() {
   if (isLoadingProfile && !teacher) {
     return <PageSkeleton variant="default" itemCount={6} showHeader={true} />
   }
+
+  const awaitingProfile = !teacher && user?.teacherSync?.awaitingProfile
+  const profileName = teacher?.name || user?.displayName || 'Giáo viên'
+  const profileValues: Record<string, unknown> = dbRow ?? {
+    full_name: user?.displayName,
+    login_email: user?.email,
+    account_role: 'Giáo viên',
+  }
+  const pendingNotice = 'Thông tin giảng dạy sẽ được bổ sung sau khi đồng bộ bảng công đầu tiên. Bạn có thể xem điểm kiểm tra và đào tạo nâng cao bên dưới.'
 
   return (
     <PageLayout maxWidth="7xl" padding="md">
@@ -1842,7 +1859,7 @@ export default function Page1() {
         )}
 
         {/* Empty State — chưa có GV (kể cả sau khi tải theo email) */}
-        {!submitCode && !teacher && !error && (
+        {!user?.teacherSync?.awaitingProfile && !submitCode && !teacher && !error && (
           <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 sm:p-12 text-center">
             <div className="flex flex-col items-center gap-3">
               <div className="w-16 h-16 bg-white border-2 border-gray-200 rounded-full flex items-center justify-center">
@@ -1860,7 +1877,7 @@ export default function Page1() {
         )}
 
         {/* Teacher Profile — unified from DB */}
-        {teacher && dbRow && (
+        {((teacher && dbRow) || awaitingProfile) && (
           <div
             className="border border-gray-200 rounded-xl overflow-hidden animate-fadeIn"
             style={{ animationDelay: '0.1s' }}
@@ -1869,13 +1886,13 @@ export default function Page1() {
             <div className="bg-[#a1001f] text-white p-3 sm:p-4">
               <div className="flex items-center gap-2 sm:gap-3">
                 <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-full bg-white text-[#a1001f] flex items-center justify-center font-bold text-base sm:text-lg shrink-0">
-                  {teacher.name.split(' ').pop()?.charAt(0)}
+                  {profileName.split(' ').pop()?.charAt(0)}
                 </div>
                 <div className="min-w-0 flex-1">
                   <h2 className="text-base sm:text-lg font-bold break-words text-pretty leading-snug">
-                    {teacher.name}
+                    {profileName}
                   </h2>
-                  <p className="text-xs opacity-90">{teacher.code}</p>
+                  <p className="text-xs opacity-90">{teacher?.code || 'Giáo viên'}</p>
                 </div>
               </div>
             </div>
@@ -1921,12 +1938,18 @@ export default function Page1() {
               </div>
             </div>
 
+            {awaitingProfile && (
+              <p className="flex items-start gap-2 px-3 py-2 text-xs text-gray-600 sm:px-4">
+                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {pendingNotice}
+              </p>
+            )}
             {teacherInfoTab === 'profile' ? (
               <div className="p-3 sm:p-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3">
                   {PROFILE_FIELDS.map(
                     ({ key, label, icon, format, sensitive }) => {
-                      const raw = dbRow[key]
+                      const raw = profileValues[key]
                       if (
                         raw == null ||
                         String(raw).trim() === '' ||
@@ -1949,7 +1972,7 @@ export default function Page1() {
                   )}
                 </div>
               </div>
-            ) : teacherInfoTab === 'portfolio' ? (
+            ) : !teacher || !dbRow ? null : teacherInfoTab === 'portfolio' ? (
               <TeacherPortfolioTab teacher={teacher} />
             ) : teacherInfoTab === 'checkCong' ? (
               <div className="space-y-4 p-3 sm:p-4">
@@ -2574,12 +2597,10 @@ export default function Page1() {
         )}
 
         {/* Score Summary */}
-        {teacher &&
+        {(teacher || awaitingProfile) &&
           (isLoadingScores ? (
             <ScoreSummarySkeleton />
-          ) :
-            scoresLoaded &&
-            (expertiseData.length > 0 || experienceData.length > 0) && (
+          ) : (
             <div
               className="border border-gray-200 rounded-xl p-3 sm:p-4 animate-fadeIn bg-white"
               style={{ animationDelay: '0.2s' }}
@@ -2624,7 +2645,7 @@ export default function Page1() {
                     Chuyên môn
                   </label>
                   <div className="px-4 py-2 bg-[#a1001f] text-white rounded-lg text-center">
-                    <span className="text-lg font-bold">{expertiseScore}</span>
+                    <span className="text-lg font-bold">{expertiseData.length ? expertiseScore : 'N/A'}</span>
                   </div>
                 </div>
 
@@ -2633,7 +2654,7 @@ export default function Page1() {
                     Quy trình & Kỹ năng trải nghiệm
                   </label>
                   <div className="px-4 py-2 bg-[#a1001f] text-white rounded-lg text-center">
-                    <span className="text-lg font-bold">{experienceScore}</span>
+                    <span className="text-lg font-bold">{experienceData.length ? experienceScore : 'N/A'}</span>
                   </div>
                 </div>
               </div>
@@ -2641,7 +2662,7 @@ export default function Page1() {
           ))}
 
         {/* Monthly Metrics */}
-        {teacher && (
+        {(teacher || awaitingProfile) && (
           <div
             className="border border-gray-200 rounded-xl overflow-hidden mt-3 sm:mt-4 animate-fadeIn bg-white"
             style={{ animationDelay: '0.3s' }}
@@ -2670,11 +2691,6 @@ export default function Page1() {
             <div className="p-2 sm:p-4 overflow-x-auto -mx-2 sm:mx-0">
               {isLoadingScores ? (
                 <MonthlyMetricsSkeleton />
-              ) : expertiseData.length === 0 && experienceData.length === 0 ? (
-                /* No Data Message */
-                <div className="text-center py-8 text-gray-500">
-                  <p className="text-sm">Chưa có dữ liệu điểm số</p>
-                </div>
               ) : (
                 /* Actual Table */
                 <div className="flex flex-col gap-6">
@@ -2724,7 +2740,7 @@ export default function Page1() {
                                   month,
                                 )
                                 const isActual = actualScore !== 'N/A'
-                                const displayScore = isActual
+                                const displayScore = isActual || !expertiseData.length
                                   ? actualScore
                                   : computeCycleScore(
                                       expertiseData as MonthlyAverage[],
@@ -2796,7 +2812,7 @@ export default function Page1() {
                                   month,
                                 )
                                 const isActual = actualScore !== 'N/A'
-                                const displayScore = isActual
+                                const displayScore = isActual || !experienceData.length
                                   ? actualScore
                                   : computeCycleScore(
                                       experienceData as MonthlyAverage[],
@@ -2889,7 +2905,7 @@ export default function Page1() {
         )}
 
         {/* Advanced Training Section */}
-        {teacher && (
+        {(teacher || awaitingProfile) && (
           <div
             className="border border-gray-200 rounded-xl overflow-hidden mt-3 sm:mt-4 animate-fadeIn bg-white"
             style={{ animationDelay: '0.3s' }}

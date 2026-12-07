@@ -200,6 +200,7 @@ export async function POST(request: NextRequest) {
       teacherSync: teacherSync
         ? {
             foundInDatabase: teacherSync.exists,
+            awaitingProfile: teacherSync.awaitingProfile,
             importedCode: teacherSync.importedCode,
             dbUnavailable: teacherSync.dbUnavailable,
           }

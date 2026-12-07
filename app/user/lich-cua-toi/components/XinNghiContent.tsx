@@ -1067,11 +1067,12 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
 
     try {
       const parsed = JSON.parse(saved)
+      if (!user?.email || parsed.email?.trim().toLowerCase() !== user.email.trim().toLowerCase()) return
       setFormData((prev) => ({ ...prev, ...parsed }))
     } catch (error) {
       console.error('Error loading leave request cache', error)
     }
-  }, [])
+  }, [user?.email])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -1126,7 +1127,8 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     if (!teacherProfile) {
       setFormData((prev) => ({
         ...prev,
-        email: prev.email || user?.email || '',
+        teacher_name: user?.displayName || prev.teacher_name,
+        email: user?.email || prev.email || '',
       }))
       return
     }
@@ -1168,7 +1170,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
 
       return updated
     })
-  }, [campusSelectionOptions, teacherProfile, user?.email])
+  }, [campusSelectionOptions, teacherProfile, user?.email, user?.displayName])
 
   const handleCampusSelect = (campus: string) => {
     setFormData((prev) => {

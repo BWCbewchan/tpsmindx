@@ -1,3 +1,4 @@
+import { pendingTrainingCode } from './training-teacher-code'
 import {
   resolveAppUserAccessForEmail,
   type AppUserAccess,
@@ -369,4 +370,17 @@ export async function rejectIfAnyTeacherCodeForbidden(
     if (denied) return denied
   }
   return null
+}
+
+export async function rejectIfTrainingLookupForbidden(
+  sessionEmail: string, privileged: boolean, email: string, code: string,
+) {
+  const target = code.trim().toLowerCase()
+  if (!target.includes('@')) {
+    return rejectIfDatasourceLookupForbidden(sessionEmail, privileged, email, code)
+  }
+  const owner = sessionEmail.trim().toLowerCase()
+  if (owner.includes('@') && !owner.endsWith('@candidate.local') &&
+      (target === owner || target === pendingTrainingCode(owner))) return null
+  return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 }

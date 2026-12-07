@@ -19,7 +19,7 @@ const hcOperationsAccess = loadModule('../lib/hc-operations-access.ts');
 const lectureReviewCalendarAccess = loadModule('../lib/lecture-review-calendar-access.ts', {
   '@/lib/hc-operations-access': hcOperationsAccess,
 });
-const { getFilteredAdminMenuItems, checkHrefPermission } = loadModule('../lib/menu-permissions.ts', {
+const { getFilteredAdminMenuItems, checkHrefPermission, canAccessK12LeaderDocs } = loadModule('../lib/menu-permissions.ts', {
   '@/lib/admin-permission-routes': adminPermissionRoutes,
   '@/lib/hc-operations-access': hcOperationsAccess,
   '@/lib/lecture-review-calendar-access': lectureReviewCalendarAccess,
@@ -207,4 +207,106 @@ test('teacher evaluation catalog migrations never auto-grant user or role permis
     assert.match(sql, /INSERT INTO app_screens/i);
     assert.doesNotMatch(sql, /INSERT INTO (?:app_permissions|role_permissions)/i);
   }
+});
+
+test('leader procedure docs move to manager sidebar and deny teachers, candidates, and ungranted accounts', () => {
+  const teacher = { email: 'gv@mindx.edu.vn', role: 'teacher', isAdmin: false, isActive: true, permissions: [], userRoles: [] };
+  const candidate = { email: 'candidate-12@candidate.local', role: 'candidate', isActive: true, permissions: [], userRoles: [] };
+  const inactiveLeader = { email: 'lead@mindx.edu.vn', role: 'manager', isActive: false, permissions: [], userRoles: ['LEADER'] };
+  const hrWithoutGrant = { email: 'hr@mindx.edu.vn', role: 'hr', isAdmin: true, isActive: true, permissions: ['/admin/hr-candidates'], userRoles: ['HR'] };
+  const hcAccount = { email: 'hc@mindx.edu.vn', role: 'manager', isAdmin: true, isActive: true, permissions: ['/admin/page2'], userRoles: ['HC'] };
+  const manager = { email: 'ql@mindx.edu.vn', role: 'manager', isAdmin: true, isActive: true, permissions: [], userRoles: [] };
+  const te = { email: 'te@mindx.edu.vn', role: 'teacher', isAdmin: true, isActive: true, permissions: [], userRoles: ['TE'] };
+  const tegl = { email: 'tegl@mindx.edu.vn', role: 'teacher', isAdmin: true, isActive: true, permissions: [], userRoles: ['TEGL'] };
+  const grantedUser = { email: 'special@mindx.edu.vn', role: 'hr', isAdmin: true, isActive: true, permissions: ['/admin/quy-trinh-quy-dinh-leader'], userRoles: [] };
+
+  const adminDocsMenu = [
+    {
+      label: 'Tài liệu nội bộ',
+      submenu: [
+        {
+          label: 'Quy Trình, Quy Định K12 Teaching - Leader/TE/TC',
+          submenu: [
+            { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu' },
+            { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  // Teacher /user route is closed; only teacher docs remain available on /user.
+  assert.equal(checkHrefPermission('/user/quy-trinh-quy-dinh-leader', teacher), false);
+  assert.equal(checkHrefPermission('/user/quy-trinh-quy-dinh-leader', te), false);
+  assert.equal(checkHrefPermission('/user/quy-trinh-quy-dinh', teacher), true);
+
+  // Denied users cannot view or find Leader docs in manager navigation.
+  for (const denied of [teacher, candidate, inactiveLeader, hrWithoutGrant, hcAccount]) {
+    assert.equal(canAccessK12LeaderDocs(denied), false);
+    assert.equal(checkHrefPermission('/admin/quy-trinh-quy-dinh-leader', denied), false);
+    assert.equal(getFilteredAdminMenuItems(adminDocsMenu, denied).length, 0);
+  }
+
+  // Authorized managers/leaders see "Xem Tài Liệu" under Leader/TE/TC in manager sidebar, without "Quản Lý Tài Liệu".
+  for (const allowed of [manager, te, tegl, grantedUser]) {
+    assert.equal(canAccessK12LeaderDocs(allowed), true);
+    assert.equal(checkHrefPermission('/admin/quy-trinh-quy-dinh-leader', allowed), true);
+    assert.equal(checkHrefPermission('/admin/quy-trinh-quy-dinh-leader/manage', allowed), false);
+    const filtered = getFilteredAdminMenuItems(adminDocsMenu, allowed);
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].submenu[0].label, 'Quy Trình, Quy Định K12 Teaching - Leader/TE/TC');
+    assert.deepEqual(
+      Array.from(filtered[0].submenu[0].submenu, (item) => item.href),
+      ['/admin/quy-trinh-quy-dinh-leader'],
+    );
+  }
+});
+
+test('manager sidebar exposes both K12 Teaching and Leader docs (with view + manage for super_admin) while teacher sidebar keeps only K12 docs', () => {
+  const sidebarSource = fs.readFileSync(new URL('../components/sidebar.tsx', import.meta.url), 'utf8');
+  const dockSource = fs.readFileSync(new URL('../components/dock-nav.tsx', import.meta.url), 'utf8');
+
+  for (const source of [sidebarSource, dockSource]) {
+    assert.match(source, /href:\s*['"]\/admin\/page2['"]/);
+    assert.match(source, /href:\s*['"]\/admin\/page2\/manage['"]/);
+    assert.match(source, /href:\s*['"]\/admin\/quy-trinh-quy-dinh-leader['"]/);
+    assert.match(source, /href:\s*['"]\/admin\/quy-trinh-quy-dinh-leader\/manage['"]/);
+    assert.doesNotMatch(source, /href:\s*['"]\/user\/quy-trinh-quy-dinh-leader['"]/);
+    assert.match(source, /href:\s*['"]\/user\/quy-trinh-quy-dinh['"]/);
+  }
+
+  const superAdmin = { email: 'sa@mindx.edu.vn', role: 'super_admin', isAdmin: true, isActive: true, permissions: [], userRoles: [] };
+  const managerDocsMenu = [
+    {
+      label: 'Tài liệu nội bộ',
+      submenu: [
+        {
+          label: 'Quy Trình, Quy Định (K12 Teaching)',
+          submenu: [
+            { href: '/admin/page2', label: 'Xem Tài Liệu K12' },
+            { href: '/admin/page2/manage', label: 'Quản Lý Tài Liệu K12' },
+          ],
+        },
+        {
+          label: 'Quy Trình, Quy Định (Leader/TE/TC)',
+          submenu: [
+            { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu Leader/TE/TC' },
+            { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu Leader/TE/TC' },
+          ],
+        },
+      ],
+    },
+  ];
+  const filteredForSuperAdmin = getFilteredAdminMenuItems(managerDocsMenu, superAdmin);
+  assert.equal(filteredForSuperAdmin.length, 1);
+  assert.deepEqual(
+    filteredForSuperAdmin[0].submenu.map((group) => ({
+      label: group.label,
+      hrefs: group.submenu.map((item) => item.href),
+    })),
+    [
+      { label: 'Quy Trình, Quy Định (K12 Teaching)', hrefs: ['/admin/page2', '/admin/page2/manage'] },
+      { label: 'Quy Trình, Quy Định (Leader/TE/TC)', hrefs: ['/admin/quy-trinh-quy-dinh-leader', '/admin/quy-trinh-quy-dinh-leader/manage'] },
+    ],
+  );
 });

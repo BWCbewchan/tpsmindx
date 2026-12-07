@@ -7,7 +7,6 @@ import { effectiveLeaderParent, planLeaderMove, planLeaderReorder, type LeaderTr
 import {
   canAccessK12LeaderDocs,
   checkHrefPermission,
-  K12_LEADER_ADMIN_PATH,
   K12_LEADER_MANAGE_PATH,
 } from "@/lib/menu-permissions";
 
@@ -239,8 +238,7 @@ async function ensureLeaderDocsReader(
   if (resolvedAccess) {
     const allowed = includeDraft
       ? resolvedAccess.isActive &&
-        (checkHrefPermission(K12_LEADER_ADMIN_PATH, resolvedAccess) ||
-          checkHrefPermission(K12_LEADER_MANAGE_PATH, resolvedAccess))
+        checkHrefPermission(K12_LEADER_MANAGE_PATH, resolvedAccess)
       : canAccessK12LeaderDocs(resolvedAccess);
 
     if (!allowed) {

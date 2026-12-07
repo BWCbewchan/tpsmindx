@@ -34,7 +34,7 @@ const userSearchItems: SearchItem[] = [
   { label: 'Đào tạo nâng cao', href: '/user/dao-tao-nang-cao', icon: GraduationCap, group: 'Đào tạo & Khảo thí' },
   { label: 'Quản lý kiểm tra', href: '/user/assignments', icon: GraduationCap, group: 'Đào tạo & Khảo thí' },
   { label: 'Giải trình điểm kiểm tra', href: '/user/giaitrinh', icon: GraduationCap, group: 'Đào tạo & Khảo thí' },
-  { label: 'Quy trình & Quy định', href: '/user/quy-trinh-quy-dinh', icon: BookOpen, group: 'Tài liệu nội bộ' },
+  { label: 'Quy trình & Quy định K12', href: '/user/quy-trinh-quy-dinh', icon: BookOpen, group: 'Tài liệu nội bộ' },
   { label: 'Giáo trình trải nghiệm', href: '/user/giao-trinh-trai-nghiem', icon: BookOpen, group: 'Tài liệu nội bộ' },
   { label: 'Giáo trình chuyên môn', href: '/user/giao-trinh-chuyen-mon', icon: BookOpen, group: 'Tài liệu nội bộ' },
   { label: 'Trung tâm phản hồi', href: '/user/quan-ly-phan-hoi', icon: FileText, group: 'Phản hồi' },

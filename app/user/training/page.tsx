@@ -22,7 +22,11 @@ import { BookOpen, Clock, FileText } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
-import AssignmentsPage from '../assignments/page'
+import dynamic from 'next/dynamic'
+
+const AssignmentsPage = dynamic(() => import('../assignments/page'), {
+  loading: () => <PageSkeleton variant="grid" itemCount={3} showHeader />,
+})
 interface TrainingLesson {
   id: number
   name: string
@@ -42,6 +46,85 @@ interface TrainingLesson {
   completion_status?: string
   completed_at?: string
   time_spent_seconds?: number
+}
+
+function videoPoster(video: string) {
+  try {
+    const url = new URL(video)
+    if (url.hostname === 'res.cloudinary.com' && url.pathname.includes('/video/upload/')) {
+      url.pathname = url.pathname.replace('/video/upload/', '/video/upload/so_5,w_400,h_225,c_fill,q_auto,f_auto/').replace(/\.[^/.]+$/, '.jpg')
+      return url.href
+    }
+    const id = url.hostname === 'youtu.be' ? url.pathname.slice(1)
+      : /^(www\.|m\.)?youtube\.com$/.test(url.hostname)
+        ? url.searchParams.get('v') || url.pathname.match(/^\/(?:embed|shorts)\/([^/]+)/)?.[1]
+        : null
+    if (id && /^[\w-]{11}$/.test(id)) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+  } catch {
+    // Relative storage links use the native video preview.
+  }
+  return undefined
+}
+
+// Reuse small previews during client navigation without retaining video elements.
+const frameCache = new Map<string, string>()
+
+function LessonThumbnail({ thumbnail, video, first }: { thumbnail?: string; video?: string; first: boolean }) {
+  const [failedImages, setFailedImages] = useState<string[]>([])
+  const [visible, setVisible] = useState(false)
+  const [videoFailed, setVideoFailed] = useState(false)
+  const frame = useRef<HTMLDivElement>(null)
+  const [captured, setCaptured] = useState(() => video && frameCache.get(video))
+  const image = [thumbnail, video && videoPoster(video), captured].find(url => url && !failedImages.includes(url))
+
+  useEffect(() => {
+    if (image || !video || !frame.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(frame.current)
+    return () => observer.disconnect()
+  }, [image, video])
+
+  return (
+    <div ref={frame} aria-hidden="true" className="flex h-full w-full items-center justify-center bg-rose-50 text-[#a1001f]">
+      {image ? (
+        <img src={image} alt="" loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : "auto"} decoding="async" className="h-full w-full object-cover"
+          onError={() => setFailedImages(previous => [...previous, image])} />
+      ) : visible && video && !videoFailed ? (
+        <video muted playsInline preload="metadata" className="pointer-events-none h-full w-full object-cover"
+          src={video.split('#')[0] + '#t=5'}
+          onLoadedMetadata={event => {
+            const video = event.currentTarget
+            if (Number.isFinite(video.duration) && video.duration <= 5) {
+              video.currentTime = Math.max(0, video.duration - 0.1)
+            }
+          }}
+          onSeeked={event => {
+            const player = event.currentTarget
+            if (!player.videoWidth || !video) return
+            const canvas = document.createElement('canvas')
+            canvas.width = 320
+            canvas.height = Math.max(1, Math.min(640, Math.round(320 * player.videoHeight / player.videoWidth)))
+            const context = canvas.getContext('2d')
+            if (!context) return
+            try {
+              context.drawImage(player, 0, 0, canvas.width, canvas.height)
+              const poster = canvas.toDataURL('image/webp', 0.72)
+              if (frameCache.size >= 32) frameCache.delete(frameCache.keys().next().value!)
+              frameCache.set(video, poster)
+              setCaptured(poster)
+            } catch {
+              // Cross-origin media may be displayed but cannot be copied to canvas.
+            }
+          }}
+          onError={() => setVideoFailed(true)} />
+      ) : <BookOpen className="h-8 w-8" />}
+    </div>
+  )
 }
 
 interface TrainingSubmission {
@@ -124,11 +207,6 @@ export default function TrainingPage() {
   const [fallbackCode, setSubmitCode] = useState('')
   const [hasAutoSearched, setHasAutoSearched] = useState(false)
   const [isResolvingCode, setIsResolvingCode] = useState(false)
-  const prewarmedLessonIdsRef = useRef<Set<number>>(new Set())
-  const prewarmedGroupIdsRef = useRef<Set<string>>(new Set())
-  const prewarmInFlightRef = useRef<Map<string, Promise<void>>>(new Map())
-  const prewarmLastAtRef = useRef<Map<string, number>>(new Map())
-  const prewarmTimerByLessonRef = useRef<Map<number, NodeJS.Timeout>>(new Map())
   const {
     teacherProfile,
     isLoading: isTeacherLoading,
@@ -257,55 +335,22 @@ export default function TrainingPage() {
   // teacher.code (canonical) có thể khác với email prefix nên dùng submitCode để đảm bảo match
   const assignmentsTeacherCode = submitCode || teacher?.code || ''
 
-  // Force-revalidate khi lesson page đã lưu completion (bypass dedupingInterval)
   useEffect(() => {
-    if (!submitCode) return
-
-    const flag = sessionStorage.getItem('training_completion_invalidate')
-    if (!flag) return
-
-    // Xóa flag trước để tránh loop
-    sessionStorage.removeItem('training_completion_invalidate')
-
-    // Force revalidate bypass dedup — truyền undefined data + revalidate: true
-    mutate(`/api/training-db?code=${encodeURIComponent(submitCode)}`, undefined, { revalidate: true })
-    mutate(
-      `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(submitCode)}`,
-      undefined,
-      { revalidate: true },
-    )
-  }, [pathname]) // pathname thay đổi = user vừa navigate về trang này
-
-  // Refetch khi pathname thay đổi (user navigate về /user/dao-tao-nang-cao từ lesson page)
-  useEffect(() => {
-    refetchTrainingData()
-  }, [pathname, refetchTrainingData])
-
-  // Refetch khi tab được focus lại (switch tab, alt-tab, v.v.)
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState !== 'visible') return
-      // Check completion flag khi tab focus lại
-      const flag = sessionStorage.getItem('training_completion_invalidate')
-      if (flag && submitCode) {
-        sessionStorage.removeItem('training_completion_invalidate')
-        mutate(`/api/training-db?code=${encodeURIComponent(submitCode)}`, undefined, { revalidate: true })
-        mutate(
-          `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(submitCode)}`,
-          undefined,
-          { revalidate: true },
-        )
-        return
-      }
+    const refreshAfterCompletion = () => {
+      if (!submitCode || !sessionStorage.getItem('training_completion_invalidate')) return
+      sessionStorage.removeItem('training_completion_invalidate')
       refetchTrainingData()
     }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () =>
-      document.removeEventListener('visibilitychange', handleVisibility)
-  }, [mutate, refetchTrainingData, submitCode, teacherProfile?.code])
+    refreshAfterCompletion()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshAfterCompletion()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [pathname, submitCode, refetchTrainingData])
 
   const { data: trainingData, isLoading: isLoadingTraining } = useSWR<TrainingData>(
-    (teacher || awaitingProfile) && submitCode && user ? `/api/training-db?code=${encodeURIComponent(submitCode)}` : null,
+    !startAssignmentId && (teacher || awaitingProfile) && submitCode && user ? `/api/training-db?code=${encodeURIComponent(submitCode)}` : null,
     secureFetcher,
     {
       revalidateOnFocus: true,
@@ -315,7 +360,7 @@ export default function TrainingPage() {
     },
   )
   const { data: assignmentsData, isLoading: isLoadingAssignments } = useSWR<TrainingAssignmentsResponse>(
-    assignmentsTeacherCode && (teacher || awaitingProfile) && user
+    !startAssignmentId && assignmentsTeacherCode && (teacher || awaitingProfile) && user
       ? `/api/training-assignments?status=published&teacher_code=${encodeURIComponent(assignmentsTeacherCode)}`
       : null,
     secureFetcher,
@@ -333,87 +378,6 @@ export default function TrainingPage() {
     ).length
   }, [trainingData])
 
-  const prewarmLessonManifest = useCallback(async (lessonId: number) => {
-    if (!lessonId || prewarmedLessonIdsRef.current.has(lessonId)) return
-
-    try {
-      const videoRes = await fetch(`/api/training-videos?id=${lessonId}`)
-      const videoData = await videoRes.json()
-
-      if (
-        !videoRes.ok ||
-        !videoData?.success ||
-        !Array.isArray(videoData.data) ||
-        videoData.data.length === 0
-      ) {
-        return
-      }
-
-      const groupId = videoData.data[0]?.video_group_id
-      if (!groupId) {
-        prewarmedLessonIdsRef.current.add(lessonId)
-        return
-      }
-
-      if (prewarmedGroupIdsRef.current.has(groupId)) {
-        prewarmedLessonIdsRef.current.add(lessonId)
-        return
-      }
-
-      const now = Date.now()
-      const lastAt = prewarmLastAtRef.current.get(groupId) || 0
-      if (now - lastAt < 1200) {
-        return
-      }
-      prewarmLastAtRef.current.set(groupId, now)
-
-      const existing = prewarmInFlightRef.current.get(groupId)
-      if (existing) {
-        await existing
-        prewarmedLessonIdsRef.current.add(lessonId)
-        return
-      }
-
-      const task = (async () => {
-        await fetch(`/api/video/${encodeURIComponent(groupId)}`)
-        prewarmedGroupIdsRef.current.add(groupId)
-      })().finally(() => {
-        prewarmInFlightRef.current.delete(groupId)
-      })
-
-      prewarmInFlightRef.current.set(groupId, task)
-      await task
-      prewarmedLessonIdsRef.current.add(lessonId)
-    } catch {
-      // Best-effort only. Playback flow will still work without prewarm.
-    }
-  }, [])
-
-  const schedulePrewarmLessonManifest = useCallback(
-    (lessonId: number) => {
-      const activeTimer = prewarmTimerByLessonRef.current.get(lessonId)
-      if (activeTimer) {
-        clearTimeout(activeTimer)
-      }
-
-      const timer = setTimeout(() => {
-        prewarmLessonManifest(lessonId)
-        prewarmTimerByLessonRef.current.delete(lessonId)
-      }, 180)
-
-      prewarmTimerByLessonRef.current.set(lessonId, timer)
-    },
-    [prewarmLessonManifest],
-  )
-
-  useEffect(() => {
-    const timers = prewarmTimerByLessonRef.current
-    return () => {
-      timers.forEach((timer) => clearTimeout(timer))
-      timers.clear()
-    }
-  }, [])
-
   const handleLessonClick = (lesson: TrainingLesson, index: number) => {
     if (lesson.link) {
       console.log('[Training] Opening lesson:', {
@@ -421,12 +385,6 @@ export default function TrainingPage() {
         name: lesson.name,
         index: index + 1,
       })
-      const activeTimer = prewarmTimerByLessonRef.current.get(lesson.id)
-      if (activeTimer) {
-        clearTimeout(activeTimer)
-        prewarmTimerByLessonRef.current.delete(lesson.id)
-      }
-      prewarmLessonManifest(lesson.id)
       dispatch(
         setVideo({
           id: lesson.id,
@@ -446,7 +404,7 @@ export default function TrainingPage() {
 
   if (isAuthLoading || isTeacherLoading || isResolvingCode || isLoadingTeacher ||
       (!awaitingProfile && user?.email && !submitCode && !hasAutoSearched) ||
-      isLoadingTraining || isLoadingAssignments) {
+      isLoadingTraining || (tab === 'tests' && isLoadingAssignments)) {
     return <PageSkeleton variant="grid" itemCount={12} showHeader={true} />
   }
 
@@ -599,42 +557,17 @@ export default function TrainingPage() {
                                 ? 'border-blue-300 bg-blue-50/30'
                                 : 'border-gray-200'
                             }`}
-                          onMouseEnter={() =>
-                            schedulePrewarmLessonManifest(lesson.id)
-                          }
-                          onFocus={() =>
-                            schedulePrewarmLessonManifest(lesson.id)
-                          }
                           onClick={() => handleLessonClick(lesson, idx)}
                         >
                           {/* Thumbnail */}
                           <div className="relative w-full shrink-0 sm:w-40">
                             <div className="w-full h-40 bg-gray-200 rounded-lg overflow-hidden sm:w-40 sm:h-24">
-                              {lesson.thumbnail_url ? (
-                                <>
-                                  { }
-                                  <img
-                                    src={lesson.thumbnail_url}
-                                    alt={lesson.name}
-                                    className="w-full h-full object-cover"
-                                    onError={(e) => {
-                                      const target = e.target as HTMLImageElement
-                                      target.src =
-                                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYwIiBoZWlnaHQ9IjkwIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxNjAiIGhlaWdodD0iOTAiIGZpbGw9IiNlNWU3ZWIiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iIzljYTNhZiIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjE0Ij5WaWRlbzwvdGV4dD48L3N2Zz4='
-                                    }}
-                                  />
-                                </>
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center bg-linear-to-br from-rose-100 to-red-100">
-                                  <svg
-                                    className="w-12 h-12 text-[#a1001f]/60"
-                                    fill="currentColor"
-                                    viewBox="0 0 20 20"
-                                  >
-                                    <path d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" />
-                                  </svg>
-                                </div>
-                              )}
+                              <LessonThumbnail
+                                key={JSON.stringify([lesson.thumbnail_url, lesson.segments?.[0]?.url, lesson.link])}
+                                first={idx === 0}
+                                thumbnail={lesson.thumbnail_url}
+                                video={lesson.segments?.[0]?.url || lesson.link}
+                              />
                             </div>
                             {/* Duration badge — prefer duration_seconds for accuracy */}
                             {(() => {

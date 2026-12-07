@@ -3857,6 +3857,80 @@ const migrations: Migration[] = [
     `,
   },
   {
+    name: 'V135_promotional_popups',
+    version: 135,
+    sql: `
+      CREATE TABLE IF NOT EXISTS promotional_popups (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        badge VARCHAR(50),
+        description TEXT NOT NULL,
+        popup_type VARCHAR(50) DEFAULT 'modal_center',
+        banner_image_url TEXT,
+        primary_btn_text VARCHAR(100) NOT NULL,
+        primary_btn_url TEXT NOT NULL,
+        open_in_new_tab BOOLEAN DEFAULT false,
+        secondary_btn_text VARCHAR(100),
+        audience_type VARCHAR(30) NOT NULL DEFAULT 'ALL',
+        target_roles TEXT[],
+        target_center_ids INT[],
+        frequency_type VARCHAR(30) NOT NULL DEFAULT 'once_ever',
+        priority INT DEFAULT 0,
+        start_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        end_at TIMESTAMP WITH TIME ZONE,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by VARCHAR(150),
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS promotional_popup_user_logs (
+        id SERIAL PRIMARY KEY,
+        popup_id INT REFERENCES promotional_popups(id) ON DELETE CASCADE,
+        user_email VARCHAR(150) NOT NULL,
+        first_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        seen_count INT DEFAULT 1,
+        is_clicked BOOLEAN DEFAULT false,
+        clicked_at TIMESTAMP WITH TIME ZONE,
+        CONSTRAINT uq_popup_user UNIQUE (popup_id, user_email)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_popups_active_schedule ON promotional_popups(is_active, start_at, end_at, priority DESC);
+      CREATE INDEX IF NOT EXISTS idx_popup_user_logs ON promotional_popup_user_logs(popup_id, user_email);
+    `,
+  },
+  {
+    name: 'V136_lecture_review_scoring',
+    version: 136,
+    sql: `
+      ALTER TABLE lecture_review_applications
+        ADD COLUMN IF NOT EXISTS evaluation_format VARCHAR(20) DEFAULT 'online',
+        ADD COLUMN IF NOT EXISTS evaluation_details JSONB,
+        ADD COLUMN IF NOT EXISTS evaluation_general_feedback TEXT,
+        ADD COLUMN IF NOT EXISTS evaluated_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS evaluated_by_name VARCHAR(255);
+    `,
+  },
+  {
+    name: 'V137_promotional_popup_ai_image',
+    version: 137,
+    sql: `
+      ALTER TABLE promotional_popups
+        ADD COLUMN IF NOT EXISTS ai_image_url TEXT,
+        ADD COLUMN IF NOT EXISTS use_ai_image BOOLEAN DEFAULT true;
+    `,
+  },
+  {
+    name: 'V138_promotional_popup_custom_background',
+    version: 138,
+    sql: `
+      ALTER TABLE promotional_popups
+        ADD COLUMN IF NOT EXISTS bg_color VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS bg_image_url TEXT;
+    `,
+  },
+  {
     name: 'V139_align_payroll_center_codes_with_lms',
     version: 139,
     sql: `

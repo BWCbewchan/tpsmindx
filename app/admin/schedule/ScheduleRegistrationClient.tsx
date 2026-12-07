@@ -520,12 +520,11 @@ export function ScheduleRegistrationClient() {
     setNotice('')
     try {
       const [year, monthNumber] = month.split('-')
-      const header = ['STT', 'Họ và tên', 'Mã nhân sự', 'Vai trò', ...WEEKDAYS]
+      const header = ['STT', 'Mã nhân sự', 'Họ và tên', ...WEEKDAYS]
       const rows = sortedTeam.map((person, index) => [
         index + 1,
-        person.name,
         person.code,
-        person.roleCode,
+        person.name,
         ...WEEKDAYS.map((_, weekdayIndex) =>
           formatTeamEntryForExport(findWeekdayEntry(person.entries, weekdayIndex)),
         ),
@@ -545,9 +544,8 @@ export function ScheduleRegistrationClient() {
         }
         worksheet['!cols'] = [
           { wch: 6 },
-          { wch: 26 },
           { wch: 14 },
-          { wch: 11 },
+          { wch: 26 },
           ...WEEKDAYS.map(() => ({ wch: 18 })),
         ]
         worksheet['!rows'] = [

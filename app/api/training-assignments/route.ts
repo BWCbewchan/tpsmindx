@@ -4,7 +4,7 @@ import {
   rejectIfTrainingLookupForbidden,
   requireBearerSession,
 } from '@/lib/datasource-api-auth';
-import { resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
+import { pendingTrainingCode, resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
 import {
   effectiveCompletionForGroupedLesson,
   type TrainingVideoScoreRow,
@@ -48,8 +48,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const stats = self ? await trainingStatsByEmail(pool, self) : undefined
-    const ownCode = String(stats?.teacher_code ?? '').trim().toLowerCase()
-    if (self && !ownCode) return NextResponse.json({ success: true, assignments: [] })
+    const ownCode = String(stats?.teacher_code ?? (self ? pendingTrainingCode(self) : '')).trim().toLowerCase()
     const teacher_code = self ? ownCode : (
       searchParams.get('candidate_code') ||
       searchParams.get('learner_code') ||

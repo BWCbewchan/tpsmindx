@@ -11,7 +11,7 @@ import {
   lessonDurationSecondsFromSegments,
   mergedWatchSecondsForVideoIds,
 } from '@/lib/training-effective-video-completion';
-import { resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
+import { pendingTrainingCode, resolveTrainingTeacherCode, trainingStatsByEmail } from '@/lib/training-teacher-code';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const GET = withApiProtection(async (request: NextRequest) => {
@@ -25,8 +25,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const stats = self ? await trainingStatsByEmail(pool, self) : undefined
-    const ownCode = String(stats?.teacher_code ?? '').trim().toLowerCase()
-    if (self && !ownCode) return NextResponse.json(null)
+    const ownCode = String(stats?.teacher_code ?? (self ? pendingTrainingCode(self) : '')).trim().toLowerCase()
     const teacherCode = self ? ownCode : (searchParams.get('code') || '').toLowerCase().trim();
 
     console.log('[Training DB API] Fetching data for teacher code:', teacherCode);

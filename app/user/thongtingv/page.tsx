@@ -52,6 +52,7 @@ import {
     Users,
     X,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
@@ -1070,7 +1071,7 @@ export default function Page1() {
   const completedTrainingLessonCount = trainingLessons.filter(
     isTrainingLessonCompleted,
   ).length
-  const trainingLessonTotalLabel = trainingLessonTotalCount || 10
+  const trainingLessonTotalLabel = trainingLessonTotalCount
   const trainingCompletionPercent =
     trainingLessonTotalCount > 0
       ? (completedTrainingLessonCount / trainingLessonTotalCount) * 100
@@ -2912,7 +2913,7 @@ export default function Page1() {
           >
             {/* Header */}
             <div className="bg-[#a1001f] text-white p-3 sm:p-4">
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <UserCheck className="w-5 h-5 sm:w-6 sm:h-6" />
                 <div>
                   <h3 className="text-base sm:text-lg font-bold">
@@ -2922,6 +2923,9 @@ export default function Page1() {
                     Điểm học trực tuyến - {trainingLessonTotalLabel} bài học
                   </p>
                 </div>
+                <Link href="/user/dao-tao-nang-cao" className="ml-auto rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#a1001f]">
+                  Vào học
+                </Link>
               </div>
             </div>
 
@@ -2978,7 +2982,7 @@ export default function Page1() {
                       const score = lesson.score || 0
                       const hasScore = score > 0
                       const isPerfect = score >= 10
-                      const notStarted = !hasScore
+                      const notStarted = !hasScore && lesson.completion_status !== 'completed'
                       const assignment = getTrainingAssignmentForLesson(lesson)
                       const canOpenLesson = Boolean(lesson.id && lesson.link)
                       const canOpenAssignment = Boolean(assignment)
@@ -3044,7 +3048,7 @@ export default function Page1() {
                                         d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
                                       />
                                     </svg>
-                                    {notStarted ? 'Xem đào tạo' : 'Cải thiện điểm'}
+                                    {notStarted ? 'Xem đào tạo' : hasScore ? 'Cải thiện điểm' : 'Làm bài kiểm tra'}
                                   </button>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] rounded bg-gray-300 text-gray-500 cursor-not-allowed">

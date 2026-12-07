@@ -13,7 +13,10 @@ import {
   HC_TEACHER_PORTFOLIO_PATH,
   HC_TEACHING_SCHEDULE_PATH,
 } from '@/lib/hc-operations-access'
-import { getFilteredAdminMenuItems, checkHrefPermission } from '@/lib/menu-permissions'
+import {
+  getFilteredAdminMenuItems,
+  checkHrefPermission,
+} from '@/lib/menu-permissions'
 import { cn } from '@/lib/utils'
 import {
   BarChart3,
@@ -506,22 +509,6 @@ export function DockNav() {
 
   // ── Item definitions ─────────────────────────────────────────────────────
 
-  const roleCodes = useMemo(
-    () => (user?.userRoles || []).map((code: string) => String(code).trim().toLowerCase().replace(/[\s-]+/g, '_')),
-    [user?.userRoles],
-  )
-  const hasManagementRole = useMemo(
-    () =>
-      ['manager', 'admin', 'super_admin'].includes(
-        String(user?.role || '').trim().toLowerCase().replace(/[\s-]+/g, '_'),
-      ) ||
-      roleCodes.some((code: string) =>
-        ['leader', 'te', 'tc', 'manager', 'admin', 'super_admin'].includes(
-          code,
-        ),
-      ),
-    [user?.role, roleCodes],
-  )
   const canViewLectureReviewCalendar = canAccessLectureReviewCalendar(user?.email)
 
   // ── User area ── 8 desktop items  /  5 mobile items
@@ -565,16 +552,13 @@ export function DockNav() {
     {
       id: 'tailieu', label: 'Tài liệu', icon: BookOpen,
       submenu: [
-        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định' },
-        ...(hasManagementRole
-          ? [{ href: '/user/quy-trinh-quy-dinh-leader', label: 'Quy Trình, Quy Định - Leader/TE/TC' }]
-          : []),
+        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định K12' },
         { href: '/user/giao-trinh-trai-nghiem', label: 'Giáo trình trải nghiệm' },
         { href: '/user/giao-trinh-chuyen-mon', label: 'Giáo trình chuyên môn' },
       ] as SubItem[],
     },
     { id: 'phanhoi', label: 'Phản hồi', icon: FileText, href: '/user/quan-ly-phan-hoi' },
-  ], [unreadCount, hasManagementRole, canViewLectureReviewCalendar])
+  ], [unreadCount, canViewLectureReviewCalendar])
 
   // Mobile: 5 core items (drop Lịch and Phản hồi — go in settings)
   const userMobileItems: NavDockItem[] = useMemo(() => [
@@ -591,16 +575,13 @@ export function DockNav() {
     {
       id: 'tailieu', label: 'Tài liệu', icon: BookOpen,
       submenu: [
-        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định' },
-        ...(hasManagementRole
-          ? [{ href: '/user/quy-trinh-quy-dinh-leader', label: 'Quy Trình, Quy Định - Leader/TE/TC' }]
-          : []),
+        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định K12' },
         { href: '/user/giao-trinh-trai-nghiem', label: 'Giáo trình trải nghiệm' },
         { href: '/user/giao-trinh-chuyen-mon', label: 'Giáo trình chuyên môn' },
       ] as SubItem[],
     },
     { id: 'thongtin', label: 'Thông tin', icon: Home, href: '/user/thong-tin-giao-vien' },
-  ], [unreadCount, hasManagementRole])
+  ], [unreadCount])
 
   // ── Admin area ── 6 desktop / 4 mobile
   const rawAdminDesktopItems: NavDockItem[] = useMemo(() => [
@@ -652,13 +633,13 @@ export function DockNav() {
     {
       id: 'tailieu', label: 'Tài liệu', icon: BookOpen,
       submenu: [
-        { groupLabel: 'Quy Trình K12 (Giáo Viên)', items: [
-          { href: '/admin/page2', label: 'Xem Tài Liệu' },
-          { href: '/admin/page2/manage', label: 'Quản Lý Tài Liệu' },
+        { groupLabel: 'Quy Trình, Quy Định (K12 Teaching)', items: [
+          { href: '/admin/page2', label: 'Xem Tài Liệu K12' },
+          { href: '/admin/page2/manage', label: 'Quản Lý Tài Liệu K12' },
         ]},
-        { groupLabel: 'Quy Trình K12 (Leader/TE/TC)', items: [
-          { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu' },
-          { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu' },
+        { groupLabel: 'Quy Trình, Quy Định (Leader/TE/TC)', items: [
+          { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu Leader/TE/TC' },
+          { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu Leader/TE/TC' },
         ]},
         { groupLabel: 'Tài Liệu Giảng Dạy', items: [
           { href: '/admin/giao-trinh-trai-nghiem', label: 'Giáo trình trải nghiệm' },
@@ -670,6 +651,7 @@ export function DockNav() {
       id: 'hethong', label: 'Hệ thống', icon: BarChart3,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
+        { href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' },
         { href: '/admin/quan-ly-be-mai', label: 'Quản lý bé Mai' },
         { href: '/admin/database', label: 'Database Manager' },
         { href: '/admin/cloudinary', label: 'Cloudinary Manager' },
@@ -745,9 +727,6 @@ export function DockNav() {
       ? [{ href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' }]
       : []),
     { href: '/user/quan-ly-phan-hoi', label: 'Trung tâm phản hồi' },
-    ...(hasManagementRole
-      ? [{ href: '/user/quy-trinh-quy-dinh-leader', label: 'Quy Trình, Quy Định - Leader/TE/TC' }]
-      : []),
   ].filter(i => !isTempHiddenUserRoute(i.href))
 
   const mobileExtraAdminItems: SubItem[] = [

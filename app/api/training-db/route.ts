@@ -164,19 +164,6 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       quizEvidenceResult.rows.map((r: { video_id: number }) => r.video_id),
     );
 
-    // Auto-update duration for videos with placeholder (30 mins) or missing duration
-    const durationUpdates = videosResult.rows
-      .filter(video => (!video.duration_minutes || video.duration_minutes === 30) && video.video_link)
-      .map(async (video) => {
-        // Duration calculate logic has been removed to avoid memory crashes on Vercel
-        console.log(`[Training DB API] Keeping default 30 duration for video ${video.id}...`);
-      });
-
-    // Process updates in parallel (await to ensure response has correct data)
-    if (durationUpdates.length > 0) {
-      await Promise.all(durationUpdates);
-    }
-
     // Create a map of video_id to score
     const scoresMap = new Map<
       number,
@@ -341,7 +328,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
         score: finalScore === -Infinity ? 0 : finalScore,
         link: normalizeStorageUrl(video.video_link),
         segments: video.segments, // Included chunks
-        thumbnail_url: normalizeStorageUrl(video.thumbnail_url) || null,
+        thumbnail_url: video.thumbnail_url ? normalizeStorageUrl(video.thumbnail_url) : null,
         description: video.description,
         duration_minutes: video.duration_minutes,
         lesson_number: video.lesson_number || (index + 1),

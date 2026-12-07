@@ -16,15 +16,27 @@ type State = {
   reason: PushUnsupportedReason | null; publicKey: string; error: string | null
 }
 const initial: State = { checking: true, busy: false, enabled: false, permission: 'unsupported', reason: null, publicKey: '', error: null }
-const Context = createContext<{ state: State; enable: () => Promise<void>; disable: () => Promise<void>; test: () => Promise<void>; refresh: () => Promise<void> } | null>(null)
+const Context = createContext<{ state: State; enable: () => Promise<void>; disable: () => Promise<void>; test: () => Promise<void>; preview: () => Promise<void>; refresh: () => Promise<void> } | null>(null)
 const offKey = (email: string) => `tps:device-push:off:${email.toLowerCase()}`
 function isOff(email: string) { try { return localStorage.getItem(offKey(email)) === '1' } catch { return false } }
+
+const choiceKey = (email: string) => `tps:device-push:choice:${email.trim().toLowerCase()}`
+function hasPushChoice(email: string) {
+  try { return Boolean(localStorage.getItem(choiceKey(email))) } catch { return false }
+}
+function rememberPushChoice(email: string, choice: 'yes' | 'no') {
+  try { localStorage.setItem(choiceKey(email), choice) } catch { /* Storage may be disabled. */ }
+}
 
 export function DevicePushProvider({ children }: { children: React.ReactNode }) {
   const { user, token, isLoading } = useAuth()
   const email = user?.email || ''
   const [state, setState] = useState<State>(initial)
   const [prompt, setPrompt] = useState(false)
+  const [demo, setDemo] = useState(false)
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'development' && window.location.hash === '#preview-device-push') setDemo(true)
+  }, [])
   const reminded = useRef(new Set<string>())
   const generation = useRef(0)
   const actionBusy = useRef(false)
@@ -42,7 +54,7 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
   }, [email, unread?.count])
 
   const refresh = useCallback(async () => {
-    if (isLoading || !email || !token || actionBusy.current) return
+    if (isLoading || !email || actionBusy.current) return
     const version = ++generation.current
     setState(current => ({ ...current, checking: true, error: null }))
     try {
@@ -69,7 +81,7 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
       }
       if (version !== generation.current) return
       setState({ checking: false, busy: false, enabled, permission, reason: platform.reason, publicKey: data.public_key || '', error: null })
-      if (!enabled && !isOff(email) && !reminded.current.has(email) &&
+      if (!enabled && permission !== 'denied' && !hasPushChoice(email) && !isOff(email) && !reminded.current.has(email) &&
         (platform.supported || platform.reason === 'ios-install-required')) {
         reminded.current.add(email)
         setPrompt(true)
@@ -91,7 +103,9 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
   }, [refresh])
 
   const enable = async () => {
-    if (!token || !email || state.reason || !state.publicKey || actionBusy.current) return
+    if (!email || state.reason || !state.publicKey || actionBusy.current) return
+    rememberPushChoice(email, 'yes')
+    setPrompt(false)
     if (Notification.permission === 'denied') {
       toast.warning('Quyền thông báo đang bị chặn. Hãy cho phép thông báo trong cài đặt trình duyệt rồi tải lại TPS.')
       return
@@ -118,6 +132,7 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
       setState(current => ({ ...current, enabled: true, permission: 'granted' }))
       setPrompt(false)
       toast.success('Đã bật thông báo trên thiết bị này')
+      await showDeviceConfirmation(registration)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Không thể bật thông báo thiết bị.'
       setState(current => ({ ...current, error: message, enabled: false }))
@@ -126,7 +141,7 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
   }
 
   const disable = async () => {
-    if (!token || !email || actionBusy.current) return
+    if (!email || actionBusy.current) return
     actionBusy.current = true
     generation.current++
     setState(current => ({ ...current, busy: true, error: null }))
@@ -145,8 +160,32 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
     finally { actionBusy.current = false; setState(current => ({ ...current, busy: false })) }
   }
 
+  async function showDeviceConfirmation(registration: ServiceWorkerRegistration) {
+    try {
+      await registration.showNotification('Teaching Portal System', {
+        body: 'Thông báo trên thiết bị này đã được bật.',
+        icon: '/icon-192.png',
+        data: { url: '/user/thong-bao?tab=settings' },
+      })
+    } catch {
+      toast.warning('Trình duyệt chưa hiển thị được thông báo. Hãy kiểm tra quyền thông báo của trình duyệt trong cài đặt hệ điều hành.')
+    }
+  }
+
+  const preview = async () => {
+    if (Notification.permission !== 'granted') {
+      toast.warning('Hãy cho phép thông báo trong cài đặt của trang TPS.')
+      return
+    }
+    try {
+      await showDeviceConfirmation(await readyPushRegistration())
+    } catch {
+      toast.error('Không thể khởi động dịch vụ thông báo trên trình duyệt này.')
+    }
+  }
+
   const test = async () => {
-    if (!token || actionBusy.current) return
+    if (!email || actionBusy.current) return
     actionBusy.current = true
     setState(current => ({ ...current, busy: true }))
     try {
@@ -167,17 +206,17 @@ export function DevicePushProvider({ children }: { children: React.ReactNode }) 
     finally { actionBusy.current = false; setState(current => ({ ...current, busy: false })); void refresh() }
   }
 
-  return <Context.Provider value={{ state, enable, disable, test, refresh }}>
+  return <Context.Provider value={{ state, enable, disable, test, preview, refresh }}>
     {children}
-    <Modal open={prompt && Boolean(email) && !isLoading} onClose={() => { if (!state.busy) setPrompt(false) }} title="Bật thông báo TPS" size="sm">
+    <Modal open={demo || (prompt && Boolean(email) && !isLoading)} onClose={() => { if (!state.busy) { setDemo(false); setPrompt(false) } }} title="Bật thông báo TPS" size="sm">
       <div className="space-y-4 p-5 text-sm text-slate-700">
         <p>Nhận thông báo lịch dạy, yêu cầu và phản hồi mới trên thiết bị này, kể cả khi bạn không mở TPS.</p>
         {state.reason === 'ios-install-required' ? <><p>Trên iPhone/iPad, thêm TPS vào Màn hình chính rồi mở từ biểu tượng TPS để bật thông báo.</p><InstallTpsApp /></> :
           state.permission === 'denied' ? <p className="rounded-lg bg-amber-50 p-3">Bạn đã chặn thông báo. Mở cài đặt quyền của trang trong trình duyệt, cho phép Thông báo rồi quay lại TPS. Nếu hệ điều hành chặn thông báo, cần bật thêm trong cài đặt thiết bị.</p> : null}
         {state.error && <p role="alert" className="text-red-700">{state.error}</p>}
         <div className="flex flex-wrap justify-end gap-3">
-          <button type="button" className="min-h-11 rounded-lg border px-4" disabled={state.busy} onClick={() => setPrompt(false)}>Để sau</button>
-          {!state.reason && state.permission !== 'denied' && <button type="button" className="min-h-11 rounded-lg bg-[#a1001f] px-4 font-semibold text-white disabled:opacity-50" disabled={state.busy || state.checking} onClick={() => void enable()}>{state.busy ? 'Đang thiết lập…' : 'Bật thông báo'}</button>}
+          <button type="button" className="min-h-11 rounded-lg border px-4" disabled={state.busy} onClick={() => { if (!demo) rememberPushChoice(email, 'no'); setDemo(false); setPrompt(false) }}>Không bật</button>
+          {(demo || (!state.reason && state.permission !== 'denied')) && <button type="button" className="min-h-11 rounded-lg bg-[#a1001f] px-4 font-semibold text-white disabled:opacity-50" disabled={!demo && (state.busy || state.checking)} onClick={() => demo ? setDemo(false) : void enable()}>{state.busy ? 'Đang thiết lập…' : 'Bật thông báo'}</button>}
         </div>
       </div>
     </Modal>

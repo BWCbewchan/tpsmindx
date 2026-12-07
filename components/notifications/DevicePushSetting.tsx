@@ -11,7 +11,7 @@ export function DevicePushSetting() {
 
   const unavailableMessage = (() => {
     if (state.reason === 'ios-install-required') {
-      return 'Hãy cài TPS bằng nút bên trên, sau đó mở TPS từ Màn hình chính để bật thông báo.'
+      return 'Trên iPhone/iPad, hãy thêm TPS vào Màn hình chính rồi mở từ biểu tượng TPS để bật thông báo.'
     }
     if (state.reason === 'insecure-context') {
       return 'Thông báo thiết bị chỉ hoạt động trên kết nối HTTPS.'
@@ -36,13 +36,12 @@ export function DevicePushSetting() {
           Thông báo thiết bị (Điện thoại & Máy tính)
         </span>
         <span className="page-module__Qo6x2W__settingSub">
-          Nhận thông báo kể cả khi bạn không mở TPS. Android hỗ trợ trực tiếp;
-          iPhone/iPad cần cài TPS vào Màn hình chính.
+          Cho phép trình duyệt gửi thông báo tới thiết bị này, kể cả khi bạn đã đóng trang TPS.
         </span>
 
-        <InstallTpsApp />
+        {state.reason === 'ios-install-required' && <InstallTpsApp />}
         {state.error && <div className="mt-2 text-sm text-red-700" role="alert"><p>{state.error}</p><button type="button" className="mt-1 min-h-11 underline" onClick={() => void refresh()} disabled={state.checking}>Kiểm tra lại</button></div>}
-        <span className="mt-2 text-xs text-slate-500">{state.checking ? 'Đang kiểm tra đăng ký…' : state.enabled ? 'Đã đăng ký nhận thông báo trên thiết bị này.' : 'Thiết bị này chưa bật thông báo.'}</span>
+        {(state.checking || !state.enabled) && <span className="mt-2 text-xs text-slate-500">{state.checking ? 'Đang kiểm tra đăng ký…' : 'Thiết bị này chưa bật thông báo.'}</span>}
 
         {typeof unavailableMessage === 'string' ? (
           <span className="mt-2 text-xs font-medium text-amber-700">
@@ -60,7 +59,7 @@ export function DevicePushSetting() {
             type="button"
           >
             <BellRing className="h-3.5 w-3.5" />
-            Gửi thông báo thử nghiệm
+            Gửi thử từ máy chủ TPS
           </button>
         ) : null}
       </div>
@@ -78,10 +77,10 @@ export function DevicePushSetting() {
           className="peer sr-only"
           aria-label="Bật thông báo thiết bị"
           checked={state.enabled}
-          disabled={state.checking || state.busy || Boolean(state.reason)}
+          disabled={state.checking || state.busy || Boolean(state.reason) || !state.publicKey}
           onChange={() => void togglePush()}
         />
-        <div className="h-6 w-11 rounded-full bg-gray-200 after:absolute after:left-[2px] after:top-3 after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-[#a1001f] peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#a1001f]/30 peer-focus-visible:ring-offset-2" />
+        <div className="relative h-6 w-11 rounded-full bg-gray-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-[#a1001f] peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#a1001f]/30 peer-focus-visible:ring-offset-2" />
       </label>
     </div>
   )

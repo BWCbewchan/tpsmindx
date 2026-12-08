@@ -15,24 +15,40 @@ function load(file, dependencies = {}) {
   return exports;
 }
 const email = 'teacher@example.test';
-const active = {Code:'GV01','Work email':email,'Full name':'Giáo viên','Status (update)':'Active'};
-for (const [name, rows, owners, expected, writes] of [
-  ['active unique', [active], [], true, 1],
-  ['duplicate work email', [active, active], [], false, 0],
-  ['duplicate code', [active, {...active,'Work email':'other@example.test'}], [], false, 0],
+const active = {Code:'SOURCE', 'Work email':email, 'User name':'mylogin', 'Full name':'Teacher', 'Status (update)':'Active'};
+const existing = {code:'LEGACY', work_email:email, user_name:' MYLOGIN '};
+for (const [name, source, teachers, expected, writes] of [
+  ['different codes match by email and username', [active], [existing], true, 0],
+  ['same code cannot override a username mismatch', [active], [{...existing, code:'SOURCE', user_name:'other'}], false, 0],
+  ['another email owns username', [active], [{...existing, work_email:'other@example.test'}], false, 0],
+  ['duplicate identity in TPS', [active], [existing, existing], false, 0],
+  ['duplicate source email', [active, active], [existing], false, 0],
+  ['duplicate source username', [active,{...active,'Work email':'other@example.test'}], [], false, 0],
+  ['missing source username', [{...active,'User name':''}], [existing], false, 0],
   ['inactive', [{...active,'Status (update)':'Inactive'}], [], false, 0],
-  ['missing', [], [], false, 0],
-  ['code owned by another email', [active], [{work_email:'other@example.test'}], false, 0],
+  ['missing source email', [], [existing], false, 0],
+  ['active new profile awaiting sheet lookup', [{...active,'Status check':'#N/A'}], [], true, 1],
+  ['inactive override still blocks', [{...active,'Status check':'Inactive'}], [], false, 0],
+  ['lookup error alone cannot confirm status', [{...active,'Status (update)':'','Status check':'#N/A'}], [], false, 0],
+  ['new active teacher', [active], [], true, 1],
+  ['occupied storage key', [active], [], false, 1],
 ]) test(name, async () => {
-  let inserted = 0;
+  let inserts = 0;
   const {linkTeacherProfile} = load('lib/link-teacher-profile.ts', {
-    './db':{default:{query:async sql=>({rows:sql.includes('WHERE lower(trim(code))')?owners:[]})}},
-    './teacher-sheet-snapshot':{readTeacherSheetSnapshot:async()=>''},
-    './teacher-onboarding-source':{onboardingRows:()=>rows},
-    './teacher-source-import':{insertMissingTeacherFromSource:async()=>{inserted++;return {rows:[{}]}}},
+    './db': {default: {query: async (sql,args) => {
+      assert.deepEqual(Array.from(args), [email,'mylogin']);
+      assert.doesNotMatch(sql, /\bcode\b/i);
+      return {rows: teachers};
+    }}},
+    './teacher-sheet-snapshot': {readTeacherSheetSnapshot: async () => ''},
+    './teacher-onboarding-source': {onboardingRows: () => source},
+    './teacher-source-import': {insertMissingTeacherFromSource: async () => {
+      inserts++; return {rows: name === 'occupied storage key' ? [] : [{}]};
+    }},
   });
   const result = await linkTeacherProfile(email);
-  assert.equal(result.dbUnavailable,false);
-  assert.equal(result.exists,expected);
-  assert.equal(inserted,writes);
+  assert.equal(result.dbUnavailable, false);
+  assert.equal(result.exists, expected);
+  assert.equal(result.awaitingProfile === true, name === 'missing source email');
+  assert.equal(inserts, writes);
 });

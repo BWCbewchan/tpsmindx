@@ -674,7 +674,7 @@ export async function POST(request: NextRequest) {
       title: 'Đã gửi yêu cầu xin nghỉ',
       content: `Yêu cầu xin nghỉ lớp ${trimmedClassCode} ngày ${leave_date} của bạn đã được gửi và đang chờ TC/Leader duyệt.`,
       type: 'leave_request',
-      link: '/user/lich-cua-toi',
+      link: '/user/lich-cua-toi?tab=xin-nghi',
     }).catch(err => console.error('Notification error:', err));
 
     // Nếu có GV dạy thay, gửi thông báo cho họ
@@ -684,7 +684,7 @@ export async function POST(request: NextRequest) {
         title: 'Lời mời dạy thay lớp mới',
         content: `Giáo viên ${teacher_name} mời bạn dạy thay lớp ${trimmedClassCode} vào ngày ${leave_date}. Vui lòng vào lịch cá nhân để xác nhận.`,
         type: 'leave_request',
-        link: '/user/lich-cua-toi',
+        link: '/user/lich-cua-toi?tab=nhan-lop',
       }).catch(err => console.error('Notification error:', err));
     }
 
@@ -849,7 +849,7 @@ export async function PATCH(request: NextRequest) {
           title: 'Yêu cầu xin nghỉ bị từ chối',
           content: `Yêu cầu xin nghỉ lớp ${rejectedRow.class_code} ngày ${rejectedRow.leave_date} của bạn đã bị từ chối.`,
           type: 'leave_request',
-          link: '/user/lich-cua-toi',
+          link: '/user/lich-cua-toi?tab=xin-nghi',
         }).catch(err => console.error('Notification error:', err));
 
         return NextResponse.json({ success: true, data: rejectedRow });
@@ -894,7 +894,7 @@ export async function PATCH(request: NextRequest) {
         title: 'Yêu cầu xin nghỉ đã được duyệt',
         content: `Yêu cầu xin nghỉ lớp ${approvedRow.class_code} ngày ${approvedRow.leave_date} của bạn đã được duyệt.`,
         type: 'leave_request',
-        link: '/user/lich-cua-toi',
+        link: '/user/lich-cua-toi?tab=xin-nghi',
       }).catch(err => console.error('Notification error:', err));
 
       // Nếu có phân công GV dạy thay, gửi thông báo cho GV dạy thay
@@ -904,7 +904,7 @@ export async function PATCH(request: NextRequest) {
           title: 'Lời mời dạy thay lớp mới',
           content: `Bạn được phân công dạy thay lớp ${approvedRow.class_code} vào ngày ${approvedRow.leave_date}. Vui lòng vào lịch cá nhân để xác nhận.`,
           type: 'leave_request',
-          link: '/user/lich-cua-toi',
+          link: '/user/lich-cua-toi?tab=nhan-lop',
         }).catch(err => console.error('Notification error:', err));
       }
 
@@ -1307,7 +1307,7 @@ export async function PATCH(request: NextRequest) {
           title: 'Lời mời dạy thay lớp mới',
           content: `Bạn được phân công dạy thay lớp ${assignedRow.class_code} vào ngày ${assignedRow.leave_date}. Vui lòng vào lịch cá nhân để xác nhận.`,
           type: 'leave_request',
-          link: '/user/lich-cua-toi',
+          link: '/user/lich-cua-toi?tab=nhan-lop',
         }).catch(err => console.error('Notification error:', err));
       }
 
@@ -1469,7 +1469,7 @@ export async function PATCH(request: NextRequest) {
         title: 'Giáo viên đã xác nhận dạy thay',
         content: `Giáo viên ${confirmedRow.substitute_teacher} đã xác nhận dạy thay cho lớp ${confirmedRow.class_code} ngày ${confirmedRow.leave_date}.`,
         type: 'leave_request',
-        link: '/user/lich-cua-toi',
+        link: '/user/lich-cua-toi?tab=xin-nghi',
       }).catch(err => console.error('Notification error:', err));
 
       // Gửi thông báo trong app cho admin
@@ -1571,7 +1571,7 @@ export async function PATCH(request: NextRequest) {
         title: 'Giáo viên từ chối dạy thay',
         content: `Giáo viên đã từ chối lời mời dạy thay lớp ${declined.class_code} ngày ${declined.leave_date}.`,
         type: 'leave_request',
-        link: '/user/lich-cua-toi',
+        link: '/user/lich-cua-toi?tab=xin-nghi',
       }).catch(err => console.error('Notification error:', err));
 
       // Gửi thông báo trong app cho admin

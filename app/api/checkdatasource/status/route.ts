@@ -41,10 +41,10 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       );
       if (denied) return denied;
 
-      const { exists, dbUnavailable } = await linkTeacherProfile(
+      const { exists, dbUnavailable, awaitingProfile } = await linkTeacherProfile(
         email, false,
       );
-      return NextResponse.json({ success: true, exists, dbUnavailable });
+      return NextResponse.json({ success: true, exists, dbUnavailable, awaitingProfile });
     }
 
     if (!email && !code) {

@@ -139,7 +139,7 @@ function CheckDataSourceContent() {
         if (!response.ok || !result.success) throw new Error("Profile unavailable");
         if (result.importedCode) importTeacherScores(result.importedCode, token);
         redirectedSession.current = { email: userEmail, token };
-        updateUser({ ...user, teacherSync: { foundInDatabase: true, dbUnavailable: false } }, token || "");
+        updateUser({ ...user, teacherSync: { foundInDatabase: !result.awaitingProfile, awaitingProfile: result.awaitingProfile === true, dbUnavailable: false } }, token || "");
         router.replace(resolveRequestedDestination("/user/truyenthong"));
       } catch {
         if (!cancelled) setLoadError(true);

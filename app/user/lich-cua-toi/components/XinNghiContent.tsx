@@ -409,10 +409,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     if (lmsSlots.length === 0) return []
 
     // Tính ngày hiện tại tại VN (midnight)
-    const now = new Date()
-    const vnStr = now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' })
-    const todayVN = new Date(vnStr)
-    todayVN.setHours(0, 0, 0, 0)
+    const todayVN = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
 
     const map = new Map<string, { classId: string; className: string; centreName: string; studentCount: number }>()
     let processedCount = 0
@@ -455,21 +452,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
         continue
       }
 
-      // Parse as local date in VN timezone
-      const slotDate = new Date(dateStr + 'T00:00:00+07:00')
-      if (isNaN(slotDate.getTime())) {
-        if (processedCount <= 3) console.log('[XinNghi] invalid date:', dateStr)
-        continue
-      }
-
-      // So sánh chỉ theo ngày (bỏ qua giờ)
-      const slotDateOnly = new Date(slotDate)
-      slotDateOnly.setHours(0, 0, 0, 0)
-
-      if (slotDateOnly < todayVN) {
-        if (processedCount <= 3) console.log('[XinNghi] skipping past slot:', dateStr, 'slotDate:', slotDateOnly.toISOString(), 'vs todayVN:', todayVN.toISOString())
-        continue
-      }
+      if (dateStr < todayVN) continue
 
       futureCount++
 
@@ -483,7 +466,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
       }
     }
     const result = Array.from(map.values()).sort((a, b) => a.className.localeCompare(b.className))
-    console.log(`[XinNghi] lmsRunningClasses: ${result.length} classes from ${futureCount} future RUNNING slots (${runningCount} RUNNING, ${processedCount} total), todayVN=${todayVN.toISOString().slice(0,10)}`)
+    console.log(`[XinNghi] lmsRunningClasses: ${result.length} classes from ${futureCount} future RUNNING slots (${runningCount} RUNNING, ${processedCount} total), todayVN=${todayVN}`)
     if (result.length > 0) console.log('[XinNghi] class names:', result.map(r => r.className).slice(0, 5).join(', ') + (result.length > 5 ? '...' : ''))
     return result
   }, [lmsSlots])
@@ -555,122 +538,77 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     return result
   }, [lmsSlots, selectedLmsClassName])
 
-  // State để track việc fetch lớp học đã hoàn thành
-  const [lmsLoadedOnce, setLmsLoadedOnce] = useState(false)
-  const toastShownRef = useRef(false)
+  const weekCache = useRef(new Map<string, LmsClassSlot[]>())
+  const [scheduleError, setScheduleError] = useState('')
+  const [retrySchedule, setRetrySchedule] = useState(0)
 
-  // Fetch lớp ngay khi component mount (khi vào tab "Xin nghỉ")
   useEffect(() => {
-    if (!user?.email || lmsLoadedOnce) return // Chỉ load 1 lần
-
-    let cancelled = false
-    setLmsLoading(true)
-
-    // Hiển thị toast thông báo (chỉ 1 lần)
-    if (!toastShownRef.current) {
-      toast.info('Đang tải danh sách lớp từ LMS...', { duration: 2000 })
-      toastShownRef.current = true
+    if (!showModal || !user?.email) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const email = user.email
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+    // Use UTC arithmetic on the Vietnamese calendar date, independent of device timezone.
+    const sunday = new Date(today + 'T00:00:00Z')
+    sunday.setUTCDate(sunday.getUTCDate() - sunday.getUTCDay())
+    function dateAt(offset: number) {
+      const date = new Date(sunday)
+      date.setUTCDate(date.getUTCDate() + offset)
+      return date.toISOString().slice(0, 10)
     }
 
-    async function fetchWeek(from: string, to: string): Promise<LmsClassSlot[]> {
-      try {
-        console.log(`[XinNghi] fetching week: ${from} → ${to}`)
-        const r = await fetch(
-          `/api/user/lich-lop-hoc?from=${from}&to=${to}`,
-          { credentials: 'include', cache: 'no-store' },
-        )
-        console.log(`[XinNghi] response status: ${r.status}`)
-        if (!r.ok) {
-          console.log(`[XinNghi] fetch failed: ${r.status} ${r.statusText}`)
-          return []
+    async function loadSchedule() {
+      setLmsLoading(true)
+      setScheduleError('')
+      const slots: LmsClassSlot[] = []
+      setLmsSlots([])
+      let refreshed = false
+      const failed: string[] = []
+      for (let week = 0; week < 5; week++) {
+        const from = dateAt(week * 7)
+        const to = dateAt(week * 7 + 6)
+        const key = email + ':' + from
+        try {
+          let rows = weekCache.current.get(key)
+          if (!rows) {
+            const readWeek = async () => {
+              const response = await fetch(`/api/user/lich-lop-hoc?from=${from}&to=${to}`, {
+                credentials: 'include', cache: 'no-store', signal,
+              })
+              if (!response.ok) throw new Error('schedule')
+              return response.json()
+            }
+            let data = await readWeek()
+            if (data.noLmsToken && !refreshed) {
+              refreshed = true
+              const response = await fetch('/api/lms-token/refresh', {
+                method: 'POST', credentials: 'include', headers: authHeaders(token), signal,
+              })
+              if (response.ok) data = await readWeek()
+            }
+            if (data.noLmsToken) {
+              setScheduleError('Chưa kết nối được LMS. Bạn có thể thử lại hoặc nhập mã lớp thủ công.')
+              break
+            }
+            if (!data.success || !Array.isArray(data.slots)) throw new Error('schedule')
+            rows = data.slots as LmsClassSlot[]
+            weekCache.current.set(key, rows)
+          }
+          slots.push(...rows)
+          if (!signal.aborted) setLmsSlots([...slots])
+        } catch {
+          if (signal.aborted) return
+          failed.push(from.split('-').reverse().join('/'))
         }
-        const d = await r.json()
-        console.log(`[XinNghi] LMS response:`, { success: d?.success, slotsCount: d?.slots?.length ?? 0, noLmsToken: d?.noLmsToken, message: d?.message })
-        if (d?.noLmsToken) return []
-        const slots = d?.success && Array.isArray(d.slots) ? (d.slots as LmsClassSlot[]) : []
-        console.log(`[XinNghi] week ${from} → ${to} OK: ${slots.length} slots`)
-        return slots
-      } catch (err) {
-        console.error(`[XinNghi] fetch error:`, err)
-        return []
+      }
+      if (!signal.aborted) {
+        if (failed.length) setScheduleError('Chưa tải được lịch tuần bắt đầu ngày ' + failed.join(', ') + '.')
+        setLmsLoading(false)
       }
     }
-
-    async function tryRefreshLmsToken(): Promise<boolean> {
-      try {
-        const r = await fetch('/api/lms-token/refresh', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { ...authHeaders(token) },
-        })
-        return r.ok
-      } catch { return false }
-    }
-
-    ;(async () => {
-      try {
-        const now = new Date()
-        const currentSunday = new Date(now)
-        currentSunday.setDate(now.getDate() - now.getDay())
-        currentSunday.setHours(0, 0, 0, 0)
-
-        const weekRanges = Array.from({ length: 5 }, (_, week) => {
-          const start = new Date(currentSunday)
-          start.setDate(currentSunday.getDate() + week * 7)
-          const end = new Date(start)
-          end.setDate(start.getDate() + 6)
-          return { from: start.toISOString().split('T')[0], to: end.toISOString().split('T')[0] }
-        })
-
-        console.log(`[XinNghi] fetching 5 weeks starting from ${weekRanges[0].from}`)
-
-        // Fetch tuần đầu — nếu 0 slots thì thử refresh token
-        let firstSlots = await fetchWeek(weekRanges[0].from, weekRanges[0].to)
-
-        if (firstSlots.length === 0 && !cancelled) {
-          console.log('[XinNghi] trying LMS token refresh...')
-          const ok = await tryRefreshLmsToken()
-          console.log(`[XinNghi] token refresh ${ok ? 'succeeded' : 'failed'}`)
-          if (ok) {
-            firstSlots = await fetchWeek(weekRanges[0].from, weekRanges[0].to)
-          }
-        }
-
-        if (cancelled) return
-        const allSlots: LmsClassSlot[] = [...firstSlots]
-
-        for (let week = 1; week < 5; week++) {
-          if (cancelled) break
-          const { from, to } = weekRanges[week]
-          const slots = await fetchWeek(from, to)
-          allSlots.push(...slots)
-        }
-
-        console.log(`[XinNghi] total slots: ${allSlots.length}`)
-        if (!cancelled) {
-          setLmsSlots(allSlots)
-          setLmsLoadedOnce(true)
-
-          // Hiển thị toast thông báo kết quả
-          const classCount = new Set(allSlots.filter(s => s.status === 'RUNNING').map(s => s.className)).size
-          if (classCount > 0) {
-            toast.success(`Đã tải ${classCount} lớp học từ LMS`)
-          } else {
-            toast.warning('Không tìm thấy lớp nào từ LMS')
-          }
-        }
-      } catch (error) {
-        console.error('[XinNghi] fetch error:', error)
-        if (!cancelled) {
-          toast.error('Lỗi khi tải danh sách lớp từ LMS')
-        }
-      } finally {
-        if (!cancelled) setLmsLoading(false)
-      }
-    })()
-
-    return () => { cancelled = true }
-  }, [user?.email, token, lmsLoadedOnce])
+    void loadSchedule()
+    return () => controller.abort()
+  }, [showModal, user?.email, token, retrySchedule])
 
   // Đóng dropdown khi click ngoài
   useEffect(() => {
@@ -1067,11 +1005,12 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
 
     try {
       const parsed = JSON.parse(saved)
+      if (!user?.email || parsed.email?.trim().toLowerCase() !== user.email.trim().toLowerCase()) return
       setFormData((prev) => ({ ...prev, ...parsed }))
     } catch (error) {
       console.error('Error loading leave request cache', error)
     }
-  }, [])
+  }, [user?.email])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -1126,7 +1065,8 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     if (!teacherProfile) {
       setFormData((prev) => ({
         ...prev,
-        email: prev.email || user?.email || '',
+        teacher_name: user?.displayName || prev.teacher_name,
+        email: user?.email || prev.email || '',
       }))
       return
     }
@@ -1168,7 +1108,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
 
       return updated
     })
-  }, [campusSelectionOptions, teacherProfile, user?.email])
+  }, [campusSelectionOptions, teacherProfile, user?.email, user?.displayName])
 
   const handleCampusSelect = (campus: string) => {
     setFormData((prev) => {
@@ -1882,23 +1822,11 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
                   setShowCampusPicker(false)
                   setShowModal(true)
                 }}
-                disabled={lmsLoading}
                 className="relative whitespace-nowrap border-2 border-[#a1001f] bg-[#a1001f] text-white shadow-md hover:bg-[#8a001a] h-9 sm:h-10 px-3 sm:px-6 text-sm sm:text-base disabled:opacity-60"
               >
                 <Plus className="mr-1 sm:mr-2 h-4 w-4 sm:h-5 sm:w-5" />
                 <span className="hidden sm:inline">Tạo yêu cầu xin nghỉ</span>
                 <span className="inline sm:hidden">Tạo yêu cầu</span>
-                {lmsLoading && (
-                  <span className="absolute -right-1 -top-1 flex h-5 w-5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75"></span>
-                    <span className="relative inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-500">
-                      <svg className="h-3 w-3 animate-spin text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                    </span>
-                  </span>
-                )}
               </Button>
             </div>
           }
@@ -2483,14 +2411,19 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
               <label className="mb-1.5 block text-sm font-medium text-gray-700">
                 Mã lớp *
               </label>
-              {/* Bước 1: Chọn lớp từ LMS */}
+              {scheduleError && (
+                <div role="status" className="mb-2 text-sm text-amber-800">
+                  {scheduleError}{' '}
+                  <button type="button" className="underline" onClick={() => setRetrySchedule(n => n + 1)}>Thử lại</button>
+                </div>
+              )}
               <div className="relative" ref={lmsClassDropdownRef}>
                 <button
                   type="button"
                   onClick={() => setLmsClassDropdownOpen((v) => !v)}
                   className={`${INPUT_BASE_CLASS} flex items-center justify-between text-left`}
                 >
-                  {lmsLoading ? (
+                  {lmsLoading && !lmsRunningClasses.length ? (
                     <span className="flex items-center gap-2 text-gray-400">
                       <svg className="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -2530,7 +2463,7 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
                       />
                     </div>
                     <div className="max-h-64 overflow-y-auto">
-                      {lmsLoading ? (
+                      {lmsLoading && !lmsRunningClasses.length ? (
                         <div className="flex items-center justify-center gap-2 p-4 text-sm text-gray-500">
                           <svg className="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -2540,7 +2473,7 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
                         </div>
                       ) : lmsRunningClasses.length === 0 ? (
                         <div className="p-4 text-center text-sm text-gray-500">
-                          Không tìm thấy lớp nào có buổi học sắp tới.<br />
+                          {scheduleError ? 'Danh sách lớp chưa đầy đủ.' : 'Không tìm thấy lớp nào có buổi học sắp tới.'}<br />
                           <span className="text-xs text-gray-400">Hãy nhập thủ công ở trên.</span>
                         </div>
                       ) : (

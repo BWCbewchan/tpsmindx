@@ -5,7 +5,9 @@ import { canSwitchInterface } from '@/lib/teacher-session-routing'
 import { useAuth } from '@/lib/auth-context'
 import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import { useSidebar } from '@/lib/sidebar-context'
-import { getFilteredAdminMenuItems as getFilteredAdminMenuItemsUtil } from '@/lib/menu-permissions'
+import {
+  getFilteredAdminMenuItems as getFilteredAdminMenuItemsUtil,
+} from '@/lib/menu-permissions'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
 import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
@@ -116,12 +118,6 @@ export function Sidebar() {
     }
   }, [setIsOpen])
 
-  const normalizeRoleToken = (value?: string) =>
-    (value || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[\s-]+/g, '_')
-
   const KNOWN_UPPERCASE_TOKENS = useMemo(
     () =>
       new Set([
@@ -141,6 +137,14 @@ export function Sidebar() {
     [],
   )
 
+  const capitalizeToken = useCallback((token: string) => {
+    return token.replace(
+      /^([^\p{L}]*)(\p{L})(.*)$/u,
+      (_, prefix: string, first: string, rest: string) =>
+        `${prefix}${first.toUpperCase()}${rest.toLowerCase()}`,
+    )
+  }, [])
+
   const toTitleCase = useCallback(
     (value?: string) => {
       if (!value) return ''
@@ -155,10 +159,12 @@ export function Sidebar() {
             return word
               .split('/')
               .map((part) => {
-                const upperPart = part.toUpperCase()
-                if (KNOWN_UPPERCASE_TOKENS.has(upperPart)) return upperPart
+                const cleanPartUpper = part.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase()
+                if (KNOWN_UPPERCASE_TOKENS.has(cleanPartUpper)) {
+                  return part.toUpperCase()
+                }
                 if (/^[A-Z0-9&()+.-]+$/.test(part)) return part
-                return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+                return capitalizeToken(part)
               })
               .join('/')
           }
@@ -166,11 +172,11 @@ export function Sidebar() {
           if (KNOWN_UPPERCASE_TOKENS.has(cleanUpper)) {
             return word.toUpperCase()
           }
-          return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+          return capitalizeToken(word)
         })
         .join(' ')
     },
-    [KNOWN_UPPERCASE_TOKENS],
+    [KNOWN_UPPERCASE_TOKENS, capitalizeToken],
   )
 
   const isNavLinkActive = useCallback(
@@ -412,17 +418,17 @@ export function Sidebar() {
       icon: BookOpen,
       submenu: [
         {
-          label: 'Quy Trình, Quy Định K12 Teaching (Giáo Viên)',
+          label: 'Quy Trình, Quy Định (K12 Teaching)',
           submenu: [
-            { href: '/admin/page2', label: 'Xem Tài Liệu' },
-            { href: '/admin/page2/manage', label: 'Quản Lý Tài Liệu' },
+            { href: '/admin/page2', label: 'Xem Tài Liệu K12' },
+            { href: '/admin/page2/manage', label: 'Quản Lý Tài Liệu K12' },
           ],
         },
         {
-          label: 'Quy Trình, Quy Định K12 Teaching - Leader/TE/TC',
+          label: 'Quy Trình, Quy Định (Leader/TE/TC)',
           submenu: [
-            { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu' },
-            { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu' },
+            { href: '/admin/quy-trinh-quy-dinh-leader', label: 'Xem Tài Liệu Leader/TE/TC' },
+            { href: '/admin/quy-trinh-quy-dinh-leader/manage', label: 'Quản Lý Tài Liệu Leader/TE/TC' },
           ],
         },
         {
@@ -440,6 +446,7 @@ export function Sidebar() {
       icon: Settings,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
+        { href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' },
         { href: '/admin/quan-ly-be-mai', label: 'Quản lý bé Mai' },
         { href: '/admin/feedback', label: 'Feedback Manager' },
         {
@@ -458,23 +465,6 @@ export function Sidebar() {
       icon: BarChart3,
     },
   ]
-
-  const roleCodes = useMemo(
-    () => (user?.userRoles || []).map((code) => normalizeRoleToken(code)),
-    [user?.userRoles],
-  )
-  const hasManagementRole = useMemo(
-    () =>
-      ['manager', 'admin', 'super_admin'].includes(
-        normalizeRoleToken(user?.role),
-      ) ||
-      roleCodes.some((code) =>
-        ['leader', 'te', 'tc', 'manager', 'admin', 'super_admin'].includes(
-          code,
-        ),
-      ),
-    [user?.role, roleCodes],
-  )
 
   const userMenuItems = [
     {
@@ -541,15 +531,7 @@ export function Sidebar() {
       label: 'Tài liệu nội bộ',
       icon: BookOpen,
       submenu: [
-        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định' },
-        ...(hasManagementRole
-          ? [
-              {
-                href: '/user/quy-trinh-quy-dinh-leader',
-                label: 'Quy Trình, Quy Định - Leader/TE/TC',
-              },
-            ]
-          : []),
+        { href: '/user/quy-trinh-quy-dinh', label: 'Quy trình & Quy định K12' },
         { href: '/user/xu-ly-tinh-huong', label: 'Bộ tham khảo xử lý tình huống', rawLabel: 'Bộ tham khảo xử lý tình huống' },
         {
           label: 'Giáo trình',
@@ -1003,7 +985,7 @@ export function Sidebar() {
                                           : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900',
                                     )}
                                   >
-                                    <span className="truncate flex-1">{toTitleCase(subItem.label)}</span>
+                                    <span className="flex-1 leading-snug">{toTitleCase(subItem.label)}</span>
                                     <ChevronDown
                                       className={cn(
                                         'h-3.5 w-3.5 shrink-0 text-gray-400 transition-transform duration-200 group-hover/sub:text-gray-600',

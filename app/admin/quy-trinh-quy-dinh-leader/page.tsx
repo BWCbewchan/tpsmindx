@@ -5,6 +5,7 @@ import { loadK12LeaderDocs } from '@/lib/k12-leader-docs'
 import {
   checkHrefPermission,
   K12_LEADER_ADMIN_PATH,
+  K12_LEADER_MANAGE_PATH,
 } from '@/lib/menu-permissions'
 import { getServerSessionAccess } from '@/lib/server-page-auth'
 import { redirect } from 'next/navigation'
@@ -35,7 +36,11 @@ export default async function QuyTrinhQuyDinhLeaderPage({
   }
 
   const params = await searchParams
-  const docs = await loadK12LeaderDocs({ includeDraft: true })
+  const canViewDrafts = checkHrefPermission(
+    K12_LEADER_MANAGE_PATH,
+    sessionAccess.access,
+  )
+  const docs = await loadK12LeaderDocs({ includeDraft: canViewDrafts })
   const rawDoc = params.doc
   const selectedSlug = Array.isArray(rawDoc)
     ? rawDoc[0]

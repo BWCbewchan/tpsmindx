@@ -352,6 +352,7 @@ export default function LoginPage() {
         if (
           data?.teacherSync &&
           !data.teacherSync.foundInDatabase &&
+          !data.teacherSync.awaitingProfile &&
           !data.teacherSync.dbUnavailable
         ) {
           toast.info('Chưa tìm thấy thông tin giáo viên trong database.', {

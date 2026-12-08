@@ -1,3 +1,4 @@
+import { linkTeacherProfile } from '@/lib/link-teacher-profile'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireSameOriginMutation } from '@/lib/api-security'
 import { requireBearerSession } from '@/lib/datasource-api-auth'
@@ -35,6 +36,11 @@ export async function POST(request: NextRequest) {
     if (!source || !source['Code']?.trim() || !source['Full name']?.trim() || source['Work email']?.trim().toLowerCase() !== email) {
       return NextResponse.json({ success: false, error: 'Nguồn chưa có đầy đủ thông tin của bạn. Thông tin hiện tại được giữ nguyên; vui lòng thử lại sau khi có bảng công hoặc đợt review.' }, { status: 422 })
     }
+    const linked = await linkTeacherProfile(email)
+    if (!linked.exists) {
+      const status = linked.dbUnavailable ? 503 : linked.awaitingProfile ? 422 : 409
+      return NextResponse.json({ success: false, error: linked.error || 'Chưa thể liên kết hồ sơ. Vui lòng kiểm tra lại sau.' }, { status })
+    }
     const columns = { ...fields, 'Main centre': source['BU check'] ? 'BU check' : 'Centers', status: source['Status check'] ? 'Status check' : 'Status (update)',
       Status: source['Status check'] ? 'Status check' : 'Status (update)',
       main_centre: source['BU check'] ? 'BU check' : 'Centers' }
@@ -52,7 +58,7 @@ export async function POST(request: NextRequest) {
          OR LOWER(TRIM(COALESCE("Work email", ''))) = $${values.length}
       RETURNING code, updated_at`, values)
     if (!result.rows.length) {
-      return NextResponse.json({ success: false, error: 'Chưa có hồ sơ giáo viên trong TPS. Vui lòng xác nhận thông tin tại trang kiểm tra dữ liệu trước.' }, { status: 404 })
+      return NextResponse.json({ success: false, error: 'Hồ sơ đã thay đổi trong lúc cập nhật. Vui lòng thử lại.' }, { status: 404 })
     }
     return NextResponse.json({ success: true, updatedAt: result.rows[0].updated_at }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {

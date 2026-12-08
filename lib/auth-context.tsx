@@ -173,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               typeof data.teacherSync.dbUnavailable === 'boolean'
                 ? {
                     foundInDatabase: data.teacherSync.foundInDatabase,
+                    awaitingProfile: data.teacherSync.awaitingProfile === true,
                     dbUnavailable: data.teacherSync.dbUnavailable,
                   }
                 : cachedUser?.teacherSync,

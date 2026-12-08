@@ -1,6 +1,6 @@
 import { withApiProtection } from '@/lib/api-protection';
 import {
-  rejectIfDatasourceLookupForbidden,
+  rejectIfTrainingLookupForbidden,
   requireBearerSession,
 } from '@/lib/datasource-api-auth';
 import { requireSameOriginMutation } from '@/lib/api-security';
@@ -40,9 +40,9 @@ export const POST = withApiProtection(async (request: NextRequest) => {
     }
 
     const { canonicalCode, aliases: allTeacherCodes } =
-      await resolveTrainingTeacherCode(pool, learnerCode);
+      await resolveTrainingTeacherCode(pool, learnerCode, auth.sessionEmail);
 
-    const denied = await rejectIfDatasourceLookupForbidden(
+    const denied = await rejectIfTrainingLookupForbidden(
       auth.sessionEmail,
       Boolean(auth.resolvedAccess.isAdmin),
       '',
@@ -164,7 +164,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
              teaching_block = COALESCE(NULLIF(EXCLUDED.teaching_block,''), training_teacher_stats.teaching_block),
              updated_at     = NOW()`,
           [canonicalCode, t?.full_name || canonicalCode, t?.username || null,
-           t?.work_email || '', t?.center || null, t?.teaching_block || null]
+           t?.work_email || (learnerCode.includes('@') ? auth.sessionEmail : ''), t?.center || null, t?.teaching_block || null]
         );
       } catch { /* non-blocking */ }
 
@@ -253,7 +253,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
     const auth = await requireBearerSession(request);
     if (!auth.ok) return auth.response;
 
-    const denied = await rejectIfDatasourceLookupForbidden(
+    const denied = await rejectIfTrainingLookupForbidden(
       auth.sessionEmail,
       Boolean(auth.resolvedAccess.isAdmin),
       '',
@@ -271,7 +271,7 @@ export const GET = withApiProtection(async (request: NextRequest) => {
     }
 
     const { aliases: allTeacherCodes } =
-      await resolveTrainingTeacherCode(pool, learnerCode);
+      await resolveTrainingTeacherCode(pool, learnerCode, auth.sessionEmail);
 
     const result = await pool.query(
       `SELECT time_spent_seconds, server_time_seconds, completion_status, last_heartbeat_at

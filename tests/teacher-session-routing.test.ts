@@ -86,3 +86,10 @@ test('admin selecting teacher mode enters teacher portal', () => {
     '/user/truyenthong',
   )
 })
+
+test('teacher waiting for the first timesheet enters the portal', () => {
+  assert.equal(resolveAuthenticatedLanding({
+    selectedRole: 'teacher', userRole: 'teacher', isAdmin: false,
+    teacherSync: { foundInDatabase: false, dbUnavailable: false, awaitingProfile: true },
+  }), '/user/truyenthong')
+})

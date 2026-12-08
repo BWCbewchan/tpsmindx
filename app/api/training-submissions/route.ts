@@ -1,6 +1,6 @@
 import { withApiProtection } from '@/lib/api-protection';
 import {
-  rejectIfDatasourceLookupForbidden,
+  rejectIfTrainingLookupForbidden,
   requireBearerSession,
 } from '@/lib/datasource-api-auth';
 import { requireSameOriginMutation } from '@/lib/api-security';
@@ -50,7 +50,7 @@ async function handleTrainingSubmissionsGet(request: NextRequest) {
           { status: 400 },
         );
       }
-      const denied = await rejectIfDatasourceLookupForbidden(
+      const denied = await rejectIfTrainingLookupForbidden(
         auth.sessionEmail,
         false,
         '',
@@ -77,7 +77,7 @@ async function handleTrainingSubmissionsGet(request: NextRequest) {
 
     if (teacherCode) {
       const { aliases: allTeacherCodes } =
-        await resolveTrainingTeacherCode(pool, teacherCode);
+        await resolveTrainingTeacherCode(pool, teacherCode, auth.sessionEmail);
 
       query += ` AND LOWER(TRIM(tas.teacher_code)) = ANY($${paramIndex}::text[])`;
       values.push(allTeacherCodes);
@@ -152,10 +152,10 @@ export async function POST(request: NextRequest) {
     }
 
     const { canonicalCode, aliases: allTeacherCodes } =
-      await resolveTrainingTeacherCode(pool, teacher_code);
+      await resolveTrainingTeacherCode(pool, teacher_code, auth.sessionEmail);
 
-    if (!auth.privileged) {
-      const denied = await rejectIfDatasourceLookupForbidden(
+    if (!auth.privileged || teacher_code.includes('@')) {
+      const denied = await rejectIfTrainingLookupForbidden(
         auth.sessionEmail,
         false,
         '',
@@ -307,7 +307,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Sync teacher info if provided
-    if (teacher_info && (teacher_info.center || teacher_info.teaching_block)) {
+    if (!canonicalCode.startsWith('@tps:') && teacher_info && (teacher_info.center || teacher_info.teaching_block)) {
       // Try to fetch latest info from teachers table to ensure accuracy
       try {
         const teacherRes = await pool.query(
@@ -491,7 +491,7 @@ export async function PUT(request: NextRequest) {
       if (own.rows.length === 0) {
         return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
       }
-      const denied = await rejectIfDatasourceLookupForbidden(
+      const denied = await rejectIfTrainingLookupForbidden(
         auth.sessionEmail,
         false,
         '',

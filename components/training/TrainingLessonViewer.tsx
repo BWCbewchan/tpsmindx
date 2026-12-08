@@ -360,8 +360,9 @@ function LessonContent() {
     if (isCandidatePortalLesson) return candidateTrainingCode
     const profileCode = String(teacherProfile?.code || '').trim().toLowerCase()
     if (profileCode) return profileCode
+    if (user?.teacherSync?.awaitingProfile) return user.email.trim().toLowerCase()
     return user?.email ? user.email.split('@')[0].toLowerCase().trim() : ''
-  }, [candidateTrainingCode, isCandidatePortalLesson, teacherProfile?.code, user?.email])
+  }, [candidateTrainingCode, isCandidatePortalLesson, teacherProfile?.code, user?.email, user?.teacherSync?.awaitingProfile])
 
   const resolvedTeacherCodeRef = useRef(resolvedTeacherCode)
   useEffect(() => {
@@ -464,7 +465,7 @@ function LessonContent() {
     if (isAdmin) return
 
     // Check if teacher profile is valid
-    if (!teacherProfile) {
+    if (!teacherProfile && !user?.teacherSync?.awaitingProfile) {
       flatToast.error(
         'Chưa đồng bộ được thông tin giáo viên. Vui lòng thử lại sau.',
       )

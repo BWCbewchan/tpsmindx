@@ -3,7 +3,7 @@
 import { authHeaders } from '@/lib/auth-headers'
 import { urlBase64ToUint8Array } from '@/lib/push-notifications'
 
-export async function pushApi(token: string, body?: object, method = 'POST') {
+export async function pushApi(token: string | null, body?: object, method = 'POST') {
   const response = await fetch('/api/push-subscriptions', {
     method: body ? method : 'GET', cache: 'no-store',
     headers: { ...authHeaders(token), ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -15,11 +15,10 @@ export async function pushApi(token: string, body?: object, method = 'POST') {
 }
 
 export async function readyPushRegistration(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      navigator.serviceWorker.ready,
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(() => navigator.serviceWorker.ready),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Không khởi động được dịch vụ thông báo. Hãy tải lại trang.')), 12000) }),
     ])
   } finally { clearTimeout(timer) }
@@ -32,7 +31,7 @@ export function subscriptionUsesKey(subscription: PushSubscription, publicKey: s
   return actual.length === expected.length && actual.every((value, index) => value === expected[index])
 }
 
-export async function savePushSubscription(token: string, subscription: PushSubscription) {
+export async function savePushSubscription(token: string | null, subscription: PushSubscription) {
   const json = subscription.toJSON()
   if (!json.keys?.p256dh || !json.keys?.auth) throw new Error('Thiết bị không cung cấp đủ khóa đăng ký thông báo.')
   await pushApi(token, { endpoint: subscription.endpoint, keys: json.keys })

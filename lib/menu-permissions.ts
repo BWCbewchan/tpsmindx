@@ -179,12 +179,18 @@ export function isK12LeaderUserPath(path: string): boolean {
 
 /**
  * Unified access policy for "Quy Trình, Quy Định - Leader/TE/TC"
- * on both /user/quy-trinh-quy-dinh-leader and /api/k12-leader-docs.
+ * on /admin/quy-trinh-quy-dinh-leader and /api/k12-leader-docs.
  * Regular teachers ("teacher" / user role) and candidates are denied.
  */
 export function canAccessK12LeaderDocs(user: any): boolean {
   if (!user || user.isActive === false) return false
   if (isCandidateIdentity(user)) return false
+  if (isHcAccountEmail(user.email)) {
+    return (
+      hasExplicitGrant(user, K12_LEADER_ADMIN_PATH) ||
+      hasExplicitGrant(user, K12_LEADER_MANAGE_PATH)
+    )
+  }
 
   const primaryRole = normalizeRoleToken(user.role)
   if (['super_admin', 'admin', 'manager'].includes(primaryRole)) {
@@ -219,7 +225,7 @@ export function checkHrefPermission(href: string, user: any): boolean {
     return isHcOperationsUser(user)
   }
   if (isK12LeaderUserPath(path)) {
-    return canAccessK12LeaderDocs(user)
+    return false
   }
   if (path === '/user/dao-tao-dau-vao' || path.startsWith('/user/dao-tao-dau-vao/')) {
     return !isCandidateIdentity(user)
@@ -245,6 +251,9 @@ export function checkHrefPermission(href: string, user: any): boolean {
   const separateScreens = ['/admin/page2/manage', '/admin/quy-trinh-quy-dinh-leader/manage']
   const separateScreen = separateScreens.find((route) => path === route || path.startsWith(`${route}/`))
   if (separateScreen) return hasExplicitGrant(user, separateScreen)
+  if (path === K12_LEADER_ADMIN_PATH) {
+    return canAccessK12LeaderDocs(user)
+  }
   return filterManagementPermissions(user.permissions || []).some((permission) => {
     const grant = permission.split(/[?#]/)[0].replace(/\/+$/, '')
     return grant.startsWith('/admin/') && (path === grant || path.startsWith(`${grant}/`))

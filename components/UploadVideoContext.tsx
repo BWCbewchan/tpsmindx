@@ -6,6 +6,7 @@ import { fetchFile } from "@ffmpeg/util";
 import { v4 as uuidv4 } from "uuid";
 import { toast } from "@/lib/app-toast";
 import { FileVideo, Loader2, CheckCircle2, AlertCircle, Upload } from "lucide-react";
+import type { OnboardingVideoStage } from '@/lib/onboarding-video-stages';
 
 type UploadState = {
   isUploading: boolean;
@@ -17,6 +18,7 @@ type UploadState = {
 type StartUploadOptions = {
   saveEndpoint?: string;
   status?: string;
+  onboardingStage?: OnboardingVideoStage;
   successEventName?: string;
   successMessage?: string;
 };
@@ -290,6 +292,7 @@ const saveVideoToDB = async (params: {
   chunk_total?: number;
   original_filename?: string;
   original_size_bytes?: number;
+  onboardingStage?: OnboardingVideoStage;
 }) => {
   const res = await fetchWithRetry(params.saveEndpoint || "/api/training-videos", {
     method: "POST",
@@ -306,6 +309,7 @@ const saveVideoToDB = async (params: {
       chunk_total: params.chunk_total,
       original_filename: params.original_filename,
       original_size_bytes: params.original_size_bytes,
+      onboarding_stage: params.onboardingStage,
     }),
   });
   return res.json();
@@ -386,6 +390,7 @@ export const UploadVideoProvider = ({ children }: { children: React.ReactNode })
           duration_seconds: durationSec,
           original_filename: file.name,
           original_size_bytes: file.size,
+          onboardingStage: options.onboardingStage,
         });
 
         if (videoData.success) {
@@ -418,6 +423,7 @@ export const UploadVideoProvider = ({ children }: { children: React.ReactNode })
           duration_seconds: durationSec,
           original_filename: file.name,
           original_size_bytes: file.size,
+          onboardingStage: options.onboardingStage,
         });
 
         if (videoData.success) {

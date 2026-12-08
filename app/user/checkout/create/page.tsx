@@ -42,7 +42,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/lib/app-toast'
@@ -600,6 +600,10 @@ function CaseResultTile({
 export default function UserCheckoutCreatePage() {
   const { user, token } = useAuth()
   const router = useRouter()
+  const pathname = usePathname()
+  const manageHref = pathname.startsWith('/admin/')
+    ? '/admin/quan-ly-phieu-trai-nghiem'
+    : '/user/checkout/manage'
   const [phase, setPhase] = useState(1)
   const [form, setForm] = useState<FormState>(INITIAL_FORM)
   const [scores, setScores] = useState<ScoreMap>({})
@@ -921,7 +925,7 @@ export default function UserCheckoutCreatePage() {
           description="Điền thông tin trial, chấm điểm năng lực và gửi kết quả chốt case"
           actions={
             <Link
-              href="/user/checkout/manage"
+              href={manageHref}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#f3b4bd] bg-white px-4 text-sm font-semibold text-[#b00020] shadow-sm hover:bg-[#b00020]/5"
             >
               <ListChecks className="h-4 w-4" />
@@ -1363,7 +1367,7 @@ export default function UserCheckoutCreatePage() {
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
                   type="button"
-                  onClick={() => router.push('/user/checkout/manage')}
+                  onClick={() => router.push(manageHref)}
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#b00020] px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#90001a]"
                 >
                   <ListChecks className="h-4 w-4" />

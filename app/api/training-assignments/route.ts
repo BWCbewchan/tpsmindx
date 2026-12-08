@@ -110,10 +110,12 @@ export async function GET(request: NextRequest) {
         conditions.push(`(
           a.assignment_context = 'input_training'
           OR v.video_category = 'onboarding'
-          OR (a.video_id IS NULL AND a.assignment_type = 'exam')
+          OR (a.video_id IS NULL AND a.assignment_type = 'exam'
+              AND COALESCE(a.assignment_context, '') <> 'archived_input_training')
         )`);
       } else if (assignment_context === 'all') {
         // Used by candidate portal, which filters onboarding videos client-side.
+        conditions.push(`COALESCE(a.assignment_context, '') <> 'archived_input_training'`);
       } else {
         params.push(assignment_context);
         conditions.push(`(
@@ -122,7 +124,7 @@ export async function GET(request: NextRequest) {
           AND NOT (a.video_id IS NULL AND a.assignment_type = 'exam')
         )`);
       }
-    } else {
+    } else if (!id) {
       conditions.push(`(
         COALESCE(a.assignment_context, 'advanced_training') <> 'input_training'
         AND COALESCE(v.video_category, 'advanced') <> 'onboarding'
@@ -377,6 +379,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (target_ref === 'final_exam') {
+      return NextResponse.json(
+        { success: false, error: 'Bài kiểm tra lý thuyết cuối lộ trình đã được tạo sẵn. Hãy sửa bộ câu hỏi hiện có.' },
+        { status: 409 },
+      );
+    }
+
     const result = await pool.query(
       `INSERT INTO training_video_assignments
        (video_id, assignment_title, assignment_type, description, assignment_context, training_stage, target_ref)
@@ -427,6 +436,29 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Assignment ID is required' },
         { status: 400 }
+      );
+    }
+
+    const existing = await pool.query(
+      'SELECT target_ref FROM training_video_assignments WHERE id = $1',
+      [id],
+    );
+    if (existing.rows[0]?.target_ref === 'final_exam') {
+      const invalid =
+        (updateData.target_ref !== undefined && updateData.target_ref !== 'final_exam') ||
+        (updateData.assignment_context !== undefined && updateData.assignment_context !== 'input_training') ||
+        (updateData.training_stage !== undefined && updateData.training_stage !== 'pedagogy_training') ||
+        (updateData.video_id !== undefined && updateData.video_id !== null && updateData.video_id !== '');
+      if (invalid) {
+        return NextResponse.json(
+          { success: false, error: 'Không thể đổi loại hoặc gắn video cho bài kiểm tra cuối lộ trình.' },
+          { status: 409 },
+        );
+      }
+    } else if (updateData.target_ref === 'final_exam') {
+      return NextResponse.json(
+        { success: false, error: 'Hãy sửa bài kiểm tra cuối lộ trình đã được tạo sẵn.' },
+        { status: 409 },
       );
     }
 
@@ -492,7 +524,7 @@ export async function DELETE(request: NextRequest) {
 
     // Kiá»ƒm tra video status trÆ°á»›c khi xÃ³a
     const checkResult = await pool.query(
-      `SELECT a.id, v.status AS video_status
+      `SELECT a.id, a.target_ref, v.status AS video_status
        FROM training_video_assignments a
        LEFT JOIN training_videos v ON v.id = a.video_id
        WHERE a.id = $1`,
@@ -503,6 +535,13 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Assignment not found' },
         { status: 404 }
+      );
+    }
+
+    if (checkResult.rows[0].target_ref === 'final_exam') {
+      return NextResponse.json(
+        { success: false, error: 'Không thể xóa bài kiểm tra lý thuyết cuối lộ trình.' },
+        { status: 409 },
       );
     }
 

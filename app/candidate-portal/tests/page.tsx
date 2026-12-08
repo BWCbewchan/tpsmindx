@@ -18,7 +18,7 @@ import {
   LogOut
 } from 'lucide-react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/lib/auth-context'
 
 type CandidateProfile = { candidate_code?: string; candidate_id?: number; full_name?: string }
@@ -35,6 +35,9 @@ type Assignment = {
 }
 type Question = { id: number; question_text: string; question_type: string; options?: string[] | string | null; points?: number }
 type Submission = { id: number }
+type TheoryQuestion = { id: number; question_text: string; question_type: string; options: string[] | string | null; points: number }
+type TheoryAttempt = { id: number; status: string; deadlineAt: string; score: number | null; answers: Record<string, string>; questions: TheoryQuestion[] }
+type TheoryState = { unlocked: boolean; lessons: Array<{ id: number; complete: boolean }>; assignment: { id: number; title: string } | null; attempt: TheoryAttempt | null }
 
 function AssignmentCardsSkeleton() {
   return (
@@ -120,6 +123,12 @@ function CandidateTestsContent() {
   const [starting, setStarting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState('')
+  const [theory, setTheory] = useState<TheoryState | null>(null)
+  const [theoryAnswers, setTheoryAnswers] = useState<Record<string, string>>({})
+  const [theoryRemaining, setTheoryRemaining] = useState(0)
+  const [theoryBusy, setTheoryBusy] = useState(false)
+  const [viewTheory, setViewTheory] = useState(false)
+  const theorySaveQueue = useRef<Promise<void>>(Promise.resolve())
 
   const { logout } = useAuth()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -165,6 +174,86 @@ function CandidateTestsContent() {
     setName(candidate.name)
     void loadAssignments(candidate.code)
   }, [loadAssignments])
+
+  const loadTheory = useCallback(async () => {
+    const response = await fetch('/api/candidate/onboarding-theory')
+    const data = await response.json()
+    if (data.success) {
+      setTheory(data)
+      setTheoryAnswers(data.attempt?.answers || {})
+      if (data.attempt?.status === 'graded') setViewTheory(false)
+    }
+  }, [])
+
+  useEffect(() => { void loadTheory() }, [loadTheory])
+
+  useEffect(() => {
+    const attempt = theory?.attempt
+    if (!attempt || attempt.status !== 'in_progress') return
+    let requestedClose = false
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((new Date(attempt.deadlineAt).getTime() - Date.now()) / 1000))
+      setTheoryRemaining(remaining)
+      if (remaining === 0 && !requestedClose) { requestedClose = true; void loadTheory() }
+    }
+    tick()
+    const interval = window.setInterval(tick, 1000)
+    return () => window.clearInterval(interval)
+  }, [theory?.attempt?.id, theory?.attempt?.status, theory?.attempt?.deadlineAt, loadTheory])
+
+  const answerTheory = (questionId: number, answer: string) => {
+    const key = String(questionId)
+    setTheoryAnswers((current) => ({ ...current, [key]: answer }))
+    theorySaveQueue.current = theorySaveQueue.current.catch(() => undefined).then(async () => {
+      try {
+        const response = await fetch('/api/candidate/onboarding-theory', {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'save', answers: { [key]: answer } }),
+        })
+        const data = await response.json()
+        if (!response.ok || !data.success) {
+          setMessage(data.error || 'Không thể lưu câu trả lời. Hãy kiểm tra kết nối và chọn lại.')
+        } else {
+          setMessage('')
+          if (data.attempt?.status === 'graded') {
+            setTheory((current) => current ? { ...current, attempt: data.attempt } : current)
+            setViewTheory(false)
+          }
+        }
+      } catch {
+        setMessage('Không thể lưu câu trả lời. Hãy kiểm tra kết nối và chọn lại.')
+      }
+    })
+  }
+
+  const startTheory = async () => {
+    setTheoryBusy(true)
+    setMessage('')
+    try {
+      const response = await fetch('/api/candidate/onboarding-theory', { method: 'POST' })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.error || 'Không thể mở bài kiểm tra.')
+      await loadTheory()
+      if (data.attempt?.status === 'in_progress') setViewTheory(true)
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Không thể mở bài kiểm tra.') }
+    finally { setTheoryBusy(false) }
+  }
+
+  const submitTheory = async () => {
+    setTheoryBusy(true)
+    try {
+      const response = await fetch('/api/candidate/onboarding-theory', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'submit', answers: theoryAnswers }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.error || 'Không thể nộp bài.')
+      setViewTheory(false)
+      await loadTheory()
+      setMessage(`Bài đã đóng. Điểm LT: ${Number(data.attempt?.score || 0).toFixed(2)}/10`)
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Không thể nộp bài.') }
+    finally { setTheoryBusy(false) }
+  }
 
   const startTest = useCallback(async (assignment: Assignment) => {
     setStarting(true)
@@ -406,6 +495,23 @@ function CandidateTestsContent() {
     );
   }
 
+  if (viewTheory && theory?.attempt?.status === 'in_progress') return shell(
+    <main className="min-h-screen px-4 py-6 sm:px-8"><div className="mx-auto max-w-3xl">
+      <Button variant="ghost" onClick={() => setViewTheory(false)}>Quay lại</Button>
+      <section className="mt-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase text-[#a1001f]">Kiểm tra lý thuyết đầu vào</p><h1 className="mt-2 text-2xl font-bold text-slate-950">{theory.assignment?.title || 'Kiểm tra lý thuyết sư phạm'}</h1></div><span className="rounded-full bg-red-50 px-4 py-2 font-bold text-[#a1001f]" role="timer">{Math.floor(theoryRemaining / 60).toString().padStart(2, '0')}:{(theoryRemaining % 60).toString().padStart(2, '0')}</span></div>
+        <p className="mt-3 text-sm text-slate-600">Bài tự đóng sau 60 phút kể từ lúc bắt đầu. Câu trả lời được lưu trong lúc làm.</p>
+        {message && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{message}</p>}
+        <div className="mt-7 space-y-7">{theory.attempt.questions.map((question, index) => {
+          const options = parseOptions(question.options)
+          const selected = question.question_type === 'multiple_select' ? (() => { try { return JSON.parse(theoryAnswers[String(question.id)] || '[]') as string[] } catch { return [] } })() : []
+          return <fieldset key={question.id} disabled={theoryRemaining === 0} className="border-b border-slate-100 pb-6 last:border-0"><legend className="font-semibold text-slate-900">{index + 1}. {question.question_text}</legend><div className="mt-3 space-y-2">{options.map((option) => <label key={option} className="flex cursor-pointer items-center gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm hover:border-[#a1001f]"><input type={question.question_type === 'multiple_select' ? 'checkbox' : 'radio'} name={`theory-${question.id}`} checked={question.question_type === 'multiple_select' ? selected.includes(option) : theoryAnswers[String(question.id)] === option} onChange={() => answerTheory(question.id, question.question_type === 'multiple_select' ? JSON.stringify(selected.includes(option) ? selected.filter((value) => value !== option) : [...selected, option]) : option)} /><span>{option}</span></label>)}{options.length === 0 && <textarea className="min-h-24 w-full rounded-md border border-slate-200 p-3 text-sm" value={theoryAnswers[String(question.id)] || ''} onChange={(event) => answerTheory(question.id, event.target.value)} placeholder="Nhập câu trả lời..." />}</div></fieldset>
+        })}</div>
+        <Button className="mt-8 w-full bg-[#a1001f] hover:bg-[#820019]" disabled={theoryBusy || theoryRemaining === 0} onClick={submitTheory}>{theoryBusy ? 'Đang nộp...' : 'Nộp bài và chốt điểm'}</Button>
+      </section>
+    </div></main>
+  )
+
   if (activeAssignment) return shell(
     <main className="min-h-screen px-4 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
@@ -448,6 +554,7 @@ function CandidateTestsContent() {
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#a1001f] transition-all" style={{ width: `${videoProgress}%` }} /></div>
     </section>
     {message && <p className="mt-5 rounded-md border border-[#a1001f]/20 bg-[#a1001f]/5 p-3 text-sm font-medium text-[#820019]">{message}</p>}
+    {stageTab === 'pedagogy_training' && <section className="mt-6 rounded-lg border border-[#a1001f]/20 bg-white p-5 shadow-sm"><p className="text-xs font-bold uppercase text-[#a1001f]">Bài kiểm tra cuối lộ trình</p><h2 className="mt-1 text-xl font-bold text-slate-950">{theory?.assignment?.title || 'Kiểm tra lý thuyết sư phạm'}</h2><p className="mt-2 text-sm text-slate-600">{theory?.lessons.filter((lesson) => lesson.complete).length || 0}/4 video hoàn thành · 60 phút · một lượt làm</p>{theory?.attempt?.status === 'graded' ? <p className="mt-4 font-bold text-emerald-700">Đã đóng bài · Điểm LT {Number(theory.attempt.score || 0).toFixed(2)}/10</p> : <Button className="mt-4 bg-[#a1001f] hover:bg-[#820019]" disabled={!theory?.unlocked || !theory.assignment || theoryBusy} onClick={theory?.attempt ? () => setViewTheory(true) : startTheory}>{theory?.attempt ? 'Tiếp tục làm bài' : 'Bắt đầu bài kiểm tra'}</Button>}</section>}
     <section className="mt-6 grid gap-4 md:grid-cols-2">{loading ? <AssignmentCardsSkeleton /> : available.length === 0 ? <div className="col-span-full rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center"><ClipboardList className="mx-auto h-9 w-9 text-slate-400" /><p className="mt-3 font-semibold text-slate-800">Chưa có bài kiểm tra được mở</p><p className="mt-1 text-sm text-slate-500">Hoàn thành video liên kết để mở bài kiểm tra.</p></div> : available.map((assignment) => <article key={assignment.id} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase text-slate-500">{assignment.video_title || 'Video đào tạo đầu vào'}</p><h2 className="mt-1 text-lg font-bold text-slate-950">{assignment.assignment_title}</h2></div><CheckCircle2 className="h-5 w-5 text-emerald-600" /></div><p className="mt-3 text-sm text-slate-600">{assignment.question_count || 0} câu hỏi</p>{assignment.recent_submission ? <><p className="mt-4 text-sm font-semibold text-emerald-700">Đã nộp: {Number(assignment.recent_submission.score || 0).toFixed(1)}/10</p><Button variant="outline" className="mt-3 w-full border-[#a1001f]/30 text-[#a1001f] hover:bg-[#a1001f]/5" disabled={starting} onClick={() => startTest(assignment)}><PlayCircle className="h-4 w-4" /> Làm lại để cải thiện điểm</Button></> : <Button className="mt-4 w-full bg-[#a1001f] hover:bg-[#820019]" disabled={starting} onClick={() => startTest(assignment)}><PlayCircle className="h-4 w-4" /> Làm bài kiểm tra</Button>}</article>)}</section>
   </div></main>)
 }

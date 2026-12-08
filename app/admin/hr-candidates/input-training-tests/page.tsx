@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { PageContainer } from '@/components/PageContainer';
+import { Button } from '@/components/ui/button';
 import { SkeletonTable } from '@/components/skeletons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { authHeaders } from '@/lib/auth-headers';
@@ -24,7 +25,7 @@ import { toast } from '@/lib/app-toast';
 import { useAuth } from '@/lib/auth-context';
 
 type TrainingStage = 'centralized_training' | 'pedagogy_training';
-type TargetRef = 'gen_test' | 'lesson_1' | 'lesson_2' | 'lesson_3' | 'lesson_4';
+type TargetRef = 'gen_test' | 'lesson_1' | 'lesson_2' | 'lesson_3' | 'lesson_4' | 'final_exam';
 
 interface InputTrainingAssignment {
   id: number;
@@ -45,6 +46,8 @@ interface TrainingVideoOption {
   title: string;
   lesson_number?: number | null;
 }
+
+type TheoryResult = { candidate_code: string; full_name: string; status: string; score: number | null; started_at: string; closed_at: string | null };
 
 const PAGE_PATH = '/admin/hr-candidates/input-training-tests';
 
@@ -70,6 +73,7 @@ const TARGET_OPTIONS: Record<TrainingStage, Array<{ value: TargetRef; label: str
     { value: 'lesson_2', label: 'Lesson 2' },
     { value: 'lesson_3', label: 'Lesson 3' },
     { value: 'lesson_4', label: 'Lesson 4' },
+    { value: 'final_exam', label: 'Kiểm tra lý thuyết sau 4 video' },
   ],
 };
 
@@ -89,6 +93,7 @@ function normalizedTrainingStage(value?: string | null): TrainingStage {
 }
 
 function targetLabel(stage?: string | null, target?: string | null) {
+  if (target === 'final_exam') return 'Kiểm tra lý thuyết sau 4 video';
   const options = TARGET_OPTIONS[(stage as TrainingStage) || 'centralized_training'] || [];
   return options.find((item) => item.value === target)?.label || target || 'Chưa phân nhóm';
 }
@@ -106,6 +111,7 @@ export default function InputTrainingTestsPage() {
   const router = useRouter();
   const [assignments, setAssignments] = useState<InputTrainingAssignment[]>([]);
   const [videos, setVideos] = useState<TrainingVideoOption[]>([]);
+  const [theoryResults, setTheoryResults] = useState<TheoryResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
@@ -152,6 +158,10 @@ export default function InputTrainingTestsPage() {
   useEffect(() => {
     fetchAssignments();
     fetchVideos();
+    fetch('/api/hr/onboarding/theory-stats', { headers: authHeaders(token) })
+      .then((response) => response.json())
+      .then((data) => { if (data.success) setTheoryResults(data.rows || []); })
+      .catch(() => undefined);
   }, [token]);
 
   const filteredAssignments = useMemo(() => {
@@ -224,7 +234,7 @@ export default function InputTrainingTestsPage() {
       const payload = {
         ...formData,
         video_id: formData.video_id || null,
-        target_ref: isAssessment ? null : formData.target_ref,
+        target_ref: isAssessment ? (editingId && assignments.find((item) => item.id === editingId)?.target_ref === 'final_exam' ? 'final_exam' : null) : formData.target_ref,
         assignment_context: 'input_training',
       };
       const response = await fetch(
@@ -291,6 +301,32 @@ export default function InputTrainingTestsPage() {
             {error}
           </div>
         )}
+
+        <section id="final-theory" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-gray-950">Bộ câu hỏi đào tạo đầu vào</h2>
+              <p className="mt-1 text-sm text-gray-600">Bộ 60 câu từ ảnh có thể thêm, sửa, xóa như đề nâng cao. Bài mở sau 4 video và đóng sau 60 phút. Đáp án được suy luận từ nội dung, cần rà soát trước khi dùng chấm chính thức. Thống kê hiển thị 200 lượt gần nhất.</p>
+            </div>
+            {assignments.find((item) => item.target_ref === 'final_exam') ? (
+              <Button variant="outline" onClick={() => manageQuestions(assignments.find((item) => item.target_ref === 'final_exam')!.id)}>
+                Mở bộ câu hỏi · Thêm / sửa / xóa
+              </Button>
+            ) : (
+              <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+                Bộ câu hỏi chưa được khởi tạo trong cơ sở dữ liệu.
+              </p>
+            )}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-md bg-gray-50 p-3"><p className="text-xs text-gray-500">Đã bắt đầu</p><p className="text-xl font-bold">{theoryResults.length}</p></div>
+            <div className="rounded-md bg-gray-50 p-3"><p className="text-xs text-gray-500">Đã chấm</p><p className="text-xl font-bold">{theoryResults.filter((item) => item.status === 'graded').length}</p></div>
+            <div className="rounded-md bg-gray-50 p-3"><p className="text-xs text-gray-500">Điểm trung bình</p><p className="text-xl font-bold">{theoryResults.some((item) => item.status === 'graded') ? (theoryResults.filter((item) => item.status === 'graded').reduce((sum, item) => sum + Number(item.score || 0), 0) / theoryResults.filter((item) => item.status === 'graded').length).toFixed(2) : '—'}</p></div>
+          </div>
+          {theoryResults.length > 0 && <div className="mt-4 max-h-64 overflow-auto rounded-md border border-gray-200">
+            <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-gray-50"><tr><th className="p-2">Ứng viên</th><th className="p-2">Bắt đầu</th><th className="p-2">Trạng thái</th><th className="p-2">Điểm LT</th></tr></thead><tbody>{theoryResults.map((item) => <tr key={`${item.candidate_code}-${item.started_at}`} className="border-t"><td className="p-2">{item.full_name} · {item.candidate_code}</td><td className="p-2">{new Date(item.started_at).toLocaleString('vi-VN')}</td><td className="p-2">{item.status === 'graded' ? 'Đã đóng' : 'Đang làm'}</td><td className="p-2 font-semibold">{item.score == null ? '—' : `${Number(item.score).toFixed(2)}/10`}</td></tr>)}</tbody></table>
+          </div>}
+        </section>
 
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-sm">
@@ -404,14 +440,16 @@ export default function InputTrainingTestsPage() {
                         >
                           <Edit className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(assignment.id)}
-                          className="rounded-lg bg-red-50 p-2 text-red-700 transition hover:bg-red-100"
-                          title="Xóa"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {assignment.target_ref !== 'final_exam' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(assignment.id)}
+                            className="rounded-lg bg-red-50 p-2 text-red-700 transition hover:bg-red-100"
+                            title="Xóa"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

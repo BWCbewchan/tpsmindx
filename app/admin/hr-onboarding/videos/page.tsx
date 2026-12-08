@@ -14,6 +14,7 @@ import { useUploadVideo } from '@/components/UploadVideoContext';
 import { toast } from '@/lib/app-toast';
 import { authHeaders } from '@/lib/auth-headers';
 import { useAuth } from '@/lib/auth-context';
+import { ONBOARDING_VIDEO_STAGE_TABS, type OnboardingVideoStage, type OnboardingVideoStageFilter } from '@/lib/onboarding-video-stages';
 import { setVideo } from '@/lib/redux/features/trainingSlice';
 import { useAppDispatch } from '@/lib/redux/hooks';
 import {
@@ -52,13 +53,14 @@ interface OnboardingVideo {
   viewers: number;
   created_at: string;
   original_filename?: string | null;
+  onboarding_stage: Exclude<OnboardingVideoStageFilter, 'all'>;
 }
 
 type VideoTab = 'active' | 'draft' | 'inactive';
-type TrainingStageFilter = 'all' | 'centralized_training' | 'pedagogy_training';
 
 type EditForm = {
   title: string;
+  onboarding_stage: OnboardingVideoStage;
   description: string;
   thumbnail_url: string;
   lesson_number: string;
@@ -84,11 +86,12 @@ type AssignmentLink = {
   time_limit_minutes?: number | null;
   video_id?: number | string | null;
   question_count?: number;
-  training_stage?: Exclude<TrainingStageFilter, 'all'> | null;
+  training_stage?: Exclude<OnboardingVideoStageFilter, 'all'> | null;
 };
 
 const emptyForm: EditForm = {
   title: '',
+  onboarding_stage: 'teacher_onboarding',
   description: '',
   thumbnail_url: '',
   lesson_number: '',
@@ -111,7 +114,7 @@ export default function OnboardingVideosPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useQueryState<string>('search', '');
   const [tab, setTab] = useQueryState<VideoTab>('tab', 'active', { values: ["active","draft","inactive"], history: 'push' });
-  const [stageFilter, setStageFilter] = useQueryState<TrainingStageFilter>('stage', 'all', { values: ["all","centralized_training","pedagogy_training"] });
+  const [stageFilter, setStageFilter] = useQueryState<OnboardingVideoStageFilter>('stage', 'all', { values: ONBOARDING_VIDEO_STAGE_TABS.map((stage) => stage.id), history: 'push' });
   const [editingVideo, setEditingVideo] = useState<OnboardingVideo | null>(null);
   const [form, setForm] = useState<EditForm>(emptyForm);
   const [setupTab, setSetupTab] = useState<SetupTab>('info');
@@ -149,7 +152,7 @@ export default function OnboardingVideosPage() {
     try {
       setLoading(true);
       const [videosRes, assignmentsRes] = await Promise.all([
-        fetch('/api/hr/onboarding/videos'),
+        fetch('/api/hr/onboarding/videos', { headers: authHeaders(token) }),
         fetch('/api/training-assignments?assignment_context=all', { headers: authHeaders(token) }),
       ]);
       const data = await videosRes.json();
@@ -182,17 +185,15 @@ export default function OnboardingVideosPage() {
     return () => window.removeEventListener('onboardingVideoUploaded', handleUploadDone);
   }, [fetchVideos]);
 
+  const groupVideos = useMemo(() => stageFilter === 'all'
+    ? videos
+    : videos.filter((video) => video.onboarding_stage === stageFilter), [stageFilter, videos]);
+
   const filteredVideos = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
 
-    return videos
+    return groupVideos
       .filter((video) => video.status === tab)
-      .filter((video) => {
-        if (stageFilter === 'all') return true;
-        return allAssignments.some(
-          (assignment) => Number(assignment.video_id) === Number(video.id) && assignment.training_stage === stageFilter,
-        );
-      })
       .filter((video) => {
         if (!keyword) return true;
         return (
@@ -201,38 +202,48 @@ export default function OnboardingVideosPage() {
           video.original_filename?.toLowerCase().includes(keyword)
         );
       });
-  }, [allAssignments, searchTerm, stageFilter, tab, videos]);
+  }, [groupVideos, searchTerm, tab]);
 
   const tabCounts = useMemo(
     () => ({
-      active: videos.filter((video) => video.status === 'active').length,
-      draft: videos.filter((video) => video.status === 'draft').length,
-      inactive: videos.filter((video) => video.status === 'inactive').length,
+      active: groupVideos.filter((video) => video.status === 'active').length,
+      draft: groupVideos.filter((video) => video.status === 'draft').length,
+      inactive: groupVideos.filter((video) => video.status === 'inactive').length,
     }),
-    [videos]
+    [groupVideos]
   );
 
   const stats = useMemo(() => {
-    const activeVideos = videos.filter((video) => video.status === 'active');
+    const activeVideos = groupVideos.filter((video) => video.status === 'active');
 
     return {
-      total: videos.length,
+      total: groupVideos.length,
       active: activeVideos.length,
       views: activeVideos.reduce((sum, video) => sum + (video.view_count || 0), 0),
       viewers: activeVideos.reduce((sum, video) => sum + (video.viewers || 0), 0),
     };
-  }, [videos]);
+  }, [groupVideos]);
 
   const openUpload = () => {
+    if (stageFilter === 'all') {
+      toast.error('Vui lòng chọn nhóm video trước khi tải lên.');
+      return;
+    }
     fileInputRef.current?.click();
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (stageFilter === 'all') {
+      toast.error('Vui lòng chọn nhóm video trước khi tải lên.');
+      event.target.value = '';
+      return;
+    }
 
     await startUpload(file, {
       saveEndpoint: '/api/hr/onboarding/videos',
+      onboardingStage: stageFilter,
       status: 'draft',
       successEventName: 'onboardingVideoUploaded',
       successMessage: 'Tải lên video đầu vào thành công!',
@@ -247,6 +258,7 @@ export default function OnboardingVideosPage() {
     setEditingVideo(video);
     setForm({
       title: video.title || '',
+      onboarding_stage: video.onboarding_stage,
       description: video.description || '',
       thumbnail_url: video.thumbnail_url || '',
       lesson_number: video.lesson_number?.toString() || '',
@@ -303,7 +315,12 @@ export default function OnboardingVideosPage() {
       toast.error('Vui lòng nhập tiêu đề video');
       return;
     }
-    if (status === 'active' && !currentAssignment) {
+    if (status === 'active' && form.onboarding_stage === 'teacher_onboarding' && ![1, 2, 3, 4].includes(Number(form.lesson_number))) {
+      toast.error('Video đào tạo đầu vào cần số thứ tự bài từ 1 đến 4.');
+      setSetupTab('info');
+      return;
+    }
+    if (status === 'active' && form.onboarding_stage !== 'teacher_onboarding' && !currentAssignment) {
       toast.error('Vui lòng liên kết hoặc tạo bài kiểm tra sau video trước khi giao video.');
       setSetupTab('assignment');
       return;
@@ -317,6 +334,7 @@ export default function OnboardingVideosPage() {
         body: JSON.stringify({
           id: editingVideo.id,
           title: form.title.trim(),
+          onboarding_stage: form.onboarding_stage,
           description: form.description.trim() || null,
           thumbnail_url: form.thumbnail_url.trim() || null,
           lesson_number: form.lesson_number ? Number(form.lesson_number) : null,
@@ -332,7 +350,8 @@ export default function OnboardingVideosPage() {
         return;
       }
 
-      toast.success(status === 'active' ? 'Đã giao video cho ứng viên!' : 'Đã lưu video');
+      toast.success(status === 'active' ? 'Đã giao video!' : 'Đã lưu video');
+      if (form.onboarding_stage !== editingVideo.onboarding_stage) setStageFilter(form.onboarding_stage);
       closeEdit();
       fetchVideos();
       if (status) setTab(status);
@@ -571,9 +590,9 @@ export default function OnboardingVideosPage() {
       isOpen: true,
       title: isLock ? 'Khóa video' : status === 'active' ? 'Giao video' : 'Chuyển về nháp',
       message: isLock
-        ? `Bạn có chắc muốn khóa video "${video.title}"?\n\nỨng viên sẽ không còn xem được video này.`
+        ? `Bạn có chắc muốn khóa video "${video.title}"?\n\n${video.onboarding_stage === 'teacher_onboarding' ? 'Giáo viên' : 'Ứng viên'} sẽ không còn xem được video này.`
         : status === 'active'
-          ? `Bạn có chắc muốn giao video "${video.title}" cho ứng viên?`
+          ? `Bạn có chắc muốn giao video "${video.title}" cho ${video.onboarding_stage === 'teacher_onboarding' ? 'giáo viên' : 'ứng viên'}?`
           : `Chuyển video "${video.title}" về trạng thái nháp?`,
       confirmText: isLock ? 'Khóa video' : 'Xác nhận',
       type: isLock ? 'warning' : 'info',
@@ -581,7 +600,12 @@ export default function OnboardingVideosPage() {
       onConfirm: async () => {
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
         try {
-          if (status === 'active') {
+          if (status === 'active' && video.onboarding_stage === 'teacher_onboarding' && ![1, 2, 3, 4].includes(Number(video.lesson_number))) {
+            toast.error('Video đào tạo đầu vào cần số thứ tự bài từ 1 đến 4.');
+            openEdit(video);
+            return;
+          }
+          if (status === 'active' && video.onboarding_stage !== 'teacher_onboarding') {
             const assignmentRes = await fetch(`/api/training-assignments?video_id=${video.id}`);
             const assignmentData = await assignmentRes.json();
             if (!assignmentData.success || !Array.isArray(assignmentData.data) || assignmentData.data.length === 0) {
@@ -642,7 +666,7 @@ export default function OnboardingVideosPage() {
 
   if (loading) {
     return (
-      <PageContainer title="Video Đào tạo đầu vào" description="Quản lý video đào tạo cho ứng viên mới">
+      <PageContainer title="Thư viện video" description="Quản lý video theo từng nhóm đào tạo">
         <SkeletonList items={6} />
       </PageContainer>
     );
@@ -650,8 +674,8 @@ export default function OnboardingVideosPage() {
 
   return (
     <PageContainer
-      title="Video Đào tạo đầu vào"
-      description="Quản lý video onboarding theo luồng upload, nháp, giao bài và khóa video"
+      title="Thư viện video"
+      description="Quản lý video theo nhóm đào tạo, trạng thái nháp, đang giao và đã khóa"
       headerActions={
         <Button variant="mindx" size="lg" onClick={openUpload} disabled={uploadState.isUploading}>
           <Upload className="h-4 w-4" />
@@ -670,21 +694,19 @@ export default function OnboardingVideosPage() {
 
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-border px-4 py-3">
-          {[
-            { id: 'all', label: 'Tất cả video' },
-            { id: 'centralized_training', label: 'Đào tạo tập trung' },
-            { id: 'pedagogy_training', label: 'Tập huấn sư phạm' },
-          ].map((stage) => (
+          {ONBOARDING_VIDEO_STAGE_TABS.map((stage) => (
             <button
               key={stage.id}
               type="button"
-              onClick={() => setStageFilter(stage.id as TrainingStageFilter)}
+              onClick={() => setStageFilter(stage.id)}
+              aria-pressed={stageFilter === stage.id}
               className={`rounded-md px-3 py-1.5 text-sm font-semibold transition ${stageFilter === stage.id ? 'bg-[#a1001f] text-white' : 'bg-muted text-muted-foreground hover:bg-muted/70'}`}
             >
               {stage.label}
             </button>
           ))}
         </div>
+        {stageFilter === 'all' && <p className="px-4 pt-3 text-sm text-muted-foreground">Chọn một nhóm ở trên trước khi tải video mới.</p>}
         <Tabs
           tabs={[
             { id: 'active', label: 'Video đã giao', count: tabCounts.active },
@@ -742,6 +764,9 @@ export default function OnboardingVideosPage() {
                 <div className="space-y-3 p-3">
                   <div className="min-w-0">
                     <h3 className="line-clamp-2 min-h-10 text-sm font-bold text-foreground">{video.title}</h3>
+                    <span className="mt-1 inline-block rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                      {ONBOARDING_VIDEO_STAGE_TABS.find((stage) => stage.id === video.onboarding_stage)?.label || 'Chưa phân nhóm'}
+                    </span>
                     {video.description && (
                       <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{video.description}</p>
                     )}
@@ -805,7 +830,9 @@ export default function OnboardingVideosPage() {
               <div>
                 <h2 className="text-lg font-bold text-primary-foreground">Thiết lập video đầu vào</h2>
                 <p className="mt-1 text-sm text-primary-foreground/75">
-                  Cập nhật nội dung, câu hỏi trong video và bài kiểm tra sau video.
+                  {form.onboarding_stage === 'teacher_onboarding'
+                    ? 'Đặt số thứ tự từ 1 đến 4 để video xuất hiện trong lộ trình giáo viên.'
+                    : 'Cập nhật nội dung, câu hỏi trong video và bài kiểm tra sau video.'}
                 </p>
               </div>
               <Button variant="ghost" size="icon-sm" onClick={closeEdit} aria-label="Đóng" className="text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground">
@@ -853,11 +880,13 @@ export default function OnboardingVideosPage() {
                 </section>
 
                 <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted p-1">
+                  <div className={`grid gap-2 rounded-lg bg-muted p-1 ${form.onboarding_stage === 'teacher_onboarding' ? 'grid-cols-1' : 'grid-cols-3'}`}>
                     {[
                       { id: 'info', label: 'Thông tin', icon: Edit2 },
-                      { id: 'questions', label: 'Câu hỏi', icon: HelpCircle },
-                      { id: 'assignment', label: 'Bài kiểm tra', icon: ListChecks },
+                      ...(form.onboarding_stage === 'teacher_onboarding' ? [] : [
+                        { id: 'questions', label: 'Câu hỏi', icon: HelpCircle },
+                        { id: 'assignment', label: 'Bài kiểm tra', icon: ListChecks },
+                      ]),
                     ].map((item) => {
                       const Icon = item.icon;
                       const active = setupTab === item.id;
@@ -879,6 +908,13 @@ export default function OnboardingVideosPage() {
 
                   {setupTab === 'info' && (
                     <div className="mt-5 grid gap-4 md:grid-cols-2">
+                      <label className="block md:col-span-2">
+                        <span className="mb-1.5 block text-sm font-semibold text-foreground">Nhóm video</span>
+                        <select value={form.onboarding_stage} disabled={editingVideo.status !== 'draft'} onChange={(event) => setForm((prev) => ({ ...prev, onboarding_stage: event.target.value as OnboardingVideoStage }))} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm disabled:opacity-60">
+                          {ONBOARDING_VIDEO_STAGE_TABS.filter((stage) => stage.id !== 'all').map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+                        </select>
+                        {editingVideo.status !== 'draft' && <span className="mt-1 block text-xs text-muted-foreground">Chỉ video nháp mới có thể chuyển nhóm.</span>}
+                      </label>
                       <label className="block md:col-span-2">
                         <span className="mb-1.5 block text-sm font-semibold text-foreground">Tên video *</span>
                         <input

@@ -76,6 +76,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // The final onboarding exam is served only through its own gated endpoint.
+    if (!auth.resolvedAccess.isAdmin) {
+      const assignment = await pool.query(
+        `SELECT target_ref FROM training_video_assignments WHERE id = $1 LIMIT 1`,
+        [assignmentId],
+      );
+      if (assignment.rows[0]?.target_ref === 'final_exam') {
+        return NextResponse.json({ error: 'Bài kiểm tra chỉ mở sau 4 video.' }, { status: 403 });
+      }
+    }
+
     const canReadAnswers = ['super_admin', 'admin'].includes(auth.resolvedAccess.role);
     const questionFields = canReadAnswers
       ? 'taq.*'

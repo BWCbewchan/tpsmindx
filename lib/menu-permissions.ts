@@ -221,6 +221,9 @@ export function checkHrefPermission(href: string, user: any): boolean {
   if (isK12LeaderUserPath(path)) {
     return canAccessK12LeaderDocs(user)
   }
+  if (path === '/user/dao-tao-dau-vao' || path.startsWith('/user/dao-tao-dau-vao/')) {
+    return !isCandidateIdentity(user)
+  }
   if (path === '/user' || path.startsWith('/user/') ||
       path === '/candidate-portal' || path.startsWith('/candidate-portal/')) return true
   if (normalizeRoleToken(user.role) === 'super_admin') return true
@@ -229,6 +232,9 @@ export function checkHrefPermission(href: string, user: any): boolean {
   }
   if (path === '/admin/system-metrics' || path.startsWith('/admin/system-metrics/')) return false
   if (path === '/admin/profile') return Boolean(user.isAdmin)
+  if (path === '/admin/hr-onboarding/exams') {
+    return hasExplicitGrant(user, path) || hasExplicitGrant(user, '/admin/hr-candidates/input-training-tests')
+  }
   if (
     path === '/admin/phieu-danh-gia-co-so' ||
     path.startsWith('/admin/phieu-danh-gia-co-so/')

@@ -204,12 +204,15 @@ function LessonContent() {
   const searchParams = useSearchParams()
   const lessonIdParam = searchParams.get('id')
   const isCandidatePortalLesson = pathname?.startsWith('/candidate-portal/videos/lesson') ?? false
+  const isTeacherOnboardingLesson = pathname?.startsWith('/user/dao-tao-dau-vao/lesson') ?? false
   const isAdminOnboardingLesson = pathname?.startsWith('/admin/hr-onboarding/videos/lesson') ?? false
-  const isOnboardingLesson = isCandidatePortalLesson || isAdminOnboardingLesson
+  const isOnboardingLesson = isCandidatePortalLesson || isTeacherOnboardingLesson || isAdminOnboardingLesson
   const lessonBackHref = isAdminOnboardingLesson
     ? '/admin/hr-onboarding/videos'
     : isCandidatePortalLesson
       ? '/candidate-portal/videos'
+      : isTeacherOnboardingLesson
+        ? '/user/dao-tao-dau-vao'
       : '/user/dao-tao-nang-cao'
 
   // Ref to track token for event handlers (token thay đổi không trigger re-render)
@@ -371,11 +374,11 @@ function LessonContent() {
     const fetchLessons = async () => {
       setIsLoadingLessons(true)
       try {
-        if (isCandidatePortalLesson) {
+        if (isCandidatePortalLesson || isTeacherOnboardingLesson) {
           const learnerCode = encodeURIComponent(resolvedTeacherCode)
           const [videosRes, assignmentsRes] = await Promise.all([
-            fetch('/api/hr/onboarding/videos', { headers: authHeaders(token) }),
-            fetch(`/api/candidate/training-assignments?assignment_context=all&learner_code=${learnerCode}`, { headers: authHeaders(token) }),
+            fetch(isTeacherOnboardingLesson ? '/api/hr/onboarding/videos?stage=teacher_onboarding' : '/api/hr/onboarding/videos', { headers: authHeaders(token) }),
+            fetch(`${isCandidatePortalLesson ? '/api/candidate/training-assignments' : '/api/training-assignments'}?assignment_context=all&learner_code=${learnerCode}`, { headers: authHeaders(token) }),
           ])
           const videosData = await videosRes.json()
           const assignmentsData = await assignmentsRes.json()
@@ -386,7 +389,7 @@ function LessonContent() {
               link: video.video_link || video.link,
             })))
           }
-          if (assignmentsRes.ok && Array.isArray(assignmentsData?.data)) setAllAssignments(assignmentsData.data)
+          if (isCandidatePortalLesson && assignmentsRes.ok && Array.isArray(assignmentsData?.data)) setAllAssignments(assignmentsData.data)
           return
         }
         const teacherCode = encodeURIComponent(resolvedTeacherCode)
@@ -419,7 +422,7 @@ function LessonContent() {
       }
     }
     fetchLessons()
-  }, [candidateTrainingCode, isCandidatePortalLesson, isTeacherLoading, resolvedTeacherCode, token, lessonIdParam, videoCompleted])
+  }, [candidateTrainingCode, isCandidatePortalLesson, isTeacherOnboardingLesson, isTeacherLoading, resolvedTeacherCode, token, lessonIdParam, videoCompleted])
 
   const handleLessonClick = (lesson: any) => {
     if (lesson.id.toString() === lessonId) return
@@ -433,7 +436,7 @@ function LessonContent() {
           segments: lesson.segments,
         }),
       )
-      router.push(`${isCandidatePortalLesson ? '/candidate-portal/videos/lesson' : '/user/dao-tao-nang-cao/lesson'}?id=${lesson.id}`)
+      router.push(`${isCandidatePortalLesson ? '/candidate-portal/videos/lesson' : isTeacherOnboardingLesson ? '/user/dao-tao-dau-vao/lesson' : '/user/dao-tao-nang-cao/lesson'}?id=${lesson.id}`)
     }
   }
 
@@ -451,6 +454,7 @@ function LessonContent() {
 
   // ── Guard: redirect non-admin users if teacher profile missing ──
   useEffect(() => {
+    if (isCandidatePortalLesson) return
     if (!user) return
     if (isTeacherLoading) return
 
@@ -550,6 +554,7 @@ function LessonContent() {
   // deps: lessonId + token — re-fetch khi token vừa được set (tránh fetch lúc token chưa load)
   useEffect(() => {
     if (!lessonId) return
+    if (isTeacherOnboardingLesson) { setCurrentAssignment(null); return }
     const currentToken = tokenRef.current
     const loadAssignment = async () => {
       try {
@@ -572,7 +577,7 @@ function LessonContent() {
       }
     }
     loadAssignment()
-  }, [lessonId, token]) // token trong deps để retry khi auth sẵn sàng
+  }, [lessonId, token, isTeacherOnboardingLesson]) // token trong deps để retry khi auth sẵn sàng
 
   // (Rest of the component code...)
 
@@ -1654,6 +1659,10 @@ function LessonContent() {
         return
       }
 
+      if (isTeacherOnboardingLesson) {
+        router.push('/user/dao-tao-dau-vao')
+        return
+      }
       let assignmentId = currentAssignment?.id
       if (!assignmentId && lessonId) {
         try {
@@ -1680,7 +1689,7 @@ function LessonContent() {
         )
       } else {
         flatToast.error('Không tìm thấy bài tập của video này.')
-        router.push(isCandidatePortalLesson ? '/candidate-portal/videos' : '/user/dao-tao-nang-cao')
+        router.push(lessonBackHref)
       }
     } finally {
       setIsSavingCompletion(false)
@@ -1736,7 +1745,7 @@ function LessonContent() {
   // Handle invalid session (e.g. refresh) by redirecting
   useEffect(() => {
     if (!videoUrl) {
-      router.push(isCandidatePortalLesson ? '/candidate-portal/videos' : '/user/dao-tao-nang-cao')
+      router.push(lessonBackHref)
     }
   }, [videoUrl, router])
 

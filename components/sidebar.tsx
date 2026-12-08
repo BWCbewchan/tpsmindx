@@ -7,6 +7,8 @@ import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import { useSidebar } from '@/lib/sidebar-context'
 import { getFilteredAdminMenuItems as getFilteredAdminMenuItemsUtil } from '@/lib/menu-permissions'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
+import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
+import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
 import {
   canAccessLectureReviewCalendar,
   LECTURE_REVIEW_CALENDAR_PATH,
@@ -175,7 +177,7 @@ export function Sidebar() {
     (href?: string) => {
       if (!href) return false
 
-      const [targetPath, targetQuery] = href.split('?')
+      const [targetPath, targetQuery] = href.split('#')[0].split('?')
       const pathMatched =
         pathname === targetPath || pathname.startsWith(`${targetPath}/`)
       if (!pathMatched) return false
@@ -257,16 +259,11 @@ export function Sidebar() {
           label: 'Lịch đào tạo',
         },
         {
-          href: '/admin/hr-onboarding/videos',
-          label: 'Quản lý video đào tạo',
-        },
-        {
-          href: '/admin/hr-candidates/input-assessment',
-          label: 'Cấu hình bảng điểm',
-        },
-        {
-          href: '/admin/hr-candidates/input-training-tests',
-          label: 'Thư viện bài kiểm tra',
+          label: 'Quản lý đào tạo',
+          submenu: [
+            { label: 'Thư viện video', submenu: ONBOARDING_VIDEO_STAGE_TABS.map(({ label, href }) => ({ label, href })) },
+            { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
+          ],
         },
         {
           href: '/admin/hr-candidates/pedagogy-training',
@@ -283,6 +280,11 @@ export function Sidebar() {
           href: '/admin/quan-ly-qc',
           label: 'Quản Lý Kiểm Tra Chất Lượng',
           icon: ClipboardCheck,
+        },
+        {
+          href: '/admin/quan-ly-phieu-trai-nghiem',
+          label: 'Quản lý phiếu trải nghiệm',
+          icon: FileText,
         },
         {
           href: '/admin/phieu-danh-gia-co-so',
@@ -520,6 +522,11 @@ export function Sidebar() {
       label: 'Đào tạo & Khảo thí',
       icon: GraduationCap,
       submenu: [
+        ...(!isCandidatePortalArea ? [{
+          href: '/user/dao-tao-dau-vao',
+          label: 'Đào tạo đầu vào',
+          searchChildren: TEACHER_ONBOARDING_TABS.map(({ label, href }) => ({ label, href })),
+        }] : []),
         { href: '/user/dao-tao-nang-cao', label: 'Đào tạo nâng cao' },
         {
           label: 'Kiểm Tra Chuyên Môn/Trải Nghiệm',
@@ -568,16 +575,18 @@ export function Sidebar() {
 
   const isPathMatch = (href?: string) => {
     if (!href) return false
-    if (href.includes('?')) {
-      const [hrefPath, hrefSearch] = href.split('?')
-      return pathname === hrefPath && searchParams.toString() === hrefSearch
+    const cleanHref = href.split('#')[0]
+    if (cleanHref.includes('?')) {
+      const [hrefPath, hrefSearch] = cleanHref.split('?')
+      const expected = new URLSearchParams(hrefSearch)
+      return pathname === hrefPath && Array.from(expected.entries()).every(([key, value]) => searchParams.get(key) === value)
     }
     if (href === HC_TEACHING_SCHEDULE_PATH) {
       return isHcTeachingSchedulePath(pathname)
     }
     // Sibling routes in submenu: only exact match, not startsWith
     // So /admin/page2 only matches /admin/page2, NOT /admin/page2/manage
-    return pathname === href
+    return pathname === cleanHref
   }
 
   const getRoutePermissionAliases = (path: string) => {
@@ -628,15 +637,13 @@ export function Sidebar() {
     const labelsToExpand: string[] = []
 
     if (isOnboardingActive) {
+      const expandAllGroups = (entry: any) => {
+        if (!Array.isArray(entry?.submenu)) return
+        labelsToExpand.push(entry.label)
+        entry.submenu.forEach(expandAllGroups)
+      }
       menuItems.forEach((item: any) => {
-        if (item?.submenu && Array.isArray(item.submenu)) {
-          labelsToExpand.push(item.label)
-          item.submenu.forEach((sub: any) => {
-            if (sub?.submenu && Array.isArray(sub.submenu)) {
-              labelsToExpand.push(sub.label)
-            }
-          })
-        }
+        expandAllGroups(item)
       })
       setExpandedMenus((prev) => {
         const next = Array.from(new Set([...prev, ...labelsToExpand]))
@@ -651,20 +658,12 @@ export function Sidebar() {
       return
     }
 
-    menuItems.forEach((item) => {
-      if ('submenu' in item && item.submenu) {
-        if (hasActiveDescendant(item)) {
-          labelsToExpand.push(item.label)
-        }
-        item.submenu.forEach((subItem: any) => {
-          if ('submenu' in subItem && subItem.submenu) {
-            if (hasActiveDescendant(subItem)) {
-              labelsToExpand.push(subItem.label)
-            }
-          }
-        })
-      }
-    })
+    const expandActiveGroups = (entry: any) => {
+      if (!Array.isArray(entry?.submenu) || !hasActiveDescendant(entry)) return
+      labelsToExpand.push(entry.label)
+      entry.submenu.forEach(expandActiveGroups)
+    }
+    menuItems.forEach(expandActiveGroups)
 
     const missingLabels = labelsToExpand.filter((label) => !expandedMenus.includes(label))
     if (missingLabels.length > 0) {
@@ -1024,6 +1023,36 @@ export function Sidebar() {
                                   >
                                     <div className="ml-3 mt-0.5 space-y-1 border-l-2 border-gray-200 pl-2.5 py-0.5">
                                       {nestedItems?.map((nestedItem: any) => {
+                                        if (Array.isArray(nestedItem.submenu)) {
+                                          const isNestedExpanded = expandedMenus.includes(nestedItem.label)
+                                          const isNestedGroupActive = isMenuItemActive(nestedItem)
+                                          return <div key={nestedItem.label} className="space-y-1 py-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => toggleSubmenu(nestedItem.label)}
+                                              aria-expanded={isNestedExpanded}
+                                              className={cn(
+                                                'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a1001f]',
+                                                isNestedGroupActive ? 'bg-[#a1001f]/10 text-[#a1001f]' : 'text-gray-700 hover:bg-gray-100',
+                                              )}
+                                            >
+                                              <span>{toTitleCase(nestedItem.label)}</span>
+                                              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isNestedExpanded && 'rotate-180')} />
+                                            </button>
+                                            {isNestedExpanded && <div className="ml-2 space-y-1 border-l-2 border-gray-200 pl-2">
+                                              {nestedItem.submenu.map((leaf: any) => leaf.href && <Link
+                                                key={leaf.href}
+                                                href={leaf.href}
+                                                prefetch={false}
+                                                onClick={closeSidebarOnMobile}
+                                                className={cn(
+                                                  'block rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a1001f]',
+                                                  isPathMatch(leaf.href) ? 'border-l-3 border-[#a1001f] bg-[#a1001f]/10 text-[#a1001f]' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
+                                                )}
+                                              >{leaf.rawLabel ?? toTitleCase(leaf.label)}</Link>)}
+                                            </div>}
+                                          </div>
+                                        }
                                         const isNestedActive = isPathMatch(
                                           nestedItem.href,
                                         )

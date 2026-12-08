@@ -89,10 +89,18 @@
   },
   {
     "route_path": "/admin/hr-onboarding/videos",
-    "label": "Quản lý video đào tạo đầu vào",
+    "label": "Quản lý đào tạo - Thư viện video",
     "group_name": "Đào tạo đầu vào",
     "sort_order": 11,
     "description": "Quản lý video onboarding, bài kiểm tra sau video và trạng thái xuất bản",
+    "is_active": true
+  },
+  {
+    "route_path": "/admin/hr-onboarding/exams",
+    "label": "Quản lý đào tạo - Thư viện đề",
+    "group_name": "Đào tạo đầu vào",
+    "sort_order": 12,
+    "description": "Quản lý bài kiểm tra lý thuyết sư phạm sau 4 video",
     "is_active": true
   },
   {
@@ -224,10 +232,18 @@
     "is_active": true
   },
   {
+    "route_path": "/admin/quan-ly-phieu-trai-nghiem",
+    "label": "Quản lý phiếu trải nghiệm",
+    "group_name": "Quản lý Giáo viên & Vận hành",
+    "sort_order": 25,
+    "description": "Tìm kiếm và theo dõi phiếu kết quả trải nghiệm đánh giá học viên",
+    "is_active": true
+  },
+  {
     "route_path": "/admin/phieu-danh-gia-co-so",
     "label": "Phiếu đánh giá cơ sở",
     "group_name": "Quản lý Giáo viên & Vận hành",
-    "sort_order": 25,
+    "sort_order": 26,
     "description": "Tạo link public và theo dõi phiếu CM/CSL đánh giá leader theo cơ sở TPS",
     "is_active": true
   },
@@ -235,7 +251,7 @@
     "route_path": "/admin/phieu-danh-gia-giao-vien",
     "label": "Phiếu đánh giá giáo viên",
     "group_name": "Quản lý Giáo viên & Vận hành",
-    "sort_order": 26,
+    "sort_order": 27,
     "description": "Theo dõi phiếu LMS, Google Forms và Teacher Point tại buổi 4/8",
     "is_active": true
   },

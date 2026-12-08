@@ -952,6 +952,38 @@ function sanitizeCommentHtml(value: string): string {
   }
 }
 
+function keepLessonFormatting(node: Element, data: UponSanitizeAttributeHookEvent): void {
+  if (data.attrName.toLowerCase() !== 'style') return;
+  const style = data.attrValue.trim();
+  const alignment = /^text-align\s*:\s*(left|center|right|justify)\s*;?$/i.exec(style);
+  if (/^(p|div)$/i.test(node.tagName) && alignment) {
+    data.attrValue = `text-align: ${alignment[1].toLowerCase()}`;
+    return;
+  }
+  const color = /^color\s*:\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\s*;?$/i.exec(style);
+  if (node.tagName.toLowerCase() === 'span' && color) {
+    data.attrValue = `color: ${color[1].toLowerCase()}`;
+    return;
+  }
+  data.keepAttr = false;
+}
+
+function normalizeLessonHtml(value: unknown): string {
+  const input = String(value ?? '').trim();
+  if (!input) return '';
+  const html = /<\/?[a-z][^>]*>/i.test(input) ? input : editorTextToHtml(input);
+  DOMPurify.addHook('uponSanitizeAttribute', keepLessonFormatting);
+  try {
+    const safeHtml = String(DOMPurify.sanitize(html, {
+      ALLOWED_TAGS: [...COMMENT_ALLOWED_TAGS, 'span'],
+      ALLOWED_ATTR: ['style'],
+    })).trim();
+    return richTextToPlain(safeHtml) ? safeHtml.replace(/>\s+</g, '><') : '';
+  } finally {
+    DOMPurify.removeHook('uponSanitizeAttribute', keepLessonFormatting);
+  }
+}
+
 function mapStudentLetter(letter: any) {
   const macros = new Map(
     asAreaList(letter?.macros).map((macro) => [String(macro?.key || ''), String(macro?.value || '')]),
@@ -1173,8 +1205,14 @@ function findStudentAttendance(slot: any, studentId: string): any | null {
 }
 
 function lessonMatches(slot: any, summary: string, homework: string): boolean {
-  return richTextToPlain(slot?.summary) === richTextToPlain(summary)
-    && richTextToPlain(slot?.homework) === richTextToPlain(homework);
+  const matchesField = (saved: unknown, submitted: string): boolean => {
+    const savedHtml = normalizeLessonHtml(saved);
+    const submittedHtml = normalizeLessonHtml(submitted);
+    if (savedHtml === submittedHtml) return true;
+    if (/<(strong|b|em|i|u|span)\b|\bstyle=/i.test(savedHtml + submittedHtml)) return false;
+    return richTextToPlain(savedHtml) === richTextToPlain(submittedHtml);
+  };
+  return matchesField(slot?.summary, summary) && matchesField(slot?.homework, homework);
 }
 
 function studentCommentMatches(
@@ -1411,16 +1449,19 @@ export async function POST(request: NextRequest) {
     if (action === 'lesson') {
       const summary = safeText(body.summary, 20_000);
       const homework = safeText(body.homework, 20_000);
-      if (lessonMatches(slot, summary, homework)) {
+      const summaryHtml = normalizeLessonHtml(summary);
+      const homeworkHtml = normalizeLessonHtml(homework);
+      if (!summaryHtml) {
+        return NextResponse.json({ success: false, message: 'Vui lòng nhập tổng kết buổi học.' }, { status: 400 });
+      }
+      if (lessonMatches(slot, summaryHtml, homeworkHtml)) {
         return NextResponse.json({
           success: true,
           unchanged: true,
-          message: 'Tổng kết và bài tập về nhà đã trùng với dữ liệu LMS.',
+          message: 'Nội dung buổi học đã trùng với dữ liệu LMS.',
           class: mapCommentClass(freshClass, fallbackAreas, userEmail),
         });
       }
-      const summaryHtml = editorTextToHtml(summary);
-      const homeworkHtml = editorTextToHtml(homework);
       payload = {
         classId,
         slotId,
@@ -1561,11 +1602,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         verified: true,
-        message: mutationError
-          ? 'LMS phản hồi không rõ ràng nhưng TPS đã đọc lại và xác nhận nhận xét được lưu.'
-          : action === 'lesson'
-            ? 'Đã lưu tổng kết và bài tập về nhà lên LMS.'
-            : 'Đã lưu và xác nhận nhận xét học viên trên LMS.',
+        message: action === 'student'
+          ? 'Đã đồng bộ nhận xét lên LMS.'
+          : mutationError
+            ? 'LMS phản hồi không rõ ràng nhưng TPS đã đọc lại và xác nhận nội dung buổi học được lưu.'
+            : 'Đã lưu nội dung buổi học lên LMS.',
         class: mapCommentClass(
           verifiedClass,
           fallbackAreas,
@@ -1584,7 +1625,7 @@ export async function POST(request: NextRequest) {
         ambiguous: false,
         message: action === 'lesson'
           ? 'LMS đã tiếp nhận nội dung buổi học và đang đồng bộ. Không cần bấm lưu lại.'
-          : 'LMS đã tiếp nhận nhận xét và đang đồng bộ. Không cần bấm lưu lại.',
+          : 'Đã đồng bộ nhận xét lên LMS.',
         class: mapCommentClass(
           optimisticClass,
           fallbackAreas,

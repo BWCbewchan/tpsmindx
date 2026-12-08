@@ -2,28 +2,12 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, DollarSign, Mail, Video, ClipboardCheck } from 'lucide-react'
+import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, DollarSign, Mail, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { checkHrefPermission } from '@/lib/menu-permissions'
+import { indexNavigationItems, type SearchItem, type SearchNavigationItem } from '@/lib/navigation-search'
 import { cn } from '@/lib/utils'
 import { usePathname } from 'next/navigation'
-
-interface SearchItem {
-  label: string
-  href: string
-  icon: React.ElementType
-  group: string
-  keywords?: string[]
-}
-
-export interface SearchNavigationItem {
-  label?: string
-  groupLabel?: string
-  href?: string
-  icon?: React.ElementType
-  submenu?: SearchNavigationItem[]
-  items?: SearchNavigationItem[]
-}
 
 const userSearchItems: SearchItem[] = [
   { label: 'Truyền thông nội bộ', href: '/user/truyenthong', icon: Megaphone, group: 'Trang chính' },
@@ -47,8 +31,6 @@ const adminSearchItems: SearchItem[] = [
   { label: 'Đào tạo đầu vào - Thông tin ứng viên sau phỏng vấn', href: '/admin/hr-candidates', icon: Users, group: 'Đào tạo đầu vào' },
   { label: 'Đào tạo đầu vào - Miền Nam (HCM + Tỉnh Nam)', href: '/admin/hr-candidates/gen-planner?region=south', icon: Users, group: 'Giáo viên & Vận hành' },
   { label: 'Đào tạo đầu vào - Miền Bắc (HN + Tỉnh Bắc + Tỉnh Trung)', href: '/admin/hr-candidates/gen-planner?region=north', icon: Users, group: 'Giáo viên & Vận hành' },
-  { label: 'Đào tạo đầu vào - Quản lý video đào tạo', href: '/admin/hr-onboarding/videos', icon: Video, group: 'Đào tạo đầu vào', keywords: ['video onboarding', 'video dau vao'] },
-  { label: 'Đào tạo đầu vào - Thư viện bài kiểm tra', href: '/admin/hr-candidates/input-training-tests', icon: GraduationCap, group: 'Đào tạo đầu vào', keywords: ['quiz dau vao', 'bai kiem tra dau vao'] },
   { label: 'Hồ sơ Giáo viên', href: '/admin/ho-so-giao-vien', icon: Users, group: 'Giáo viên & Vận hành' },
   { label: 'Quản Lý Kiểm Tra Chất Lượng', href: '/admin/quan-ly-qc', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['qc', 'quality check', 'kiem tra chat luong', 'phieu qc'] },
   { label: 'Phiếu đánh giá cơ sở', href: '/admin/phieu-danh-gia-co-so', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['danh gia co so', 'facility evaluation', 'cm csl', 'leader'] },
@@ -91,40 +73,6 @@ interface GlobalSearchProps {
   navigationItems: SearchNavigationItem[]
 }
 
-function indexNavigationItems(items: SearchNavigationItem[], oldItems: SearchItem[]): SearchItem[] {
-  const oldByHref = new Map(oldItems.map(item => [item.href, item]))
-  const indexed = new Map<string, SearchItem>()
-
-  const visit = (nodes: SearchNavigationItem[], parents: string[] = [], icon: React.ElementType = Home) => {
-    for (const node of nodes) {
-      const label = node.label || node.groupLabel || ''
-      const nextIcon = node.icon || icon
-      const group = parents[0] || 'Trang chính'
-      if (node.href) {
-        const old = oldByHref.get(node.href)
-        const existing = indexed.get(node.href)
-        if (existing) {
-          existing.keywords = [...(existing.keywords || []), label, ...parents]
-        } else {
-          indexed.set(node.href, {
-            label,
-            href: node.href,
-            icon: nextIcon,
-            group: old?.group || group,
-            keywords: [...(old?.keywords || []), ...(old && old.label !== label ? [old.label] : []), ...parents],
-          })
-        }
-      }
-      const childParents = label ? [...parents, label] : parents
-      if (node.submenu) visit(node.submenu, childParents, nextIcon)
-      if (node.items) visit(node.items, childParents, nextIcon)
-    }
-  }
-
-  visit(items)
-  return [...indexed.values()]
-}
-
 function removeVietnameseTones(str: string): string {
   return str
     .normalize('NFD')
@@ -147,7 +95,7 @@ function GlobalSearch({ isOpen, onClose, navigationItems }: GlobalSearchProps) {
   const rawSearchItems = isUserArea ? userSearchItems : adminSearchItems
   // Every visible navigation tab must be searchable, including nested tabs.
   // The previous list supplies aliases for old queries; it cannot add results.
-  const searchItems = indexNavigationItems(navigationItems, rawSearchItems)
+  const searchItems = indexNavigationItems(navigationItems, rawSearchItems, Home)
     .filter(item => checkHrefPermission(item.href, user))
 
   const filteredItems = query.trim()

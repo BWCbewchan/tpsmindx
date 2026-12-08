@@ -5,6 +5,9 @@ import { canSwitchInterface } from '@/lib/teacher-session-routing'
 import { useAuth } from '@/lib/auth-context'
 import { useSidebar } from '@/lib/sidebar-context'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
+import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
+import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
+import type { SearchNavigationItem } from '@/lib/navigation-search'
 import {
   canAccessLectureReviewCalendar,
   LECTURE_REVIEW_CALENDAR_PATH,
@@ -51,6 +54,7 @@ interface SubItem {
   href: string
   label: string
   badge?: number
+  searchChildren?: SearchNavigationItem[]
 }
 
 interface SubGroup {
@@ -557,6 +561,9 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
+        ...(checkHrefPermission('/user/dao-tao-dau-vao', user)
+          ? [{ href: '/user/dao-tao-dau-vao', label: 'Đào tạo đầu vào', searchChildren: TEACHER_ONBOARDING_TABS.map(({ label, href }) => ({ label, href })) }]
+          : []),
         { href: '/user/dao-tao-nang-cao', label: 'Đào tạo nâng cao' },
         { href: '/user/assignments', label: 'Quản lý kiểm tra' },
         { href: '/user/giaitrinh', label: 'Giải trình điểm kiểm tra' },
@@ -574,7 +581,7 @@ export function DockNav() {
       ] as SubItem[],
     },
     { id: 'phanhoi', label: 'Phản hồi', icon: FileText, href: '/user/quan-ly-phan-hoi' },
-  ], [unreadCount, hasManagementRole, canViewLectureReviewCalendar])
+  ], [unreadCount, hasManagementRole, canViewLectureReviewCalendar, user])
 
   // Mobile: 5 core items (drop Lịch and Phản hồi — go in settings)
   const userMobileItems: NavDockItem[] = useMemo(() => [
@@ -583,6 +590,9 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
+        ...(checkHrefPermission('/user/dao-tao-dau-vao', user)
+          ? [{ href: '/user/dao-tao-dau-vao', label: 'Đào tạo đầu vào', searchChildren: TEACHER_ONBOARDING_TABS.map(({ label, href }) => ({ label, href })) }]
+          : []),
         { href: '/user/dao-tao-nang-cao', label: 'Đào tạo nâng cao' },
         { href: '/user/assignments', label: 'Quản lý kiểm tra' },
         { href: '/user/giaitrinh', label: 'Giải trình điểm kiểm tra' },
@@ -600,7 +610,7 @@ export function DockNav() {
       ] as SubItem[],
     },
     { id: 'thongtin', label: 'Thông tin', icon: Home, href: '/user/thong-tin-giao-vien' },
-  ], [unreadCount, hasManagementRole])
+  ], [unreadCount, hasManagementRole, user])
 
   // ── Admin area ── 6 desktop / 4 mobile
   const rawAdminDesktopItems: NavDockItem[] = useMemo(() => [
@@ -612,6 +622,7 @@ export function DockNav() {
       submenu: [
         { href: '/admin/ho-so-giao-vien', label: 'Hồ sơ Giáo viên' },
         { href: '/admin/quan-ly-qc', label: 'Quản Lý Kiểm Tra Chất Lượng' },
+        { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
         { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
         { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
         { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },
@@ -637,6 +648,12 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
+        { groupLabel: 'Quản lý đào tạo · Thư viện video', items: [
+          ...ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
+        ]},
+        { groupLabel: 'Quản lý đào tạo · Thư viện đề', items: [
+          { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
+        ]},
         { groupLabel: 'Đào Tạo Nâng Cao', items: [
           { href: '/admin/page5', label: 'Thư viện video nâng cao' },
           { href: '/admin/assignments', label: 'Thư viện đề nâng cao' },
@@ -693,6 +710,7 @@ export function DockNav() {
       submenu: [
         { href: '/admin/ho-so-giao-vien', label: 'Hồ sơ Giáo viên' },
         { href: '/admin/quan-ly-qc', label: 'Quản lý QC' },
+        { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
         { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá GV' },
         { href: '/admin/dang-ky-duyet-giang', label: 'Đăng ký duyệt giảng' },
         { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'QL đăng ký duyệt giảng' },
@@ -714,6 +732,8 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
+        ...ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
+        { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
         { href: '/admin/page5', label: 'Thư viện video nâng cao' },
         { href: '/admin/assignments', label: 'Thư viện đề nâng cao' },
         { href: '/admin/training-dashboard', label: 'Thống kê' },
@@ -754,6 +774,7 @@ export function DockNav() {
     { href: '/admin/truyenthong', label: 'Quản lý Truyền thông' },
     // Giáo viên extra
     { href: '/admin/quan-ly-qc', label: 'Quản Lý Kiểm Tra Chất Lượng' },
+    { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
     { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
     { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
     { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },

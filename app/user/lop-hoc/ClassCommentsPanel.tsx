@@ -905,11 +905,14 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
 
   const activeSlot = selectedSlot
   const lessonDraft = lessonDrafts[selectedSlot.id] || {
-    summary: htmlToPlainText(selectedSlot.summary),
-    homework: htmlToPlainText(selectedSlot.homework),
+    summary: selectedSlot.summary,
+    homework: selectedSlot.homework,
   }
-  const lessonDirty = lessonDraft.summary.trim() !== htmlToPlainText(selectedSlot.summary).trim()
-    || lessonDraft.homework.trim() !== htmlToPlainText(selectedSlot.homework).trim()
+  const lessonDirty = lessonDraft.summary.trim() !== selectedSlot.summary.trim()
+    || lessonDraft.homework.trim() !== selectedSlot.homework.trim()
+  const lessonValidationMessage = htmlToPlainText(lessonDraft.summary)
+    ? null
+    : 'Vui lòng nhập tổng kết buổi học.'
   const status = STATUS_META[selectedStudent?.attendanceStatus || 'NOT_RECORDED'] || STATUS_META.NOT_RECORDED
   const studentDirty = Boolean(currentDraftKey && Object.prototype.hasOwnProperty.call(studentDrafts, currentDraftKey))
     && normalizeValues(editorValues) !== normalizeValues(valuesForEditor(selectedSlot.areas, savedValues, checkpoint))
@@ -950,6 +953,11 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
 
   async function saveLesson() {
     if (!lessonDirty || !canEditSlot || savingLesson) return
+    if (lessonValidationMessage) {
+      setSaveMessage({ type: 'error', message: lessonValidationMessage })
+      return
+    }
+    const submittedDraft = { ...lessonDraft }
     setSavingLesson(true)
     setSaveMessage(null)
     try {
@@ -966,8 +974,8 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
           classSiteId: selectedClassSiteId,
           slotId: activeSlot.id,
           expectedStartTime: activeSlot.startTime,
-          summary: lessonDraft.summary,
-          homework: lessonDraft.homework,
+          summary: submittedDraft.summary,
+          homework: submittedDraft.homework,
         }),
       })
       const payload = await response.json() as ApiResponse
@@ -982,7 +990,10 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
       setDetail(payload.class)
       setLessonDrafts((current) => {
         const next = { ...current }
-        delete next[activeSlot.id]
+        if (next[activeSlot.id]?.summary === submittedDraft.summary
+          && next[activeSlot.id]?.homework === submittedDraft.homework) {
+          delete next[activeSlot.id]
+        }
         return next
       })
       const message = payload.message || 'Đã lưu nội dung buổi học.'
@@ -1000,7 +1011,12 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
   }
 
   async function saveStudentComment() {
-    if (!selectedStudent || !studentDirty || validationMessage || !canCommentStudent || savingStudent) return
+    if (!selectedStudent || validationMessage || !canCommentStudent || savingStudent) return
+    if (!studentDirty) {
+      setSaveMessage({ type: 'success', message: 'Nhận xét đã được lưu trên LMS. Bạn có thể chỉnh sửa và lưu lại.' })
+      return
+    }
+    const submittedValues = editorValues
     setSavingStudent(true)
     setSaveMessage(null)
     try {
@@ -1019,7 +1035,7 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
           expectedStartTime: activeSlot.startTime,
           studentId: selectedStudent.id,
           attendanceId: selectedStudent.attendanceId,
-          commentByAreas: editorValues,
+          commentByAreas: submittedValues,
         }),
       })
       const payload = await response.json() as ApiResponse
@@ -1034,14 +1050,14 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
       setDetail(payload.class)
       setStudentDrafts((current) => {
         const next = { ...current }
-        delete next[currentDraftKey]
+        if (next[currentDraftKey] && normalizeValues(next[currentDraftKey]) === normalizeValues(submittedValues)) {
+          delete next[currentDraftKey]
+        }
         return next
       })
-      const message = payload.message || 'Đã lưu nhận xét học viên.'
-      const type = payload.accepted && payload.verified === false ? 'warning' : 'success'
-      setSaveMessage({ type, message })
-      if (type === 'warning') toast.warning(message)
-      else toast.success(message)
+      const message = payload.message || 'Đã đồng bộ nhận xét lên LMS.'
+      setSaveMessage({ type: 'success', message })
+      toast.success(message)
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Không thể lưu nhận xét học viên.'
       setSaveMessage({ type: 'error', message })
@@ -1148,40 +1164,43 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
           </div>
         </header>
         <div className="grid gap-4 p-4 lg:grid-cols-2">
-          <label className="block">
+          <div className="block">
             <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-700">
               <FileText className="h-3.5 w-3.5 text-gray-400" />
-              Tổng kết buổi học
+              Tổng kết buổi học <span className="text-[#a1001f]">*</span>
             </span>
-            <textarea
+            <CommentRichTextEditor
               value={lessonDraft.summary}
-              onChange={(event) => updateLessonDraft({ summary: event.target.value })}
+              onChange={(summary) => updateLessonDraft({ summary })}
               disabled={!canEditSlot}
-              rows={4}
               placeholder="Kiến thức và hoạt động chính trong buổi học"
-              className="w-full resize-y rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-gray-400 focus:border-[#3156d4] focus:ring-2 focus:ring-[#3156d4]/10 disabled:bg-gray-50 disabled:text-gray-500"
+              ariaLabel="Tổng kết buổi học (bắt buộc)"
+              showColor
             />
-          </label>
-          <label className="block">
+            {lessonDirty && lessonValidationMessage ? (
+              <p className="mt-1 text-xs text-rose-700">{lessonValidationMessage}</p>
+            ) : null}
+          </div>
+          <div className="block">
             <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-700">
               <ClipboardCheck className="h-3.5 w-3.5 text-gray-400" />
-              Bài tập về nhà
+              Bài tập về nhà <span className="text-gray-400">(không bắt buộc)</span>
             </span>
-            <textarea
+            <CommentRichTextEditor
               value={lessonDraft.homework}
-              onChange={(event) => updateLessonDraft({ homework: event.target.value })}
+              onChange={(homework) => updateLessonDraft({ homework })}
               disabled={!canEditSlot}
-              rows={4}
               placeholder="Nội dung học viên cần hoàn thành sau buổi học"
-              className="w-full resize-y rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-gray-400 focus:border-[#3156d4] focus:ring-2 focus:ring-[#3156d4]/10 disabled:bg-gray-50 disabled:text-gray-500"
+              ariaLabel="Bài tập về nhà (không bắt buộc)"
+              showColor
             />
-          </label>
+          </div>
         </div>
         <footer className="flex justify-end border-t border-gray-100 bg-gray-50/70 px-4 py-3">
           <button
             type="button"
             onClick={saveLesson}
-            disabled={!lessonDirty || !canEditSlot || savingLesson}
+            disabled={!lessonDirty || Boolean(lessonValidationMessage) || !canEditSlot || savingLesson}
             className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#a1001f] px-4 text-sm font-medium text-white transition-colors hover:bg-[#850019] disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
           >
             {savingLesson ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -1372,7 +1391,7 @@ export function ClassCommentsPanel({ classId, selectedClassSiteId }: Props) {
                 <button
                   type="button"
                   onClick={saveStudentComment}
-                  disabled={!studentDirty || Boolean(validationMessage) || !canCommentStudent || savingStudent}
+                  disabled={Boolean(validationMessage) || !canCommentStudent || savingStudent}
                   className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-[#a1001f] px-4 text-sm font-medium text-white transition-colors hover:bg-[#850019] disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
                 >
                   {savingStudent ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

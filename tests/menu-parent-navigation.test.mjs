@@ -24,6 +24,9 @@ const { getFilteredAdminMenuItems, checkHrefPermission } = loadModule('../lib/me
   '@/lib/hc-operations-access': hcOperationsAccess,
   '@/lib/lecture-review-calendar-access': lectureReviewCalendarAccess,
 });
+const { indexNavigationItems } = loadModule('../lib/navigation-search.ts');
+const { ONBOARDING_VIDEO_STAGE_TABS } = loadModule('../lib/onboarding-video-stages.ts');
+const { TEACHER_ONBOARDING_TABS } = loadModule('../lib/teacher-onboarding-tabs.ts');
 const calendar = '/admin/hr-candidates/training-calendar';
 const manager = { role: 'manager', isAdmin: true, permissions: [calendar] };
 const training = {
@@ -74,6 +77,47 @@ test('heading-only groups retain their toggle behavior and inaccessible groups d
 
 test('super administrators retain the parent route', () => {
   assert.equal(getFilteredAdminMenuItems([training], { role: 'super_admin' })[0].href, '/admin/hr-candidates');
+});
+
+test('direct teacher onboarding tab and its three page tabs follow search permissions', () => {
+  const teacherTab = {
+    label: 'Đào tạo đầu vào', href: '/user/dao-tao-dau-vao',
+    searchChildren: TEACHER_ONBOARDING_TABS,
+  };
+  const teacherSearch = indexNavigationItems([{ label: 'Đào tạo & Khảo thí', submenu: [teacherTab] }], [], () => null);
+  const teacher = { role: 'teacher', email: 'teacher@mindx.vn' };
+  const candidate = { role: 'candidate', email: 'candidate-1@candidate.local' };
+  assert.ok(teacherSearch.some(item => item.label === teacherTab.label && checkHrefPermission(item.href, teacher)));
+  assert.ok(!teacherSearch.some(item => item.label === teacherTab.label && checkHrefPermission(item.href, candidate)));
+  for (const tab of TEACHER_ONBOARDING_TABS) {
+    assert.ok(teacherSearch.some(item => item.label === tab.label && item.href === tab.href && checkHrefPermission(item.href, teacher)));
+    assert.ok(!teacherSearch.some(item => item.label === tab.label && checkHrefPermission(item.href, candidate)));
+  }
+});
+
+test('management library and video tabs use the same searchable destinations and grants', () => {
+  const navigation = [{ label: 'Đào tạo đầu vào', submenu: [
+    { label: 'Quản lý đào tạo', submenu: [
+      { label: 'Thư viện video', submenu: ONBOARDING_VIDEO_STAGE_TABS },
+      { label: 'Thư viện đề', href: '/admin/hr-onboarding/exams' },
+    ] },
+  ] }];
+  const granted = { role: 'manager', permissions: ['/admin/hr-onboarding/videos', '/admin/hr-candidates/input-training-tests'] };
+  const denied = { role: 'manager', permissions: [] };
+  const find = user => indexNavigationItems(getFilteredAdminMenuItems(navigation, user), [], () => null)
+    .filter(item => checkHrefPermission(item.href, user));
+
+  for (const tab of ONBOARDING_VIDEO_STAGE_TABS) {
+    assert.ok(find(granted).some(item => item.label === tab.label && item.href === tab.href));
+    assert.ok(!find(denied).some(item => item.label === tab.label));
+  }
+  assert.ok(find(granted).some(item => item.keywords?.includes('Thư viện video')));
+  assert.ok(!find(denied).some(item => item.keywords?.includes('Thư viện video')));
+  assert.ok(find(granted).some(item => item.label === 'Thư viện đề' && item.href === '/admin/hr-onboarding/exams'));
+  assert.ok(!find(denied).some(item => item.label === 'Thư viện đề'));
+  for (const removed of ['Cấu hình bảng điểm', 'Thư viện bài kiểm tra', 'Bộ câu hỏi đào tạo đầu vào']) {
+    assert.ok(!find(granted).some(item => item.label === removed));
+  }
 });
 
 test('the Kiểm tra công tab and navigation search follow reviewer assignment', () => {

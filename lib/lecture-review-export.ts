@@ -29,7 +29,7 @@ export function formatEvaluationScore10(score: unknown): number | null {
 export function formatTheoryScore10(score: unknown): number | null {
   if (score === null || score === undefined || score === '') return null
   const num = Number(score)
-  if (isNaN(num) || num <= 0) return null
+  if (isNaN(num) || num < 0) return null
   const val = num > 10 ? (num / 100) * 10 : num
   return Math.round(val * 10) / 10
 }
@@ -75,15 +75,14 @@ export function computeTrainingStatus(row: {
     row.total_lesson !== null &&
     row.total_lesson !== undefined &&
     String(row.total_lesson).trim() !== '' &&
-    !isNaN(Number(row.total_lesson)) &&
-    Number(row.total_lesson) > 0
-
+    Number.isFinite(Number(row.total_lesson)) &&
+    Number(row.total_lesson) >= 4
   const isCompleted = hasLT && hasDG && hasTotal && hasLessons
   const missing: string[] = []
   if (!hasDG) missing.push('Điểm duyệt giảng')
   if (!hasLT) missing.push('Điểm lý thuyết')
   if (!hasTotal) missing.push('Tổng điểm')
-  if (!hasLessons) missing.push('Tổng số bài học')
+  if (!hasLessons) missing.push('4 video đầu vào')
 
   return {
     label: isCompleted ? 'Đã hoàn thành tập huấn' : 'Chưa hoàn thành tập huấn',

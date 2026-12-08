@@ -1,6 +1,16 @@
 import { Pool } from 'pg'
 import { DEFAULT_SCREEN_CATALOG_JSON } from './default-screen-catalog'
 import { TRAFFIC_MONITOR_SCHEMA } from './traffic-monitor.mjs'
+import { onboardingTheorySeedQuestions } from './onboarding-theory-questions'
+
+const onboardingTheorySeedJson = JSON.stringify(
+  onboardingTheorySeedQuestions.map((item, index) => ({
+    question_text: item.question,
+    options: item.options,
+    correct_answer: item.options[item.correct],
+    order_number: index + 1,
+  })),
+).replace(/'/g, "''")
 
 // ============================================================
 // Hệ thống Migration tự động cho TPS
@@ -4112,6 +4122,129 @@ const migrations: Migration[] = [
         CASE WHEN a.reviewer_type = 'TC' THEN 0 ELSE 1 END,
         a.priority,
         a.user_id;
+    `,
+  },
+  {
+    name: 'V141_onboarding_theory_exam',
+    version: 141,
+    sql: `
+      CREATE TABLE IF NOT EXISTS onboarding_theory_attempts (
+        id BIGSERIAL PRIMARY KEY,
+        candidate_id INTEGER REFERENCES hr_candidates(id),
+        teacher_code TEXT,
+        assignment_id INTEGER NOT NULL REFERENCES training_video_assignments(id),
+        questions_snapshot JSONB NOT NULL,
+        answers JSONB NOT NULL DEFAULT '{}'::jsonb,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deadline_at TIMESTAMPTZ NOT NULL,
+        closed_at TIMESTAMPTZ,
+        status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'graded')),
+        score NUMERIC(5,2),
+        UNIQUE (candidate_id, assignment_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_onboarding_theory_due
+        ON onboarding_theory_attempts (deadline_at) WHERE status = 'in_progress';
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_onboarding_theory_teacher_attempt
+        ON onboarding_theory_attempts (teacher_code, assignment_id) WHERE teacher_code IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_one_onboarding_final_exam
+        ON training_video_assignments (target_ref) WHERE target_ref = 'final_exam';
+
+      WITH new_assignment AS (
+        INSERT INTO training_video_assignments
+          (video_id, assignment_title, assignment_type, description, assignment_context, training_stage, target_ref)
+        SELECT NULL, 'Kiểm tra lý thuyết sư phạm', 'exam',
+          'Bài kiểm tra lý thuyết sau khi hoàn thành 4 video đầu vào. Thời gian 60 phút, một lượt làm.',
+          'input_training', 'pedagogy_training', 'final_exam'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM training_video_assignments WHERE target_ref = 'final_exam'
+        )
+        RETURNING id
+      )
+      INSERT INTO training_assignment_questions
+        (assignment_id, question_text, question_type, options, correct_answer, points, order_number, difficulty)
+      SELECT a.id, q.question_text, 'multiple_choice', q.options, q.correct_answer,
+             1, q.order_number, 'medium'
+      FROM new_assignment a
+      CROSS JOIN jsonb_to_recordset('${onboardingTheorySeedJson}'::jsonb)
+        AS q(question_text TEXT, options JSONB, correct_answer TEXT, order_number INTEGER);
+    `,
+  },
+  {
+    name: 'V142_onboarding_theory_teacher_attempts',
+    version: 142,
+    sql: `
+      ALTER TABLE onboarding_theory_attempts
+        ALTER COLUMN candidate_id DROP NOT NULL,
+        ADD COLUMN IF NOT EXISTS teacher_code TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_onboarding_theory_teacher_attempt
+        ON onboarding_theory_attempts (teacher_code, assignment_id) WHERE teacher_code IS NOT NULL;
+      ALTER TABLE onboarding_theory_attempts
+        ADD CONSTRAINT onboarding_theory_attempt_owner_check
+        CHECK (candidate_id IS NOT NULL OR teacher_code IS NOT NULL);
+    `,
+  },
+  {
+    name: 'V143_onboarding_video_stage',
+    version: 143,
+    sql: `
+      ALTER TABLE training_videos
+        ADD COLUMN IF NOT EXISTS onboarding_stage VARCHAR(40);
+
+      UPDATE training_videos AS video
+      SET onboarding_stage = COALESCE(
+        (SELECT assignment.training_stage
+         FROM training_video_assignments AS assignment
+         WHERE assignment.video_id = video.id
+           AND assignment.training_stage IN ('centralized_training', 'pedagogy_training')
+         ORDER BY assignment.id DESC LIMIT 1),
+        'pedagogy_training'
+      )
+      WHERE video.video_category = 'onboarding' AND video.onboarding_stage IS NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_onboarding_videos_stage_lesson
+        ON training_videos (onboarding_stage, status, lesson_number)
+        WHERE video_category = 'onboarding';
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_teacher_onboarding_active_lesson
+        ON training_videos (lesson_number)
+        WHERE video_category = 'onboarding'
+          AND onboarding_stage = 'teacher_onboarding'
+          AND status = 'active';
+    `,
+  },
+  {
+    name: 'V144_checkout_management_screen',
+    version: 144,
+    sql: `
+      INSERT INTO app_screens (route_path, label, group_name, sort_order, description, is_active)
+      VALUES (
+        '/admin/quan-ly-phieu-trai-nghiem',
+        'Quản lý phiếu trải nghiệm',
+        'Quản lý Giáo viên & Vận hành',
+        25,
+        'Tìm kiếm và theo dõi phiếu kết quả trải nghiệm đánh giá học viên',
+        true
+      )
+      ON CONFLICT (route_path) DO NOTHING;
+
+      UPDATE app_screens
+      SET sort_order = CASE route_path
+        WHEN '/admin/phieu-danh-gia-co-so' THEN 26
+        WHEN '/admin/phieu-danh-gia-giao-vien' THEN 27
+      END
+      WHERE route_path IN ('/admin/phieu-danh-gia-co-so', '/admin/phieu-danh-gia-giao-vien');
+
+      INSERT INTO app_permissions (user_id, route_path, can_access)
+      SELECT user_id, '/admin/quan-ly-phieu-trai-nghiem', true
+      FROM app_permissions
+      WHERE route_path = '/admin/quan-ly-qc' AND can_access = true
+      ON CONFLICT (user_id, route_path) DO NOTHING;
+
+      INSERT INTO role_permissions (role_code, route_path)
+      SELECT role_code, '/admin/quan-ly-phieu-trai-nghiem'
+      FROM role_permissions
+      WHERE route_path = '/admin/quan-ly-qc'
+      ON CONFLICT DO NOTHING;
     `,
   },
 ]

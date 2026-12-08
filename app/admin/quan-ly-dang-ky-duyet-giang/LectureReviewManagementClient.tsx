@@ -718,7 +718,7 @@ export function LectureReviewManagementClient() {
                               )}
                               title={
                                 status.isCompleted
-                                  ? 'Đã đạt đủ tất cả các tiêu chí tập huấn'
+                                  ? 'Đã đủ điểm lý thuyết, điểm duyệt giảng và 4 video đầu vào'
                                   : `Chưa đủ tiêu chí: Thiếu ${status.missing.join(', ')}`
                               }
                             >

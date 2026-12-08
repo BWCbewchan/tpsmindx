@@ -100,6 +100,7 @@ type CandidateVideo = {
   status?: string | null;
 };
 type CandidateTrainingStage = 'centralized_training' | 'pedagogy_training';
+type TheoryLessonProgress = { id: number; lessonNumber: number; title: string; complete: boolean };
 
 type CandidateTabId = 'observe' | 'videos' | 'tests' | 'schedule' | 'roadmap' | 'te-leader-info' | 'k12-teaching-policy';
 
@@ -625,6 +626,8 @@ function CandidatePortalContent() {
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [videoStageTab, setVideoStageTab] = useQueryState<CandidateTrainingStage>('videoStage', 'centralized_training', { values: ["centralized_training","pedagogy_training"], history: 'push' });
   const [videoStages, setVideoStages] = useState<Record<number, CandidateTrainingStage>>({});
+  const [theoryLessons, setTheoryLessons] = useState<TheoryLessonProgress[]>([]);
+  const [theoryUnlocked, setTheoryUnlocked] = useState(false);
   const [k12Docs, setK12Docs] = useState<CandidateK12Docs | null>(null);
   const [loadingK12Docs, setLoadingK12Docs] = useState(false);
   const [k12DocsError, setK12DocsError] = useState('');
@@ -689,11 +692,12 @@ function CandidatePortalContent() {
   const fetchVideos = useCallback(async () => {
     setLoadingVideos(true);
     try {
-      const [res, assignmentsRes] = await Promise.all([
+      const [res, assignmentsRes, theoryRes] = await Promise.all([
         fetch('/api/hr/onboarding/videos'),
         fetch('/api/training-assignments?assignment_context=all'),
+        fetch('/api/candidate/onboarding-theory'),
       ]);
-      const [data, assignmentsData] = await Promise.all([res.json(), assignmentsRes.json()]);
+      const [data, assignmentsData, theoryData] = await Promise.all([res.json(), assignmentsRes.json(), theoryRes.json()]);
       if (data.success) {
         setVideos(((data.data || []) as CandidateVideo[]).filter((v) => v.status === 'active'));
         const stages: Record<number, CandidateTrainingStage> = {};
@@ -702,7 +706,16 @@ function CandidatePortalContent() {
             if (assignment.video_id && assignment.training_stage) stages[assignment.video_id] = assignment.training_stage;
           });
         }
+        // Numbered onboarding lessons are visible even without a linked quiz.
+        ((data.data || []) as CandidateVideo[]).forEach((video) => {
+          if (!stages[video.id]) stages[video.id] = Number(video.lesson_number) >= 1 && Number(video.lesson_number) <= 4
+            ? 'pedagogy_training' : 'centralized_training';
+        });
         setVideoStages(stages);
+      }
+      if (theoryData.success) {
+        setTheoryLessons(theoryData.lessons || []);
+        setTheoryUnlocked(Boolean(theoryData.unlocked));
       }
     } catch (err) {
       console.error('Error fetching videos:', err);
@@ -735,10 +748,12 @@ function CandidatePortalContent() {
     }
   }, [activeTab, fetchVideos]);
 
-  const visibleVideos = useMemo(
-    () => videos.filter((video) => videoStages[video.id] === videoStageTab),
-    [videoStageTab, videoStages, videos],
-  );
+  const visibleVideos = useMemo(() => {
+    const requiredIds = new Set(theoryLessons.map((lesson) => lesson.id));
+    return videos.filter((video) => videoStageTab === 'pedagogy_training'
+      ? (requiredIds.size > 0 ? requiredIds.has(video.id) : Number(video.lesson_number) >= 1 && Number(video.lesson_number) <= 4)
+      : videoStages[video.id] === videoStageTab && !requiredIds.has(video.id));
+  }, [videoStageTab, videoStages, videos, theoryLessons]);
 
   const fetchSessions = useCallback(async (candidateId: number) => {
     setLoadingSessions(true);
@@ -1686,6 +1701,16 @@ function CandidatePortalContent() {
               ))}
             </div>
 
+            {videoStageTab === 'pedagogy_training' && <div className="mb-6 rounded-lg border border-[#a1001f]/20 bg-[#a1001f]/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="font-bold text-foreground">Lộ trình 4 lesson đầu vào</p><p className="mt-1 text-sm text-muted-foreground">Xem hết từng video để nhận dấu tick. Bài lý thuyết mở sau khi hoàn thành cả 4.</p></div>
+                <span className="rounded-full bg-white px-3 py-1 text-sm font-bold text-[#a1001f]">{theoryLessons.filter((lesson) => lesson.complete).length}/4 video</span>
+              </div>
+              <Button type="button" variant="mindx" className="mt-4" disabled={!theoryUnlocked} onClick={() => router.push('/candidate-portal/tests?stage=pedagogy_training')}>
+                Sang bài kiểm tra lý thuyết
+              </Button>
+            </div>}
+
             {loadingVideos ? (
               <CandidateVideoGridSkeleton />
             ) : visibleVideos.length === 0 ? (
@@ -1711,6 +1736,7 @@ function CandidatePortalContent() {
                           Bài {video.lesson_number}
                         </span>
                       )}
+                      {theoryLessons.some((lesson) => lesson.id === video.id && lesson.complete) && <span className="absolute right-3 top-3 rounded-full bg-emerald-600 p-1.5 text-white" aria-label="Đã hoàn thành"><CheckCircle2 className="h-4 w-4" /></span>}
                       <span className="absolute bottom-3 right-3 bg-black/75 text-white text-[10px] font-black px-2.5 py-1 rounded-full backdrop-blur-sm flex items-center gap-1">
                         <Clock className="h-3 w-3" />
                         {video.duration_minutes || Math.ceil((video.duration_seconds || 0) / 60) || 1} phút
@@ -1733,7 +1759,7 @@ function CandidatePortalContent() {
                           className="w-full"
                           onClick={() => handleOpenVideoLesson(video)}
                         >
-                          Xem video
+                          {theoryLessons.some((lesson) => lesson.id === video.id && lesson.complete) ? 'Xem lại video' : 'Xem video'}
                           <Video className="h-3.5 w-3.5" />
                         </Button>
                       </div>

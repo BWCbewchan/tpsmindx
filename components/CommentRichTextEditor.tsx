@@ -1,7 +1,9 @@
 'use client'
 
 import { cn } from '@/lib/utils'
+import Color from '@tiptap/extension-color'
 import TextAlign from '@tiptap/extension-text-align'
+import { TextStyle } from '@tiptap/extension-text-style'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
@@ -22,6 +24,7 @@ type CommentRichTextEditorProps = {
   placeholder?: string
   disabled?: boolean
   ariaLabel?: string
+  showColor?: boolean
 }
 
 type ToolbarButtonProps = {
@@ -47,6 +50,8 @@ const COMMENT_EDITOR_EXTENSIONS = [
     strike: false,
   }),
   TextAlign.configure({ types: ['paragraph'] }),
+  TextStyle,
+  Color,
 ]
 
 function normalizeEditorHtml(value: string): string {
@@ -114,6 +119,7 @@ export function CommentRichTextEditor({
   placeholder = 'Nhập nhận xét',
   disabled = false,
   ariaLabel = 'Nội dung nhận xét',
+  showColor = false,
 }: CommentRichTextEditorProps) {
   const onChangeRef = useRef(onChange)
 
@@ -171,7 +177,7 @@ export function CommentRichTextEditor({
         disabled && 'bg-gray-50',
       )}
     >
-      <div className="flex h-10 items-center gap-0.5 border-b border-gray-200 bg-gray-50 px-2">
+      <div className="flex min-h-10 flex-wrap items-center gap-0.5 border-b border-gray-200 bg-gray-50 px-2 py-1">
         <ToolbarButton
           label="In đậm (Ctrl+B)"
           icon={Bold}
@@ -224,6 +230,20 @@ export function CommentRichTextEditor({
           disabled={controlsDisabled}
           onClick={() => editor?.chain().focus().setTextAlign('justify').run()}
         />
+        {showColor ? (
+          <label className="ml-auto flex items-center gap-1.5 px-1 text-xs font-medium text-gray-600">
+            Màu chữ
+            <input
+              type="color"
+              aria-label="Màu chữ"
+              title="Chọn màu chữ"
+              value={editor?.getAttributes('textStyle').color || '#1f2937'}
+              disabled={controlsDisabled}
+              onChange={(event) => editor?.chain().focus().setColor(event.target.value).run()}
+              className="h-7 w-9 cursor-pointer rounded border border-gray-200 bg-white p-0.5 disabled:cursor-not-allowed disabled:opacity-40"
+            />
+          </label>
+        ) : null}
       </div>
 
       <div className="relative">

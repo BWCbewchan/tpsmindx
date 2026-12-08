@@ -732,37 +732,37 @@ export function Sidebar() {
       {/* Mobile header: visible on pages, hidden while sidebar is open */}
       {!isOpen && navMode === 'sidebar' && (
         <div className="fixed left-0 right-0 top-0 z-sidebar-toggle lg:hidden">
-          <div className="flex h-14 items-center justify-between border border-gray-200 bg-white px-3 py-2 shadow-sm">
+          <div className="flex h-14 items-center justify-between gap-2 border border-gray-200 bg-white px-3 py-2 shadow-sm">
             <Link
               href={isUserArea ? '/user/truyenthong' : '/admin/truyenthong'}
               prefetch={false}
-              className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+              className="flex min-w-0 flex-1 items-center gap-2 hover:opacity-80 transition-opacity"
             >
               <Image
                 src="/logo.svg"
                 alt="MindX Technology School"
                 width={92}
                 height={40}
-                className="h-7 w-auto"
+                className="h-6 w-auto shrink-0 sm:h-7"
                 priority
               />
-              <div className="flex flex-col justify-center leading-tight">
-                <p className="text-sm font-bold tracking-wide text-[#2c2b2b]">
+              <div className="flex min-w-0 flex-col justify-center leading-tight">
+                <p className="truncate text-xs sm:text-sm font-bold tracking-tight sm:tracking-wide text-[#2c2b2b]">
                   Teaching Portal System
                 </p>
-                <p className="text-[11px] font-medium text-[#6a6a6a]">
+                <p className="truncate text-[10px] sm:text-[11px] font-medium text-[#6a6a6a]">
                   Quản Lý Giảng Dạy
                 </p>
               </div>
             </Link>
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <NotificationBell className="notification-bell-inline" />
               <button
                 onClick={() => setIsOpen(true)}
                 aria-label="Mở sidebar"
                 className="rounded-md p-1.5 text-[#1f1f1f] transition-all duration-200 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a1001f] focus-visible:ring-offset-2"
               >
-                <Menu className="h-3 w-5" />
+                <Menu className="h-5 w-5" />
               </button>
             </div>
           </div>

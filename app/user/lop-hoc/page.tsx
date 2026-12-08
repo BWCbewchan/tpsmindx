@@ -1126,13 +1126,13 @@ function StatTile({
   tone: string
 }) {
   return (
-    <div className="flex min-h-20 items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
-      <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', tone)}>
-        <Icon className="h-5 w-5" />
+    <div className="flex min-h-0 sm:min-h-20 items-center gap-2.5 sm:gap-3 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
+      <div className={cn('flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg', tone)}>
+        <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
       </div>
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</p>
-        <p className="mt-1 truncate text-xl font-semibold text-gray-950">{value}</p>
+        <p className="truncate text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</p>
+        <p className="mt-0.5 sm:mt-1 truncate text-base sm:text-xl font-semibold text-gray-950">{value}</p>
       </div>
     </div>
   )
@@ -1164,8 +1164,10 @@ function StudentIdentity({
     top: number
     side: 'left' | 'right'
   } | null>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
 
   function showTooltip() {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) return
     const rect = rootRef.current?.getBoundingClientRect()
     if (!rect) return
 
@@ -1190,77 +1192,158 @@ function StudentIdentity({
   }
 
   return (
-    <div
-      ref={rootRef}
-      tabIndex={0}
-      onMouseEnter={showTooltip}
-      onFocus={showTooltip}
-      onMouseLeave={() => setTooltipPosition(null)}
-      onBlur={() => setTooltipPosition(null)}
-      className="flex min-w-0 items-center gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[#3156d4]"
-    >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-300 text-xs font-semibold text-white">
-        {info.imageUrl ? (
-          <img src={info.imageUrl} alt={info.fullName} className="h-full w-full object-cover" />
-        ) : (
-          getInitials(info.fullName)
-        )}
-      </div>
-      <span className="truncate text-sm font-normal text-gray-900">{student.fullName}</span>
+    <>
+      <div
+        ref={rootRef}
+        tabIndex={0}
+        onClick={() => {
+          if (typeof window !== 'undefined' && window.innerWidth < 640) {
+            setMobileOpen(true)
+          }
+        }}
+        onMouseEnter={showTooltip}
+        onFocus={showTooltip}
+        onMouseLeave={() => setTooltipPosition(null)}
+        onBlur={() => setTooltipPosition(null)}
+        className="flex min-w-0 items-center gap-2 sm:gap-3 rounded-sm outline-none cursor-pointer sm:cursor-default focus-visible:ring-2 focus-visible:ring-[#3156d4]"
+      >
+        <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-300 text-[11px] sm:text-xs font-semibold text-white">
+          {info.imageUrl ? (
+            <img src={info.imageUrl} alt={info.fullName} className="h-full w-full object-cover" />
+          ) : (
+            getInitials(info.fullName)
+          )}
+        </div>
+        <span className="text-xs sm:text-sm leading-snug break-words sm:truncate font-medium sm:font-normal text-gray-900">{student.fullName}</span>
 
-      {tooltipPosition ? (
-        <div
-          className="pointer-events-none fixed z-[80] w-[360px] -translate-y-1/2 rounded-sm bg-[#202020] p-5 text-white shadow-2xl"
-          style={{ left: tooltipPosition.left, top: tooltipPosition.top }}
-        >
-          <span
-            className={cn(
-              'absolute top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 bg-[#202020]',
-              tooltipPosition.side === 'right' ? '-left-2' : '-right-2',
-            )}
-          />
-          <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-gray-500">
-            {info.imageUrl ? (
-              <img src={info.imageUrl} alt={info.fullName} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-2xl font-semibold">
-                {getInitials(info.fullName)}
+        {tooltipPosition ? (
+          <div
+            className="pointer-events-none hidden sm:block fixed z-[140] w-[360px] -translate-y-1/2 rounded-sm bg-[#202020] p-5 text-white shadow-2xl"
+            style={{ left: tooltipPosition.left, top: tooltipPosition.top }}
+          >
+            <span
+              className={cn(
+                'absolute top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 bg-[#202020]',
+                tooltipPosition.side === 'right' ? '-left-2' : '-right-2',
+              )}
+            />
+            <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-gray-500">
+              {info.imageUrl ? (
+                <img src={info.imageUrl} alt={info.fullName} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-2xl font-semibold">
+                  {getInitials(info.fullName)}
+                </div>
+              )}
+            </div>
+            <h4 className="mt-4 text-center text-base font-semibold">Thông tin học viên</h4>
+            <dl className="mt-3 space-y-1.5 text-sm">
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Họ tên</dt>
+                <dd className="min-w-0 break-words font-semibold">: {info.fullName}</dd>
               </div>
-            )}
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Ngày sinh</dt>
+                <dd className="font-semibold">: -</dd>
+              </div>
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Giới tính</dt>
+                <dd className="font-semibold">: {info.gender}</dd>
+              </div>
+            </dl>
+            <h4 className="mt-5 text-center text-base font-semibold">Thông tin phụ huynh/khách hàng</h4>
+            <dl className="mt-3 space-y-1.5 text-sm">
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Họ tên</dt>
+                <dd className="min-w-0 break-words font-semibold">: {info.customerName}</dd>
+              </div>
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Số điện thoại</dt>
+                <dd className="min-w-0 break-words font-semibold">: {info.customerPhone}</dd>
+              </div>
+              <div className="grid grid-cols-[105px_1fr] gap-2">
+                <dt className="font-semibold">Email</dt>
+                <dd className="min-w-0 break-words font-semibold">: {info.customerEmail}</dd>
+              </div>
+            </dl>
           </div>
-          <h4 className="mt-4 text-center text-base font-semibold">Thông tin học viên</h4>
-          <dl className="mt-3 space-y-1.5 text-sm">
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Họ tên</dt>
-              <dd className="min-w-0 break-words font-semibold">: {info.fullName}</dd>
+        ) : null}
+      </div>
+
+      {mobileOpen ? (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/60 p-4 sm:hidden"
+          onClick={() => setMobileOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="relative w-full max-w-sm max-h-[85dvh] overflow-y-auto rounded-xl bg-[#202020] p-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3 top-3 rounded-lg p-1 text-gray-400 hover:bg-white/10 hover:text-white"
+              aria-label="Đóng thông tin học viên"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto h-20 w-20 overflow-hidden rounded-full bg-gray-500">
+              {info.imageUrl ? (
+                <img src={info.imageUrl} alt={info.fullName} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xl font-semibold">
+                  {getInitials(info.fullName)}
+                </div>
+              )}
             </div>
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Ngày sinh</dt>
-              <dd className="font-semibold">: -</dd>
-            </div>
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Giới tính</dt>
-              <dd className="font-semibold">: {info.gender}</dd>
-            </div>
-          </dl>
-          <h4 className="mt-5 text-center text-base font-semibold">Thông tin phụ huynh/khách hàng</h4>
-          <dl className="mt-3 space-y-1.5 text-sm">
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Họ tên</dt>
-              <dd className="min-w-0 break-words font-semibold">: {info.customerName}</dd>
-            </div>
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Số điện thoại</dt>
-              <dd className="min-w-0 break-words font-semibold">: {info.customerPhone}</dd>
-            </div>
-            <div className="grid grid-cols-[105px_1fr] gap-2">
-              <dt className="font-semibold">Email</dt>
-              <dd className="min-w-0 break-words font-semibold">: {info.customerEmail}</dd>
-            </div>
-          </dl>
+            <h4 className="mt-3 text-center text-sm font-semibold">Thông tin học viên</h4>
+            <dl className="mt-2.5 space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Họ tên</dt>
+                <dd className="min-w-0 flex items-start gap-1 font-semibold">
+                  <span className="shrink-0">:</span>
+                  <span className="min-w-0 break-words">{info.fullName}</span>
+                </dd>
+              </div>
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Ngày sinh</dt>
+                <dd className="font-semibold">: -</dd>
+              </div>
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Giới tính</dt>
+                <dd className="font-semibold">: {info.gender}</dd>
+              </div>
+            </dl>
+            <h4 className="mt-4 text-center text-sm font-semibold">Thông tin phụ huynh/khách hàng</h4>
+            <dl className="mt-2.5 space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Họ tên</dt>
+                <dd className="min-w-0 flex items-start gap-1 font-semibold">
+                  <span className="shrink-0">:</span>
+                  <span className="min-w-0 break-words">{info.customerName}</span>
+                </dd>
+              </div>
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Số điện thoại</dt>
+                <dd className="min-w-0 flex items-start gap-1 font-semibold">
+                  <span className="shrink-0">:</span>
+                  <span className="min-w-0 break-all">{info.customerPhone}</span>
+                </dd>
+              </div>
+              <div className="grid grid-cols-[80px_1fr] gap-1.5">
+                <dt className="font-semibold text-gray-300">Email</dt>
+                <dd className="min-w-0 flex items-start gap-1 font-semibold">
+                  <span className="shrink-0">:</span>
+                  <span className="min-w-0 break-all">{info.customerEmail}</span>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
       ) : null}
-    </div>
+    </>
   )
 }
 
@@ -1931,23 +2014,23 @@ function StudentDemoGradingModal({
   let globalRowCounter = 0
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-2 md:p-4 backdrop-blur-xs">
-      <div className="bg-white rounded-xl w-full max-w-7xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden border border-gray-300">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-2.5 sm:p-4 backdrop-blur-xs">
+      <div className="bg-white rounded-xl w-full max-w-7xl h-[90dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden border border-gray-300">
         {/* Header Title */}
-        <div className="pt-5 pb-3 px-6 text-center border-b border-gray-200 bg-white relative">
+        <div className="pt-4 pb-3 px-10 md:px-6 text-center border-b border-gray-200 bg-white relative shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-4 top-4 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition"
+            className="absolute right-3 top-3 sm:right-4 sm:top-4 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition"
             title="Đóng"
           >
             <X className="h-5 w-5" />
           </button>
-          <h2 className="text-xl md:text-2xl font-black text-[#a1001f] tracking-wide uppercase">
+          <h2 className="text-base sm:text-xl md:text-2xl font-black text-[#a1001f] tracking-wide uppercase leading-snug">
             Bảng chấm điểm buổi demo {cls.courseName || cls.name}
           </h2>
           {isDualRubric && (
-            <div className="mt-1 flex items-center justify-center gap-2 text-xs">
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
               <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
                 🎯 Chuyên môn: 60%
               </span>
@@ -1958,42 +2041,44 @@ function StudentDemoGradingModal({
           )}
         </div>
 
-        {/* Thông báo quyền chấm điểm / Thời hạn */}
-        {perm.reason ? (
-          <div className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900">
-            <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
-            <span className="font-medium">{perm.reason}</span>
-          </div>
-        ) : perm.timeNotice ? (
-          <div className="px-6 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between text-xs text-emerald-900">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-              <span className="font-medium">{perm.timeNotice}</span>
+        {/* Scrollable Body (Role Notice + Info Grid + Criteria + Notes) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          {/* Thông báo quyền chấm điểm / Thời hạn */}
+          {perm.reason ? (
+            <div className="px-3.5 sm:px-6 py-2 bg-amber-50 border-b border-amber-200 flex items-start sm:items-center gap-2 text-xs text-amber-900">
+              <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="font-medium leading-relaxed">{perm.reason}</span>
             </div>
-            {perm.isManager && (
-              <span className="font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[11px]">
-                Quyền Quản lý
-              </span>
-            )}
-          </div>
-        ) : null}
+          ) : perm.timeNotice ? (
+            <div className="px-3.5 sm:px-6 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+              <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+                <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="font-medium leading-relaxed">{perm.timeNotice}</span>
+              </div>
+              {perm.isManager && (
+                <span className="font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[11px] whitespace-nowrap shrink-0">
+                  Quyền Quản lý
+                </span>
+              )}
+            </div>
+          ) : null}
 
-        {/* Info Grid (Matches screenshot format) */}
-        <div className="px-6 py-4 bg-gray-50/70 border-b border-gray-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5 text-sm">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-gray-700 min-w-[130px]">Họ và tên Học viên:</span>
-            <span className="font-bold text-gray-950 text-base">{student.fullName}</span>
+          {/* Info Grid (Matches screenshot format) */}
+          <div className="px-3.5 sm:px-6 py-3 sm:py-4 bg-gray-50/70 border-b border-gray-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5 text-xs sm:text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-bold text-gray-700 sm:min-w-[130px] shrink-0">Họ và tên Học viên:</span>
+            <span className="font-bold text-gray-950 text-sm sm:text-base break-words">{student.fullName}</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-gray-700 min-w-[120px]">Ngày Demo:</span>
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <span className="font-bold text-gray-700 sm:min-w-[120px] shrink-0">Ngày Demo:</span>
             <div className="relative flex items-center">
               <input
                 type="text"
                 placeholder="dd/mm/yyyy"
                 value={demoDate}
                 onChange={(e) => setDemoDate(e.target.value)}
-                className="h-8 w-32 px-2.5 rounded border border-gray-300 bg-white text-sm font-medium text-gray-800 focus:border-[#a1001f] focus:outline-none"
+                className="h-8 w-28 sm:w-32 px-2.5 rounded border border-gray-300 bg-white text-xs sm:text-sm font-medium text-gray-800 focus:border-[#a1001f] focus:outline-none"
               />
               <div className="relative ml-1">
                 <button
@@ -2018,15 +2103,15 @@ function StudentDemoGradingModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-gray-700 min-w-[120px]">Ngày đánh giá:</span>
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <span className="font-bold text-gray-700 sm:min-w-[120px] shrink-0">Ngày đánh giá:</span>
             <div className="relative flex items-center">
               <input
                 type="text"
                 placeholder="dd/mm/yyyy"
                 value={evalDate}
                 onChange={(e) => setEvalDate(e.target.value)}
-                className="h-8 w-32 px-2.5 rounded border border-gray-300 bg-white text-sm font-medium text-gray-800 focus:border-[#a1001f] focus:outline-none"
+                className="h-8 w-28 sm:w-32 px-2.5 rounded border border-gray-300 bg-white text-xs sm:text-sm font-medium text-gray-800 focus:border-[#a1001f] focus:outline-none"
               />
               <div className="relative ml-1">
                 <button
@@ -2051,20 +2136,20 @@ function StudentDemoGradingModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label htmlFor="projectTypeInput" className="font-bold text-gray-700 min-w-[130px]">Hình thức dự án:</label>
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <label htmlFor="projectTypeInput" className="font-bold text-gray-700 sm:min-w-[130px] shrink-0">Hình thức dự án:</label>
             <input
               id="projectTypeInput"
               type="text"
               readOnly
               value={projectType}
-              className="h-8 px-2.5 rounded border border-gray-300 bg-gray-100 text-sm font-medium text-gray-800 focus:outline-none cursor-default"
+              className="h-8 w-40 sm:w-auto min-w-0 px-2.5 rounded border border-gray-300 bg-gray-100 text-xs sm:text-sm font-medium text-gray-800 focus:outline-none cursor-default"
             />
           </div>
 
-          <div className="flex items-center gap-2 md:col-span-2">
-            <span className="font-bold text-gray-700 min-w-[130px]">Tổng điểm đạt được:</span>
-            <span className="font-black text-xl text-[#a1001f] font-mono">
+          <div className="flex items-center justify-between sm:justify-start gap-2 md:col-span-2">
+            <span className="font-bold text-gray-700 sm:min-w-[130px] shrink-0">Tổng điểm đạt được:</span>
+            <span className="font-black text-lg sm:text-xl text-[#a1001f] font-mono">
               {formatScoreMax3(totalScore)} / {formatScoreMax3(maxPossibleScore)}
             </span>
           </div>
@@ -2072,14 +2157,14 @@ function StudentDemoGradingModal({
           {/* Phần cập nhật lần cuối */}
           <div className="col-span-full flex items-center justify-between gap-2 pt-2 border-t border-gray-200/80 text-xs text-gray-600">
             {lastUpdatedInfo ? (
-              <div className="flex items-center gap-1.5 text-amber-900 bg-amber-50/80 border border-amber-200 px-3 py-1 rounded-md">
-                <Clock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+              <div className="flex items-start sm:items-center gap-1.5 text-amber-900 bg-amber-50/80 border border-amber-200 px-2.5 sm:px-3 py-1 rounded-md w-full sm:w-auto">
+                <Clock className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
                 <span>
                   Cập nhật lần cuối: <strong className="text-gray-950 font-semibold">{lastUpdatedInfo.by}</strong> vào lúc <strong className="text-gray-950 font-semibold">{lastUpdatedInfo.at}</strong>
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 text-gray-500 bg-gray-50 px-3 py-1 rounded-md border border-gray-200">
+              <div className="flex items-center gap-1.5 text-gray-500 bg-gray-50 px-2.5 sm:px-3 py-1 rounded-md border border-gray-200 w-full sm:w-auto">
                 <Clock className="h-3.5 w-3.5 text-gray-400 shrink-0" />
                 <span>Chưa có dữ liệu chấm điểm trước đó cho học viên này</span>
               </div>
@@ -2087,8 +2172,8 @@ function StudentDemoGradingModal({
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-6">
+        {/* Criteria & Notes Content */}
+        <div className="p-3.5 sm:p-6 space-y-4 sm:space-y-6">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-16 text-gray-500">
               <Loader2 className="h-8 w-8 animate-spin text-[#a1001f]" />
@@ -2096,9 +2181,176 @@ function StudentDemoGradingModal({
             </div>
           ) : (
             <>
-              {/* Bảng tiêu chí đúng theo thiết kế */}
-              <div className="border border-red-900 rounded-md overflow-hidden shadow-xs">
-                <table className="w-full table-fixed text-left text-xs border-collapse">
+              {/* Mobile card layout (< md) */}
+              <div className="md:hidden space-y-3">
+                {courseCriteria.groups.map((group, gIdx) => {
+                  const isCommon = group.rubricType === 'common'
+                  const isFirstInType =
+                    gIdx === 0 || courseCriteria.groups[gIdx - 1]?.rubricType !== group.rubricType
+                  const groupMax = group.items.reduce(
+                    (sum: number, it: any) => sum + (Number(it.maxScore) || 0),
+                    0,
+                  )
+
+                  return (
+                    <Fragment key={`mobile-${group.groupName || gIdx}`}>
+                      {isFirstInType && isDualRubric && (
+                        <div
+                          className={cn(
+                            'rounded-md px-3 py-2 text-[11px] font-bold uppercase tracking-wider border',
+                            isCommon
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                              : 'bg-indigo-50 text-indigo-900 border-indigo-300',
+                          )}
+                        >
+                          {isCommon
+                            ? `🌐 Tiêu chí chấm điểm chung (${courseCriteria.weights?.commonWeightPercent}%)`
+                            : `🎯 Tiêu chí chuyên môn theo khóa (${courseCriteria.weights?.courseWeightPercent}%)`}
+                        </div>
+                      )}
+
+                      <div className="border border-red-900/80 rounded-lg overflow-hidden shadow-xs bg-white">
+                        <div className="bg-[#a1001f] text-white px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="font-bold text-xs leading-snug">
+                            {cleanGroupTitle(group.groupName)}
+                          </span>
+                          <span className="text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+                            {formatScoreMax3(groupMax)} điểm
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-gray-200">
+                          {group.items.map((item, iIdx) => {
+                            const cur = items[item.id] || {
+                              level: 'Tốt',
+                              earnedScore: Number(item.maxScore) || 0,
+                              note: '',
+                              noteJudge: '',
+                            }
+
+                            return (
+                              <div key={item.id || `m-${gIdx}-${iIdx}`} className="p-3 space-y-2.5">
+                                <p className="text-xs text-gray-800 leading-relaxed">
+                                  {item.content}
+                                </p>
+
+                                <div className="flex items-center justify-between text-[11px] bg-gray-50 rounded-md px-2.5 py-1.5 border border-gray-200">
+                                  <span className="text-gray-600">
+                                    Điểm tối đa:{' '}
+                                    <strong className="font-mono text-gray-900">
+                                      {formatScoreMax3(item.maxScore)}
+                                    </strong>
+                                  </span>
+                                  <span className="text-gray-600 flex items-center gap-1.5">
+                                    Đạt được:
+                                    <span
+                                      className={cn(
+                                        'inline-flex items-center justify-center min-w-[44px] px-2 py-0.5 rounded font-mono font-bold border',
+                                        cur.level === 'Tốt'
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                          : cur.level === 'Hoàn thành'
+                                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                            : 'bg-rose-50 text-rose-800 border-rose-300',
+                                      )}
+                                    >
+                                      {formatScoreMax3(cur.earnedScore)}
+                                    </span>
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-3 rounded-md border border-gray-300 overflow-hidden text-[11px] font-semibold">
+                                  <button
+                                    type="button"
+                                    disabled={!perm.canEdit}
+                                    onClick={() => handleLevelChange(item.id, Number(item.maxScore) || 0, 'Chưa đạt')}
+                                    className={cn(
+                                      'py-1.5 px-1 text-center transition-colors disabled:cursor-not-allowed',
+                                      cur.level === 'Chưa đạt'
+                                        ? 'bg-rose-600 text-white font-bold'
+                                        : 'bg-white text-gray-600 hover:bg-rose-50',
+                                    )}
+                                  >
+                                    Chưa đạt
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!perm.canEdit}
+                                    onClick={() => handleLevelChange(item.id, Number(item.maxScore) || 0, 'Hoàn thành')}
+                                    className={cn(
+                                      'py-1.5 px-1 text-center border-x border-gray-300 transition-colors disabled:cursor-not-allowed',
+                                      cur.level === 'Hoàn thành'
+                                        ? 'bg-amber-500 text-white font-bold'
+                                        : 'bg-white text-gray-600 hover:bg-amber-50',
+                                    )}
+                                  >
+                                    Hoàn thành
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!perm.canEdit}
+                                    onClick={() => handleLevelChange(item.id, Number(item.maxScore) || 0, 'Tốt')}
+                                    className={cn(
+                                      'py-1.5 px-1 text-center transition-colors disabled:cursor-not-allowed',
+                                      cur.level === 'Tốt'
+                                        ? 'bg-emerald-600 text-white font-bold'
+                                        : 'bg-white text-gray-600 hover:bg-emerald-50',
+                                    )}
+                                  >
+                                    Tốt
+                                  </button>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                      Ghi chú Lec{lecName ? ` (${lecName})` : ''}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder={canEditLec ? (lecName ? `Ghi chú ${lecName}...` : 'Ghi chú Lec...') : ''}
+                                      disabled={!canEditLec}
+                                      value={cur.note || ''}
+                                      onChange={(e) => handleNoteChange(item.id, 'note', e.target.value)}
+                                      className="w-full h-8 px-2.5 text-xs border border-gray-300 rounded focus:border-[#a1001f] focus:outline-none disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                    />
+                                  </div>
+                                  {judgeInfo.hasJudge && (
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                        Ghi chú Judge{judgeInfo.name ? ` (${judgeInfo.name})` : ''}
+                                      </label>
+                                      <input
+                                        type="text"
+                                        placeholder={canEditJudge ? (judgeInfo.name ? `Ghi chú ${judgeInfo.name}...` : 'Ghi chú Judge...') : ''}
+                                        disabled={!canEditJudge}
+                                        value={cur.noteJudge || ''}
+                                        onChange={(e) => handleNoteChange(item.id, 'noteJudge', e.target.value)}
+                                        className="w-full h-8 px-2.5 text-xs border border-gray-300 rounded focus:border-[#a1001f] focus:outline-none disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </Fragment>
+                  )
+                })}
+
+                <div className="rounded-lg border border-red-900/80 bg-red-50/40 px-3.5 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-gray-800">Tổng điểm đạt được</span>
+                  <span className="font-black font-mono text-xl text-[#a1001f]">
+                    {formatScoreMax3(totalScore)}{' '}
+                    <span className="text-xs text-gray-500 font-semibold">/ {formatScoreMax3(maxPossibleScore)}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Desktop table layout (>= md) */}
+              <div className="hidden md:block border border-red-900 rounded-md overflow-x-auto shadow-xs">
+                <table className="w-full min-w-[820px] table-fixed text-left text-xs border-collapse">
                   <colgroup>
                     <col className="w-[160px]" />
                     <col />
@@ -2396,10 +2648,11 @@ function StudentDemoGradingModal({
             </>
           )}
         </div>
+        </div>
 
         {/* Modal Footer Actions */}
-        <div className="p-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
-          <div className="text-xs text-gray-500">
+        <div className="p-3.5 sm:p-4 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 shrink-0">
+          <div className="text-[11px] sm:text-xs text-gray-500">
             {!perm.canEdit ? (
               <span className="text-amber-800 font-medium flex items-center gap-1.5">
                 <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
@@ -2411,12 +2664,12 @@ function StudentDemoGradingModal({
               'Điểm tổng kết tính theo tổng điểm các tiêu chí của khóa học.'
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-end gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="px-4 py-2 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition"
+              className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-100 transition whitespace-nowrap shrink-0"
             >
               {perm.canEdit ? 'Hủy' : 'Đóng'}
             </button>
@@ -2425,16 +2678,16 @@ function StudentDemoGradingModal({
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving || isLoading}
-                className="px-6 py-2 rounded-lg bg-[#a1001f] hover:bg-red-800 text-xs font-bold text-white shadow-sm transition inline-flex items-center gap-1.5 disabled:opacity-60"
+                className="px-5 sm:px-6 py-2 rounded-lg bg-[#a1001f] hover:bg-red-800 text-xs font-bold text-white shadow-sm transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 {isSaving ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                     Đang lưu...
                   </>
                 ) : (
                   <>
-                    <Save className="h-4 w-4" />
+                    <Save className="h-4 w-4 shrink-0" />
                     Lưu bảng điểm
                   </>
                 )}
@@ -2792,7 +3045,7 @@ function ClassAttendanceDrawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-5"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-2.5 sm:p-5 backdrop-blur-sm"
       role="presentation"
       onMouseDown={(event) => {
         if (event.currentTarget === event.target) onClose()
@@ -2802,23 +3055,23 @@ function ClassAttendanceDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="attendance-modal-title"
-        className="flex h-[min(90dvh,840px)] w-[min(94vw,1180px)] flex-col overflow-hidden rounded-lg border border-white/80 bg-white shadow-2xl"
+        className="flex h-[90dvh] sm:h-[min(90dvh,840px)] w-full sm:w-[min(94vw,1180px)] flex-col overflow-hidden rounded-xl sm:rounded-lg border border-white/80 bg-white shadow-2xl"
       >
-        <header className="shrink-0 border-b border-gray-200 bg-white px-5 py-4 sm:px-6">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 items-start gap-3.5">
-              <div className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border', visual.surfaceClass)}>
-                <CourseIcon className={cn('h-5 w-5', visual.iconClass)} />
+        <header className="shrink-0 border-b border-gray-200 bg-white px-3.5 py-2.5 sm:px-6 sm:py-4">
+          <div className="flex items-center sm:items-start justify-between gap-2.5 sm:gap-4">
+            <div className="flex min-w-0 items-center sm:items-start gap-2.5 sm:gap-3.5">
+              <div className={cn('flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg border', visual.surfaceClass)}>
+                <CourseIcon className={cn('h-4 w-4 sm:h-5 sm:w-5', visual.iconClass)} />
               </div>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 id="attendance-modal-title" className="truncate text-xl font-semibold text-gray-950">{cls.name}</h2>
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h2 id="attendance-modal-title" className="truncate text-base sm:text-xl font-semibold text-gray-950">{cls.name}</h2>
+                  <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     {classStatusLabel(cls.status)}
                   </span>
                   {accessRoleLabels(cls.accessRoles).length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="hidden sm:flex flex-wrap items-center gap-1">
                       {accessRoleLabels(cls.accessRoles).map((role) => (
                         <span key={role} className="rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
                           {role}
@@ -2827,10 +3080,10 @@ function ClassAttendanceDrawer({
                     </div>
                   ) : null}
                 </div>
-                <p className="mt-1 truncate text-sm text-gray-700">
+                <p className="hidden sm:block mt-1 truncate text-sm text-gray-700">
                   {cls.courseName || cls.courseShortName || 'Khóa học'}
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+                <div className="hidden sm:flex mt-2 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5" />
                     {cls.centreShortName || cls.centreName || 'Chưa có cơ sở'}
@@ -2887,12 +3140,12 @@ function ClassAttendanceDrawer({
             </div>
           </div>
 
-          <nav className="mt-4 flex gap-1 border-t border-gray-100 bg-gray-50/70 px-1 text-sm text-gray-500" aria-label="Nội dung lớp học">
+          <nav className="mt-2.5 sm:mt-4 flex gap-1 border-t border-gray-100 bg-gray-50/70 px-1 text-sm text-gray-500" aria-label="Nội dung lớp học">
             <button
               type="button"
               onClick={() => setActiveTab('attendance')}
               className={cn(
-                'border-b-2 px-3 py-3 font-medium transition-colors',
+                'border-b-2 px-3 py-2 sm:py-3 font-medium transition-colors',
                 activeTab === 'attendance'
                   ? 'border-[#a1001f] text-[#a1001f]'
                   : 'border-b-2 border-transparent hover:text-gray-900',
@@ -2904,7 +3157,7 @@ function ClassAttendanceDrawer({
               type="button"
               onClick={() => setActiveTab('comments')}
               className={cn(
-                'border-b-2 px-3 py-3 font-medium transition-colors',
+                'border-b-2 px-3 py-2 sm:py-3 font-medium transition-colors',
                 activeTab === 'comments'
                   ? 'border-[#a1001f] text-[#a1001f]'
                   : 'border-b-2 border-transparent hover:text-gray-900',
@@ -2915,7 +3168,58 @@ function ClassAttendanceDrawer({
           </nav>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-auto bg-[#f6f7f9] px-4 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#f6f7f9] px-3 py-3 sm:px-5 sm:py-4">
+          {/* Mobile class metadata summary (scrolls with body so header stays compact) */}
+          <div className="sm:hidden mb-3 rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {classStatusLabel(cls.status)}
+              </span>
+              {accessRoleLabels(cls.accessRoles).map((role) => (
+                <span key={`m-role-${role}`} className="rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
+                  {role}
+                </span>
+              ))}
+            </div>
+            <p className="text-xs font-medium text-gray-800">
+              {cls.courseName || cls.courseShortName || 'Khóa học'}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3 w-3 shrink-0" />
+                {cls.centreShortName || cls.centreName || 'Chưa có cơ sở'}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <CalendarDays className="h-3 w-3 shrink-0" />
+                {formatDate(cls.startDate)} - {formatDate(cls.endDate)}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3 w-3 shrink-0" />
+                {cls.operatorName || cls.allTeacherNames[0] || 'Chưa có phụ trách'}
+              </span>
+            </div>
+            {classSites.length > 0 ? (
+              <label className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100 text-[11px] text-gray-600">
+                <span className="font-medium">Class site</span>
+                <select
+                  value={selectedClassSiteId}
+                  onChange={(event) => {
+                    setSelectedClassSiteId(event.target.value)
+                    setSelectedSessionIndex(null)
+                    setDraftStatuses({})
+                    setSaveResult(null)
+                  }}
+                  className="h-7 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700 outline-none focus:border-[#3156d4]"
+                >
+                  {classSites.map((classSite) => (
+                    <option key={classSite.id} value={classSite.id}>{classSite.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+
           {activeTab === 'comments' ? (
             <ClassCommentsPanel
               classId={classId}
@@ -2945,21 +3249,21 @@ function ClassAttendanceDrawer({
             </div>
           ) : null}
           {showUpdateNote ? (
-            <div className="relative mb-4 rounded-lg border border-[#a1001f]/15 bg-[#fff8fa] px-4 py-3 text-sm text-gray-800">
+            <div className="relative mb-3 sm:mb-4 rounded-lg border border-[#a1001f]/15 bg-[#fff8fa] px-3 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-gray-800">
               <button
                 type="button"
                 onClick={() => setShowUpdateNote(false)}
-                className="absolute right-3 top-3 text-gray-500 transition-colors hover:text-[#a1001f]"
+                className="absolute right-2.5 top-2.5 sm:right-3 sm:top-3 text-gray-500 transition-colors hover:text-[#a1001f]"
                 title="Ẩn thông báo"
                 aria-label="Ẩn lưu ý điểm danh"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4 sm:h-5 sm:w-5" />
               </button>
-              <div className="flex items-start gap-2.5 pr-8">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#a1001f]" />
-                <div>
+              <div className="flex items-start gap-2 sm:gap-2.5 pr-6 sm:pr-8">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[#a1001f]" />
+                <div className="min-w-0">
                   <p className="font-semibold text-gray-950">Lưu ý khi điểm danh</p>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-5 leading-5 text-gray-700">
+                  <ul className="mt-1 sm:mt-1.5 list-disc space-y-1 pl-4 sm:pl-5 leading-relaxed sm:leading-5 text-gray-700">
                     <li>Điểm danh được mở từ giờ bắt đầu buổi học đến 30 phút sau giờ kết thúc.</li>
                     <li>Hãy kiểm tra đủ học viên và nhấn <strong>Lưu</strong>; TPS chỉ báo thành công sau khi LMS xác nhận dữ liệu.</li>
                     <li>Nếu LMS lỗi hoặc chưa xác nhận, không nhấn lưu liên tục. Hãy chụp màn hình và báo CS, Leader hoặc phụ trách vận hành lớp, kèm mã lớp và số buổi.</li>
@@ -2967,7 +3271,7 @@ function ClassAttendanceDrawer({
                 </div>
               </div>
               {selectedSlot && !selectedSlotAttendanceOpen && isSlotOpen(selectedSlot) ? (
-                <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-medium text-amber-800 leading-relaxed">
                   Buổi {selectedSlot.sessionNumber} đã hết thời gian cập nhật
                   {selectedSlotCloseTime
                     ? ` lúc ${formatTime(new Date(selectedSlotCloseTime).toISOString())} ngày ${formatDate(new Date(selectedSlotCloseTime).toISOString())}`
@@ -2976,14 +3280,257 @@ function ClassAttendanceDrawer({
                 </p>
               ) : null}
               {selectedSlot && (!currentTeacher || !teacherIsAssignedForSelectedSite(selectedSlot, currentTeacher)) ? (
-                <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs font-medium text-amber-800 leading-relaxed">
                   Tài khoản hiện tại không được phân công giảng dạy tại buổi hoặc class site này nên chỉ có quyền xem.
                 </p>
               ) : null}
             </div>
           ) : null}
 
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white custom-scrollbar [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5">
+          {/* Mobile Attendance Card Layout (< md) */}
+          <div className="md:hidden space-y-4">
+            {/* Session Selector Strip */}
+            <div className="rounded-xl border border-gray-200 bg-white p-3">
+              <div className="mb-2 flex items-center justify-between text-xs font-semibold text-gray-600">
+                <span>Chọn buổi học để điểm danh</span>
+                {selectedSlot ? (
+                  <span className="text-[#a1001f]">Đang chọn Buổi #{selectedSlot.sessionNumber}</span>
+                ) : null}
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+                {slots.map((slot, index) => {
+                  const active = index === selectedSessionIndex
+                  const opened = isSlotOpen(slot)
+                  const isLastSlot = !slot.isPlaceholder && (
+                    index === lastRealSlotIndex ||
+                    (cls.numberOfSessions && slot.sessionNumber === cls.numberOfSessions) ||
+                    (cls.sessionCount && slot.sessionNumber === cls.sessionCount)
+                  )
+                  const isGradable = isLastSlot && Boolean(courseCriteria?.hasCriteria)
+                  return (
+                    <button
+                      key={`m-slot-${slot.id}`}
+                      type="button"
+                      onClick={() => selectSession(slot, index)}
+                      disabled={!opened}
+                      className={cn(
+                        'shrink-0 min-w-[88px] rounded-lg border px-2.5 py-2 text-center transition-colors',
+                        active
+                          ? 'border-[#a1001f] bg-[#a1001f] text-white shadow-xs'
+                          : !opened
+                            ? 'cursor-not-allowed border-gray-100 bg-gray-50 text-gray-400'
+                            : 'border-gray-200 bg-gray-50 text-gray-900 hover:bg-gray-100',
+                      )}
+                    >
+                      <span className="block text-xs font-bold">
+                        #{slot.sessionNumber}
+                        {isGradable && (
+                          <span className="ml-1 inline-block rounded bg-amber-400 px-1 text-[9px] font-black text-amber-950">
+                            Demo
+                          </span>
+                        )}
+                      </span>
+                      <span className={cn('mt-0.5 flex items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap', active ? 'text-white/95' : 'text-gray-500')}>
+                        {!opened && !slot.isPlaceholder ? <LockKeyhole className="h-3 w-3 shrink-0" /> : null}
+                        {slot.isPlaceholder
+                          ? '--/--'
+                          : formatShortDateWithYear(slot.date || slot.startTime)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Section 1: Kiểm tra giáo viên */}
+            <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="border-b border-gray-100 px-3.5 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#a1001f] text-xs font-semibold text-white shrink-0">1</span>
+                  <h3 className="text-sm font-semibold text-gray-950">Kiểm tra giáo viên</h3>
+                </div>
+                <span className="text-xs font-semibold text-green-700">
+                  {selectedSlot ? `${teacherRecorded}/${selectedTeacherRows.length} đã ghi nhận` : 'Chưa chọn buổi'}
+                </span>
+              </div>
+              <div className="divide-y divide-gray-100">
+                {teacherRows.map((teacher) => {
+                  const slot = selectedSlot
+                  const key = slot ? attendanceKey(cls.id, slot.id, teacher.id) : ''
+                  const status: AttendanceStatus = slot
+                    ? (draftStatuses[key] || teacherStatus(slot, teacher.id, teacher.email))
+                    : 'NOT_RECORDED'
+                  const isCurrentTeacher = currentTeacher?.id === teacher.id
+                  const assignedToSlot = slot ? teacherIsAssignedForSelectedSite(slot, teacher) : false
+                  const opened = slot ? isSlotOpen(slot) : false
+                  const teacherRoleSource = teacher.roleShortName
+                    ? teacher.roleShortName.split(',')
+                    : (teacher.roleName ? teacher.roleName.split(',') : [])
+                  const allRoles = Array.from(
+                    new Set(
+                      [
+                        ...teacherRoleSource,
+                        ...(teacher.roles || []),
+                        ...(isCurrentTeacher ? accessRoleLabels(cls.accessRoles) : []),
+                      ].map((r) => normalizeRoleName(r)).filter(Boolean),
+                    ),
+                  )
+
+                  return (
+                    <div key={`m-teacher-${teacher.id}`} className="p-3 flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-300 text-xs font-semibold text-white">
+                          {teacher.imageUrl ? (
+                            <img src={teacher.imageUrl} alt={teacher.fullName} className="h-full w-full object-cover" />
+                          ) : (
+                            getInitials(teacher.fullName)
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-gray-900">
+                            {teacher.fullName}
+                            {isCurrentTeacher ? <span className="ml-1 text-[11px] text-gray-400">(Bạn)</span> : null}
+                          </p>
+                          {allRoles.length > 0 && (
+                            <div className="mt-0.5 flex flex-wrap gap-1">
+                              {allRoles.map((role) => (
+                                <span key={role} className="rounded border border-gray-200 bg-gray-50 px-1 py-0.2 text-[10px] font-medium text-gray-600">
+                                  {role}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {slot && assignedToSlot && !isCurrentTeacher && isAttendanceWindowOpen(slot) ? (
+                          <StatusControls
+                            value={status}
+                            onChange={(nextStatus) => setTeacherDraft(slot, teacher, nextStatus)}
+                          />
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-xs text-gray-600">
+                            <AttendanceMark status={slot && opened && assignedToSlot ? status : 'NOT_RECORDED'} />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Section 2: Kiểm tra học viên */}
+            <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="border-b border-gray-100 px-3.5 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#a1001f] text-xs font-semibold text-white shrink-0">2</span>
+                  <h3 className="text-sm font-semibold text-gray-950">Kiểm tra học viên</h3>
+                </div>
+                <span className="text-xs font-semibold text-green-700">
+                  {selectedSlot ? `${studentRecorded}/${visibleStudents.length} đã ghi nhận` : 'Chưa chọn buổi'}
+                </span>
+              </div>
+              <div className="divide-y divide-gray-100">
+                {visibleStudents.map((student) => {
+                  const slot = selectedSlot
+                  const attendance = slot ? findAttendance(slot, student.id) : undefined
+                  const key = slot ? attendanceKey(cls.id, slot.id, student.id) : ''
+                  const status: AttendanceStatus = slot
+                    ? (draftStatuses[key] || studentStatus(slot, student.id))
+                    : 'NOT_RECORDED'
+                  const opened = slot ? isSlotOpen(slot) : false
+                  const isLastSlot = slot && !slot.isPlaceholder && (
+                    selectedSessionIndex === lastRealSlotIndex ||
+                    (cls.numberOfSessions && slot.sessionNumber === cls.numberOfSessions) ||
+                    (cls.sessionCount && slot.sessionNumber === cls.sessionCount)
+                  )
+                  const canGradeStudent = Boolean(isLastSlot && opened && courseCriteria?.hasCriteria)
+                  const isGraded = gradedStudentIds.has(student.id)
+                  const buttonText = isGraded ? 'Xem điểm' : perm.canEdit ? 'Chấm điểm' : 'Xem điểm'
+                  const buttonClass = isGraded
+                    ? 'bg-indigo-600 hover:bg-indigo-700'
+                    : perm.canEdit
+                      ? 'bg-amber-500 hover:bg-amber-600'
+                      : 'bg-slate-700 hover:bg-slate-800'
+
+                  return (
+                    <div key={`m-student-${student.id}`} className="p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <StudentIdentity cls={cls} student={student} />
+                        </div>
+                        {canGradeStudent && (
+                          <button
+                            type="button"
+                            onClick={() => setGradingStudent(student)}
+                            className={cn(
+                              'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-white transition text-xs font-semibold shadow-xs whitespace-nowrap shrink-0 cursor-pointer',
+                              buttonClass,
+                            )}
+                          >
+                            <Award className="h-3.5 w-3.5" />
+                            {buttonText}
+                          </button>
+                        )}
+                      </div>
+
+                      {slot ? (
+                        <div className="flex items-center justify-between rounded-lg bg-gray-50 px-2.5 py-1.5 border border-gray-100">
+                          <span className="text-[11px] font-medium text-gray-600">
+                            {ATTENDANCE_META[opened ? status : 'NOT_RECORDED'].label}
+                          </span>
+                          {isAttendanceWindowOpen(slot) ? (
+                            <StatusControls
+                              value={status}
+                              hasComment={Boolean(attendance?.comment)}
+                              onChange={(nextStatus) => setStudentDraft(slot, student.id, nextStatus)}
+                            />
+                          ) : (
+                            <AttendanceMark status={opened ? status : 'NOT_RECORDED'} />
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {selectedSlot ? (
+              <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5 shadow-xs">
+                <div>
+                  <p className="text-xs font-semibold text-gray-900">
+                    Buổi {selectedSlot.sessionNumber} · {formatTimeRange(selectedSlot)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-gray-500">
+                    {!selectedSlotAttendanceOpen
+                      ? 'Ngoài thời gian cập nhật, dữ liệu đang ở chế độ chỉ xem'
+                      : !allStudentsRecorded
+                        ? `Còn ${Math.max(0, visibleStudents.length - studentRecorded)} học viên chưa ghi nhận`
+                        : !allOtherTeachersRecorded
+                          ? 'Còn giáo viên được phân công chưa ghi nhận'
+                          : hasDraftChanges
+                            ? 'Đã đủ thông tin, có thể lưu điểm danh'
+                            : 'Chưa có thay đổi cần lưu'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={saveAttendance}
+                  disabled={!canSaveAttendance}
+                  className="w-full inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#850019] disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none"
+                >
+                  {isSavingAttendance ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  {isSavingAttendance ? 'Đang lưu...' : 'Lưu điểm danh'}
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Desktop Matrix Table Layout (>= md) */}
+          <div className="hidden md:block overflow-x-auto rounded-xl border border-gray-200 bg-white custom-scrollbar [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5">
             <table className="w-full min-w-max border-separate border-spacing-0 text-left text-sm">
               <thead>
                 <tr>
@@ -3707,15 +4254,15 @@ export default function TeacherClassesPage() {
       headerActions={headerActions}
       maxWidth="full"
     >
-      <div className="space-y-5">
-        <section className="grid overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm divide-y divide-gray-100 md:grid-cols-4 md:divide-x md:divide-y-0">
+      <div className="space-y-3.5 sm:space-y-5">
+        <section className="grid grid-cols-2 md:grid-cols-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm divide-x divide-y md:divide-y-0 divide-gray-100">
           <StatTile icon={BookOpen} label="Lớp hiển thị" value={String(filteredClasses.length)} tone="bg-[#a1001f]/10 text-[#a1001f]" />
           <StatTile icon={Users} label="Học viên" value={String(totalStudents)} tone="bg-emerald-50 text-emerald-700" />
           <StatTile icon={CalendarDays} label="Đang học" value={String(runningCount)} tone="bg-blue-50 text-blue-700" />
           <StatTile icon={Building2} label="Cơ sở" value={String(centreCount)} tone="bg-amber-50 text-amber-700" />
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <section className="rounded-xl border border-gray-200 bg-white p-3 sm:p-4 shadow-sm">
           <div className="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <Filter className="h-4 w-4 text-[#a1001f]" />
@@ -3848,16 +4395,78 @@ export default function TeacherClassesPage() {
           />
         ) : (
           <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-2 border-b border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-1 sm:gap-2 border-b border-gray-100 px-3.5 py-2.5 sm:px-4 sm:py-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-semibold text-gray-950">Danh sách lớp học</h2>
-                <p className="text-xs font-normal text-gray-500">
+                <h2 className="text-sm sm:text-base font-semibold text-gray-950">Danh sách lớp học</h2>
+                <p className="text-[11px] sm:text-xs font-normal text-gray-500">
                   Hiển thị {startRow}-{endRow} trong {filteredClasses.length} lớp phù hợp
                 </p>
               </div>
             </div>
 
-            <div className="overflow-x-auto custom-scrollbar [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5">
+            {/* Mobile compact class list (< md) */}
+            <div className="md:hidden divide-y divide-gray-100">
+              {pagedClasses.map((cls) => {
+                const progress = classProgress(cls)
+                const centre = cls.centreShortName || cls.centreName || '-'
+                const roles = accessRoleLabels(cls.accessRoles)
+
+                return (
+                  <div
+                    key={`m-cls-${cls.id}`}
+                    onClick={() => setSelectedClassId(cls.id)}
+                    className="p-3 space-y-1.5 active:bg-gray-50 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-gray-950">{cls.name}</span>
+                        {roles.map((role) => (
+                          <span key={role} className="shrink-0 rounded border border-gray-200 bg-gray-50 px-1 py-0.2 text-[10px] font-medium text-gray-600">
+                            {role}
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedClassId(cls.id)
+                        }}
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 text-[11px] font-medium text-gray-700 hover:text-[#a1001f]"
+                        aria-label={`Xem chi tiết lớp ${cls.name}`}
+                      >
+                        <Eye className="h-3 w-3" />
+                        Chi tiết
+                      </button>
+                    </div>
+
+                    <p className="truncate text-[11px] text-gray-600">
+                      {cls.courseName || cls.courseShortName || '-'}
+                    </p>
+
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-700 shrink-0">
+                          <Building2 className="h-2.5 w-2.5" />
+                          {centre}
+                        </span>
+                        <span className={cn('font-medium shrink-0', classStatusTextClass(cls.status))}>
+                          {classStatusLabel(cls.status)}
+                        </span>
+                        <span className="truncate text-[10px] text-gray-400">
+                          {formatDate(cls.startDate)} - {formatDate(cls.endDate)}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10px] font-semibold text-gray-700">
+                        {progress.done}/{progress.total}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto custom-scrollbar [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5">
               <table className="min-w-[1220px] w-full border-separate border-spacing-0 text-left text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-xs font-semibold text-gray-700">

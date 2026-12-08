@@ -1,5 +1,7 @@
 const LMS_API_URL = process.env.LMS_API_URL || 'https://lms-api.mindx.edu.vn/';
 
+export class LmsAuthenticationError extends Error {}
+
 export interface GraphQLRequest {
   query: string;
   variables?: Record<string, unknown>;
@@ -65,7 +67,9 @@ async function requestLmsApi<T>(
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');
       console.error(`[lms-api] HTTP ${response.status} error:`, errorText);
-      throw new Error(`LMS API responded with status ${response.status}: ${errorText}`);
+      const message = `LMS API responded with status ${response.status}: ${errorText}`;
+      if (response.status === 401) throw new LmsAuthenticationError(message);
+      throw new Error(message);
     }
 
     const result = await response.json();
@@ -73,6 +77,9 @@ async function requestLmsApi<T>(
     if (result.errors?.length && !options.allowPartialErrors) {
       const messages = result.errors.map((e: any) => e.message).join('; ');
       console.error('[lms-api] GraphQL errors:', result.errors);
+      if (result.errors.some((e: { extensions?: { code?: string } }) => e.extensions?.code === 'UNAUTHENTICATED')) {
+        throw new LmsAuthenticationError(`GraphQL error: ${messages}`);
+      }
       throw new Error(`GraphQL error: ${messages}`);
     }
 

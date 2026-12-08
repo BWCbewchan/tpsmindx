@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 const SESSION_COUNT = 14;
 const ITEMS_PER_PAGE = 200;
 const MAX_PAGES = 30;
+const PAGE_READ_CONCURRENCY = 5;
+const CLASS_SITE_READ_CONCURRENCY = 32;
 const WRITE_TIMEOUT_MS = 12_000;
 const ATTENDANCE_CLOSE_GRACE_MS = 30 * 60 * 1000;
 const LMS_API_URL = process.env.LMS_API_URL || 'https://lms-api.mindx.edu.vn/';
@@ -312,21 +314,13 @@ async function fetchClassSitesMapForClasses(
   const uniqueIds = Array.from(new Set(classIds.map((id) => String(id || '').trim()).filter(Boolean)));
   if (uniqueIds.length === 0) return map;
 
-  const BATCH_SIZE = 20;
-  for (let i = 0; i < uniqueIds.length; i += BATCH_SIZE) {
-    const batch = uniqueIds.slice(i, i + BATCH_SIZE);
-    const results = await Promise.allSettled(
-      batch.map((id) => fetchClassSitesByClassId(id, authHeader)),
-    );
-    batch.forEach((id, index) => {
-      const res = results[index];
-      if (res.status === 'fulfilled' && Array.isArray(res.value)) {
-        map.set(id, res.value);
-      } else {
-        map.set(id, []);
-      }
-    });
-  }
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: Math.min(CLASS_SITE_READ_CONCURRENCY, uniqueIds.length) }, async () => {
+    while (nextIndex < uniqueIds.length) {
+      const id = uniqueIds[nextIndex++];
+      map.set(id, await fetchClassSitesByClassId(id, authHeader));
+    }
+  }));
 
   return map;
 }
@@ -1315,9 +1309,13 @@ export async function GET(request: NextRequest) {
 
     const maxPagesToFetch = isSuperAdmin && !searchParam && !classIdParam ? 10 : MAX_PAGES;
 
-    for (let pageIndex = 1; pageIndex < totalPages && pageIndex < maxPagesToFetch; pageIndex++) {
-      const pageResult = await callAttendanceRead<any>(
-        {
+    const remainingPages = Array.from(
+      { length: Math.max(0, Math.min(totalPages, maxPagesToFetch) - 1) },
+      (_, index) => index + 1,
+    );
+    for (let index = 0; index < remainingPages.length; index += PAGE_READ_CONCURRENCY) {
+      const pageResults = await Promise.all(remainingPages.slice(index, index + PAGE_READ_CONCURRENCY).map((pageIndex) =>
+        callAttendanceRead<any>({
           query: GET_ATTENDANCE_CLASSES_QUERY,
           operationName: 'GetAllClasses',
           variables: {
@@ -1328,13 +1326,12 @@ export async function GET(request: NextRequest) {
             pageIndex,
             itemsPerPage: ITEMS_PER_PAGE,
           },
-        },
-        authHeader,
-      );
-
-      const pageData = pageResult.data?.classes?.data;
-      if (!Array.isArray(pageData) || pageData.length === 0) break;
-      allClasses.push(...pageData);
+        }, authHeader),
+      ));
+      for (const pageResult of pageResults) {
+        const pageData = pageResult.data?.classes?.data;
+        if (Array.isArray(pageData)) allClasses.push(...pageData);
+      }
     }
 
     const ALLOWED_STATUSES = new Set(['RUNNING', 'FINISHED', 'PREPARING']);

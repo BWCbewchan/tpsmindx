@@ -2,7 +2,7 @@ import { TPS_SESSION_COOKIE, verifySessionCookieValue } from '@/lib/session-cook
 import { resolveAppUserAccessForEmail } from '@/lib/app-user-access';
 import { getOrRefreshLmsToken, applyRefreshedCookies, LmsTokenSession } from '@/lib/lms-token-helper';
 import { NextRequest, NextResponse } from 'next/server';
-import { callLmsApi } from '@/lib/lms-api';
+import { callLmsApi, LmsAuthenticationError } from '@/lib/lms-api';
 
 const GET_ALL_CLASSES_QUERY = /* graphql */ `
   query GetAllClasses($haveSlotFrom: Date, $haveSlotTo: Date, $pageIndex: Int, $itemsPerPage: Int) {
@@ -257,6 +257,9 @@ export async function GET(request: NextRequest) {
     return response;
 
   } catch (error: any) {
+    if (error instanceof LmsAuthenticationError) {
+      return NextResponse.json({ success: false, noLmsToken: true, slots: [], message: 'Phiên LMS đã hết hạn.' });
+    }
     console.error('[lich-lop-hoc] Error:', error?.message || error);
     return NextResponse.json({
       success: false,

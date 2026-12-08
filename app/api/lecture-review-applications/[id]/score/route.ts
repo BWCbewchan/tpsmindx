@@ -196,17 +196,11 @@ export async function POST(
 
     const totalScore = calculateLectureReviewTotalScore(scores)
     const isPass = isLectureReviewPassed(totalScore)
-    const hasLT =
+    const isCompleted =
       appRow.theory_score !== null &&
       appRow.theory_score !== undefined &&
-      Number(appRow.theory_score) > 0
-    const hasDG = totalScore > 0
-    const hasTotal = totalScore > 0
-    const hasLessons =
-      appRow.total_lesson !== null &&
-      appRow.total_lesson !== undefined &&
-      Number(appRow.total_lesson) > 0
-    const isCompleted = hasLT && hasDG && hasTotal && hasLessons
+      Number(appRow.total_lesson || 0) >= 4 &&
+      totalScore > 0
     const trainingStatus = isCompleted ? 'Đã hoàn thành tập huấn' : 'Chưa hoàn thành tập huấn'
     const evaluatedByName =
       access.assignedReviewer || access.displayName || auth.sessionEmail

@@ -10,6 +10,7 @@ import {
   type TrainingProgressEvent,
 } from '@/lib/training-progress-security';
 import { resolveTrainingTeacherCode } from '@/lib/training-teacher-code';
+import { syncLectureReviewVideoProgress } from '@/lib/lecture-review-onboarding-progress';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const POST = withApiProtection(async (request: NextRequest) => {
@@ -49,6 +50,15 @@ export const POST = withApiProtection(async (request: NextRequest) => {
     );
     if (denied) return denied;
 
+    if (auth.sessionEmail.toLowerCase().endsWith('@candidate.local')) {
+      const allowedVideo = await pool.query(
+        `SELECT 1 FROM training_videos WHERE id = $1 AND video_category = 'onboarding'
+           AND onboarding_stage <> 'teacher_onboarding' AND status = 'active'`,
+        [videoId],
+      );
+      if (!allowedVideo.rowCount) return NextResponse.json({ error: 'Video không khả dụng.' }, { status: 403 });
+    }
+
     const client = await pool.connect();
     try {
       // ── 1. Lấy record hiện tại + video duration ──────────────────────────
@@ -73,6 +83,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
         client.query(
           `WITH anchor AS (
              SELECT id, video_group_id
+              , video_category, onboarding_stage
              FROM training_videos
              WHERE id = $1
            ),
@@ -85,6 +96,8 @@ export const POST = withApiProtection(async (request: NextRequest) => {
            )
            SELECT
              COUNT(*)::int AS part_count,
+             (SELECT video_category FROM anchor) AS video_category,
+             (SELECT onboarding_stage FROM anchor) AS onboarding_stage,
              NULLIF(
                SUM(
                  CASE
@@ -198,6 +211,15 @@ export const POST = withApiProtection(async (request: NextRequest) => {
         ]
       );
 
+      if (
+        meta?.video_category === 'onboarding' &&
+        meta?.onboarding_stage === 'teacher_onboarding' &&
+        (secureProgress.completionAccepted ||
+          (eventType === 'ended' && ['completed', 'watched'].includes(String(result.rows[0]?.completion_status))))
+      ) {
+        await syncLectureReviewVideoProgress(client, canonicalCode, allTeacherCodes, 'teacher_onboarding');
+      }
+
       return NextResponse.json({
         success: true,
         data: result.rows[0],
@@ -238,6 +260,15 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       learnerCode,
     );
     if (denied) return denied;
+
+    if (auth.sessionEmail.toLowerCase().endsWith('@candidate.local')) {
+      const allowedVideo = await pool.query(
+        `SELECT 1 FROM training_videos WHERE id = $1 AND video_category = 'onboarding'
+           AND onboarding_stage <> 'teacher_onboarding' AND status = 'active'`,
+        [videoId],
+      );
+      if (!allowedVideo.rowCount) return NextResponse.json({ error: 'Video không khả dụng.' }, { status: 403 });
+    }
 
     const { aliases: allTeacherCodes } =
       await resolveTrainingTeacherCode(pool, learnerCode, auth.sessionEmail);

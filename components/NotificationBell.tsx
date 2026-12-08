@@ -1,5 +1,6 @@
 'use client';
 
+import { useDevicePush } from './notifications/DevicePushProvider';
 import { useAuth } from '@/lib/auth-context';
 import { authHeaders } from '@/lib/auth-headers';
 import { toast } from '@/lib/app-toast';
@@ -101,6 +102,7 @@ export default function NotificationBell({ className = '' }: { className?: strin
   const containerRef = useRef<HTMLDivElement>(null);
 
   const isAdminArea = pathname.startsWith('/admin');
+  const { state: push, enable, disable } = useDevicePush();
   const notificationLink = isAdminArea ? '/admin/thong-bao' : '/user/thong-bao';
 
   const fetcher = useMemo(
@@ -184,11 +186,10 @@ export default function NotificationBell({ className = '' }: { className?: strin
     }
   };
 
-  // Mark all as read
   const handleMarkAllAsRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await fetch('/api/notifications', {
+      const response = await fetch('/api/notifications', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -196,6 +197,7 @@ export default function NotificationBell({ className = '' }: { className?: strin
         },
         body: JSON.stringify({ all: true }),
       });
+      if (!response.ok) throw new Error('Không thể cập nhật thông báo');
       void mutateNotifications();
       void mutateUnread();
       toast.success('Đã đánh dấu tất cả thông báo là đã đọc');
@@ -203,13 +205,6 @@ export default function NotificationBell({ className = '' }: { className?: strin
       console.error('Error marking all as read:', err);
       toast.error('Lỗi khi đánh dấu đã đọc');
     }
-  };
-
-  // Open the dedicated cross-platform Web Push settings.
-  const handleEnablePushNotifications = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsOpen(false);
-    router.push(`${notificationLink}?settings=device`);
   };
 
   if (!user) return null;
@@ -249,23 +244,23 @@ export default function NotificationBell({ className = '' }: { className?: strin
       {isOpen && (
         <div className="NotificationBell-module__doceWq__dropdown">
           <div className="NotificationBell-module__doceWq__dropdownHeader">
-            <h3>Thông báo</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
-                className="NotificationBell-module__doceWq__markAllRead"
-                onClick={handleMarkAllAsRead}
+            <button type="button" className="NotificationBell-module__doceWq__markAllRead" onClick={handleMarkAllAsRead}>
+              Đánh dấu đã đọc
+            </button>
+            <button
+                type="button"
+                role="switch"
+                aria-label="Nhận thông báo trên thiết bị"
+                aria-checked={push.enabled}
+                title={push.error || (push.enabled ? 'Tắt thông báo thiết bị' : 'Bật thông báo thiết bị')}
+                disabled={push.checking || push.busy || Boolean(push.reason) || !push.publicKey}
+                className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                onClick={() => void (push.enabled ? disable() : enable())}
               >
-                Đánh dấu đã đọc
+                <span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${push.enabled ? 'bg-[#a1001f]' : 'bg-gray-300'}`}>
+                  <span className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${push.enabled ? 'translate-x-4' : ''}`} />
+                </span>
               </button>
-              <button
-                className="NotificationBell-module__doceWq__markAllRead"
-                title="Cài đặt thông báo thiết bị"
-                style={{ color: 'var(--app-muted-foreground)' }}
-                onClick={handleEnablePushNotifications}
-              >
-                Cài đặt thiết bị
-              </button>
-            </div>
           </div>
 
           <div className="NotificationBell-module__doceWq__notificationsList custom-scrollbar">

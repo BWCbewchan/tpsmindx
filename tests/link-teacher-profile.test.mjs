@@ -27,6 +27,9 @@ for (const [name, source, teachers, expected, writes] of [
   ['missing source username', [{...active,'User name':''}], [existing], false, 0],
   ['inactive', [{...active,'Status (update)':'Inactive'}], [], false, 0],
   ['missing source email', [], [existing], false, 0],
+  ['active new profile awaiting sheet lookup', [{...active,'Status check':'#N/A'}], [], true, 1],
+  ['inactive override still blocks', [{...active,'Status check':'Inactive'}], [], false, 0],
+  ['lookup error alone cannot confirm status', [{...active,'Status (update)':'','Status check':'#N/A'}], [], false, 0],
   ['new active teacher', [active], [], true, 1],
   ['occupied storage key', [active], [], false, 1],
 ]) test(name, async () => {

@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/onboarding-theory-close",
-      "schedule": "* * * * *"
+      "schedule": "0 19 * * *"
     },
     {
       "path": "/api/cron/birthdays-prewarm",

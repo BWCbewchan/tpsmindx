@@ -46,7 +46,7 @@ export async function linkTeacherProfile(identity: string, allowInsert = true): 
     if (!row || !username || repeatedUsernames.has(username)) return conflict()
     const checked = normalize(row['Status check'])
     const statuses = [normalize(row['Status (update)']), checked === '#n/a' ? '' : checked].filter(Boolean)
-    if (!statuses.length || statuses.some(status => status !== 'active')) return review('Hồ sơ chưa xác nhận trạng thái hoạt động. Vui lòng liên hệ quản lý.')
+    if (!statuses.length || statuses.some(status => status !== 'active' && status !== 'deactive')) return review('Hồ sơ chưa xác nhận trạng thái hoạt động. Vui lòng liên hệ quản lý.')
 
     async function lookupIdentity() {
       const result = await pool.query(

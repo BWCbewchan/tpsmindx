@@ -1,6 +1,8 @@
 'use client'
 
 import { PageHeader } from '@/components/PageHeader'
+import { LectureReviewCsvImportModal } from '@/components/lecture-review/LectureReviewCsvImportModal'
+import { LectureReviewTabNav } from '@/components/lecture-review/LectureReviewTabNav'
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -10,6 +12,7 @@ import { PageLayout, PageLayoutContent } from '@/components/ui/page-layout'
 import { toast } from '@/lib/app-toast'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
+import { normalizeRoleToken } from '@/lib/menu-permissions'
 import {
   canAccessLectureReviewCalendar,
   LECTURE_REVIEW_CALENDAR_PATH,
@@ -44,6 +47,7 @@ import {
   Shapes,
   SlidersHorizontal,
   Trash2,
+  Upload,
   UserRound,
   UsersRound,
 } from 'lucide-react'
@@ -162,6 +166,7 @@ function FilterField({
 
 export function LectureReviewManagementClient() {
   const { user, token, isLoading: authLoading } = useAuth()
+  const isSuperAdmin = normalizeRoleToken(user?.role) === 'super_admin'
   const canViewLectureReviewCalendar = canAccessLectureReviewCalendar(user?.email)
   const [leaders, setLeaders] = useState<Leader[]>([])
   const [centers, setCenters] = useState<Center[]>([])
@@ -178,6 +183,7 @@ export function LectureReviewManagementClient() {
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<RegistrationRow | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [csvImportOpen, setCsvImportOpen] = useState(false)
 
   async function handleExportExcel() {
     if (rows.length === 0) {
@@ -352,7 +358,7 @@ export function LectureReviewManagementClient() {
     >
       <PageLayoutContent spacing="xl" className="min-w-0 pb-4 sm:pb-6">
         <PageHeader
-          title="Quản Lý Đăng Ký Duyệt Giảng"
+          title="Quản Lý Duyệt Giảng"
           description="Theo dõi phiếu đã đăng ký, mở tài liệu slide và lọc theo Leader, cơ sở hoặc ngày duyệt giảng."
           actions={
             <div className="flex flex-wrap items-center gap-2">
@@ -378,6 +384,8 @@ export function LectureReviewManagementClient() {
           }
         />
 
+        <LectureReviewTabNav activeTab="applications" />
+
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -390,7 +398,7 @@ export function LectureReviewManagementClient() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasActiveFilters ? (
                 <button
                   type="button"
@@ -409,6 +417,17 @@ export function LectureReviewManagementClient() {
                 <RefreshCcw className="h-3.5 w-3.5" />
                 Làm mới
               </button>
+              {isSuperAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => setCsvImportOpen(true)}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-bold text-sky-800 transition hover:bg-sky-100 hover:border-sky-400 active:scale-95 shadow-2xs"
+                  title="Import danh sách từ file CSV (Chỉ dành cho Super Admin)"
+                >
+                  <Upload className="h-3.5 w-3.5 text-sky-700" />
+                  Import CSV
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={handleExportExcel}
@@ -565,7 +584,7 @@ export function LectureReviewManagementClient() {
             <div className="w-full overflow-x-auto overscroll-x-contain">
               <table className="min-w-[2150px] border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] uppercase tracking-[0.04em] text-slate-600">
+                  <tr className="border-b border-slate-200 bg-slate-50 text-center text-[11px] uppercase tracking-[0.04em] text-slate-600">
                     {[
                       'STT',
                       'Leader quản lý',
@@ -594,34 +613,34 @@ export function LectureReviewManagementClient() {
                   {rows.map((row, index) => (
                     <tr
                       key={row.id}
-                      className="border-b border-slate-100 align-middle transition last:border-b-0 hover:bg-slate-50/80"
+                      className="border-b border-slate-100 text-center align-middle transition last:border-b-0 hover:bg-slate-50/80"
                     >
                       <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-400">
                         {(page - 1) * 50 + index + 1}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-900">
-                        {row.manager_leader_name || <span className="text-slate-300">-</span>}
+                        {row.manager_leader_name?.trim() || <span className="text-slate-400">-</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
-                        {row.center_name || <span className="text-slate-300">-</span>}
+                        {row.center_name?.trim() || <span className="text-slate-400">-</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-900">
-                        {row.candidate_name || <span className="text-slate-300">-</span>}
+                        {row.candidate_name?.trim() || <span className="text-slate-400">-</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4">
-                        {row.lms_code ? (
+                        {row.lms_code?.trim() ? (
                           <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-slate-700">
-                            {row.lms_code}
+                            {row.lms_code.trim()}
                           </span>
                         ) : (
-                          <span className="text-slate-300">-</span>
+                          <div className="text-center text-slate-400">-</div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">
-                        {row.reviewer_name || <span className="text-slate-300">-</span>}
+                        {row.reviewer_name?.trim() || <span className="text-slate-400">-</span>}
                       </td>
                       <td className="px-4 py-4">
-                        {row.material_file_name ? (
+                        {row.material_file_name?.trim() ? (
                           <a
                             href={`/api/lecture-review-applications/${row.id}/material`}
                             target="_blank"
@@ -633,11 +652,11 @@ export function LectureReviewManagementClient() {
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                           </a>
                         ) : (
-                          <span className="text-slate-300">-</span>
+                          <div className="text-center text-slate-400">-</div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-700">
-                        {formatReviewDateTime(row.review_date, row.review_time)}
+                        {formatReviewDateTime(row.review_date, row.review_time) || <span className="text-slate-400">-</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-center">
                         {row.scoring_status === 'Đã chấm' ? (
@@ -662,7 +681,7 @@ export function LectureReviewManagementClient() {
                               {score10}
                             </span>
                           ) : (
-                            <span className="text-slate-300">-</span>
+                            <span className="text-slate-400">-</span>
                           )
                         })()}
                       </td>
@@ -675,7 +694,7 @@ export function LectureReviewManagementClient() {
                               {ltScore}
                             </span>
                           ) : (
-                            <span className="text-slate-300">-</span>
+                            <span className="text-slate-400">-</span>
                           )
                         })()}
                       </td>
@@ -691,7 +710,7 @@ export function LectureReviewManagementClient() {
                               {final10}
                             </span>
                           ) : (
-                            <span className="text-slate-300">-</span>
+                            <span className="text-slate-400">-</span>
                           )
                         })()}
                       </td>
@@ -702,7 +721,7 @@ export function LectureReviewManagementClient() {
                             {row.total_lesson}
                           </span>
                         ) : (
-                          <span className="text-slate-300">-</span>
+                          <div className="text-center text-slate-400">-</div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-center">
@@ -731,7 +750,11 @@ export function LectureReviewManagementClient() {
                         })()}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-700">
-                        {monthYear(row.review_date)}
+                        {monthYear(row.review_date) === '-' ? (
+                          <span className="text-slate-400">-</span>
+                        ) : (
+                          monthYear(row.review_date)
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
@@ -884,6 +907,18 @@ export function LectureReviewManagementClient() {
             </div>
           </div>
         )}
+
+        {isSuperAdmin ? (
+          <LectureReviewCsvImportModal
+            open={csvImportOpen}
+            token={token}
+            onClose={() => setCsvImportOpen(false)}
+            onImported={() => {
+              setPage(1)
+              setRefreshSignal((value) => value + 1)
+            }}
+          />
+        ) : null}
       </PageLayoutContent>
     </PageLayout>
   )

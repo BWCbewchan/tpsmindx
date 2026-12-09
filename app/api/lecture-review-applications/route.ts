@@ -326,7 +326,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Tài liệu phải là PDF, PPT, PPTX hoặc ODP và không vượt quá 100 MB',
+          error: 'Tài liệu phải là PDF, PPT, PPTX, ODP hoặc hình ảnh (JPG, PNG, WEBP, GIF) và không vượt quá 100 MB',
         },
         { status: 400 },
       )
@@ -492,6 +492,24 @@ export async function POST(request: NextRequest) {
          AND attempt.candidate_id IS NULL
          AND LOWER(TRIM(attempt.teacher_code)) = LOWER(TRIM(app.lms_code))`,
       [newApplication.id],
+    )
+    // Kế thừa điểm lý thuyết cao nhất từ phiếu duyệt giảng cũ (kể cả dữ liệu Import CSV) nếu chưa có bài thi trên hệ thống.
+    await pool.query(
+      `UPDATE lecture_review_applications app
+       SET theory_score = prev.theory_score,
+           updated_at = NOW()
+       FROM (
+         SELECT theory_score
+         FROM lecture_review_applications
+         WHERE id <> $1
+           AND LOWER(TRIM(lms_code)) = LOWER(TRIM($2))
+           AND theory_score IS NOT NULL
+         ORDER BY theory_score DESC, review_date DESC, id DESC
+         LIMIT 1
+       ) prev
+       WHERE app.id = $1
+         AND app.theory_score IS NULL`,
+      [newApplication.id, canonicalLmsCode],
     )
 
     // The videos may have been completed before this review was registered.

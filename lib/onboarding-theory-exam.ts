@@ -27,69 +27,119 @@ export async function onboardingLessonProgress(client: PoolClient, candidateId: 
   return onboardingProgressForCodes(client, [code, `candidate-${candidateId}`], 'pedagogy_training')
 }
 
+export function applySequentialOnboardingProgress<
+  T extends { id: number; lessonNumber: number; title: string; completedAt: string | null; watchedComplete: boolean },
+>(rawLessons: T[], recordedTotalLesson: number, autoCompleted = false) {
+  const creditedLessons = autoCompleted
+    ? 4
+    : Math.max(0, Math.min(4, Math.floor(Number(recordedTotalLesson) || 0)))
+  const baseLessons = rawLessons.map((lesson) => ({
+    id: lesson.id,
+    lessonNumber: lesson.lessonNumber,
+    title: lesson.title,
+    completedAt: lesson.completedAt,
+    complete: autoCompleted || lesson.watchedComplete || lesson.lessonNumber <= creditedLessons,
+  }))
+
+  const completedCount = baseLessons.filter((lesson) => lesson.complete).length
+  const allUnlocked = autoCompleted || completedCount >= 4 || creditedLessons >= 4
+  const maxUnlockedLesson = allUnlocked ? 4 : Math.min(4, completedCount + 1)
+
+  const lessons = baseLessons.map((lesson) => ({
+    ...lesson,
+    accessible: allUnlocked || lesson.complete || lesson.lessonNumber <= maxUnlockedLesson,
+  }))
+
+  return {
+    lessons,
+    unlocked: autoCompleted || (lessons.length === 4 && lessons.every((lesson) => lesson.complete)),
+    recordedTotalLesson: creditedLessons,
+  }
+}
+
 export async function onboardingProgressForCodes(
   client: PoolClient,
   codes: string[],
   stage: 'pedagogy_training' | 'teacher_onboarding',
 ) {
   const normalizedCodes = codes.map((code) => code.trim().toLowerCase()).filter(Boolean)
-  const result = await client.query(
-    `WITH current_videos AS (
-       SELECT DISTINCT ON (lesson_number)
-         id, lesson_number, title,
-         COALESCE(NULLIF(duration_seconds, 0), duration_minutes * 60, 0) AS duration_seconds
-       FROM training_videos
-       WHERE video_category = 'onboarding' AND status = 'active'
-         AND onboarding_stage = $2
-         AND lesson_number BETWEEN 1 AND 4
-       ORDER BY lesson_number, created_at DESC, id DESC
-     )
-     SELECT v.id, v.lesson_number, v.title, v.duration_seconds,
-       COALESCE(s.completion_status, 'not_started') AS completion_status,
-       COALESCE(s.server_time_seconds, 0) AS server_time_seconds,
-       s.completed_at
-     FROM current_videos v
-     LEFT JOIN LATERAL (
-       SELECT completion_status, server_time_seconds, completed_at
-       FROM training_teacher_video_scores
-       WHERE video_id = v.id AND LOWER(TRIM(teacher_code)) = ANY($1::text[])
-       ORDER BY COALESCE(server_time_seconds, 0) DESC LIMIT 1
-     ) s ON TRUE
-     ORDER BY v.lesson_number`,
-    [normalizedCodes, stage],
-  )
-  const exemption = await client.query(
-    `SELECT EXISTS (
-       SELECT 1 FROM lecture_review_applications app
-       WHERE app.teaching_block = 'age_4_plus'
-         AND (
-           LOWER(TRIM(app.lms_code)) = ANY($1::text[])
-           OR EXISTS (
-             SELECT 1 FROM teachers teacher
-             JOIN hr_candidates candidate ON candidate.is_deleted = false
-               AND (teacher.hr_candidate_id = candidate.id OR (
-                 TRIM(COALESCE(candidate.email, '')) <> '' AND
-                 LOWER(TRIM(candidate.email)) IN (
-                   LOWER(TRIM(COALESCE(teacher.work_email, ''))),
-                   LOWER(TRIM(COALESCE(teacher.personal_email, '')))
-               )))
-             WHERE LOWER(TRIM(teacher.code)) = LOWER(TRIM(app.lms_code))
-               AND (LOWER(TRIM(candidate.candidate_code)) = ANY($1::text[])
-                 OR 'candidate-' || candidate.id = ANY($1::text[]))
-           )
-         )
-     ) AS completed`,
-    [normalizedCodes],
-  )
+  const [result, reviewResult, exemption] = await Promise.all([
+    client.query(
+      `WITH current_videos AS (
+         SELECT DISTINCT ON (lesson_number)
+           id, lesson_number, title,
+           COALESCE(NULLIF(duration_seconds, 0), duration_minutes * 60, 0) AS duration_seconds
+         FROM training_videos
+         WHERE video_category = 'onboarding' AND status = 'active'
+           AND onboarding_stage = $2
+           AND lesson_number BETWEEN 1 AND 4
+         ORDER BY lesson_number, created_at DESC, id DESC
+       )
+       SELECT v.id, v.lesson_number, v.title, v.duration_seconds,
+         COALESCE(s.completion_status, 'not_started') AS completion_status,
+         COALESCE(s.server_time_seconds, 0) AS server_time_seconds,
+         s.completed_at
+       FROM current_videos v
+       LEFT JOIN LATERAL (
+         SELECT completion_status, server_time_seconds, completed_at
+         FROM training_teacher_video_scores
+         WHERE video_id = v.id AND LOWER(TRIM(teacher_code)) = ANY($1::text[])
+         ORDER BY COALESCE(server_time_seconds, 0) DESC LIMIT 1
+       ) s ON TRUE
+       ORDER BY v.lesson_number`,
+      [normalizedCodes, stage],
+    ),
+    normalizedCodes.length > 0
+      ? client
+          .query<{ max_total_lesson: number | null }>(
+            `SELECT MAX(COALESCE(total_lesson, 0))::int AS max_total_lesson
+             FROM lecture_review_applications
+             WHERE LOWER(TRIM(lms_code)) = ANY($1::text[])`,
+            [normalizedCodes],
+          )
+          .catch(() => ({ rows: [{ max_total_lesson: 0 }] }))
+      : Promise.resolve({ rows: [{ max_total_lesson: 0 }] }),
+    normalizedCodes.length > 0
+      ? client.query<{ completed: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM lecture_review_applications app
+             WHERE app.teaching_block = 'age_4_plus'
+               AND (
+                 LOWER(TRIM(app.lms_code)) = ANY($1::text[])
+                 OR EXISTS (
+                   SELECT 1 FROM teachers teacher
+                   JOIN hr_candidates candidate ON candidate.is_deleted = false
+                     AND (teacher.hr_candidate_id = candidate.id OR (
+                       TRIM(COALESCE(candidate.email, '')) <> '' AND
+                       LOWER(TRIM(candidate.email)) IN (
+                         LOWER(TRIM(COALESCE(teacher.work_email, ''))),
+                         LOWER(TRIM(COALESCE(teacher.personal_email, '')))
+                     )))
+                   WHERE LOWER(TRIM(teacher.code)) = LOWER(TRIM(app.lms_code))
+                     AND (LOWER(TRIM(candidate.candidate_code)) = ANY($1::text[])
+                       OR 'candidate-' || candidate.id = ANY($1::text[]))
+                 )
+               )
+           ) AS completed`,
+          [normalizedCodes],
+        )
+      : Promise.resolve({ rows: [{ completed: false }] }),
+  ])
+
+  const recordedTotalLesson = Number(reviewResult.rows[0]?.max_total_lesson || 0)
   const autoCompleted = exemption.rows[0]?.completed === true
-  const lessons = result.rows.map((row) => ({
-    id: Number(row.id), lessonNumber: Number(row.lesson_number), title: String(row.title),
+  const rawLessons = result.rows.map((row) => ({
+    id: Number(row.id),
+    lessonNumber: Number(row.lesson_number),
+    title: String(row.title),
     completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
-    complete: autoCompleted || (['watched', 'completed'].includes(String(row.completion_status)) &&
+    watchedComplete:
+      ['watched', 'completed'].includes(String(row.completion_status)) &&
       Number(row.duration_seconds) > 0 &&
-      Number(row.server_time_seconds) >= Number(row.duration_seconds) * 0.95),
+      Number(row.server_time_seconds) >= Number(row.duration_seconds) * 0.95,
   }))
-  return { lessons, unlocked: autoCompleted || (lessons.length === 4 && lessons.every((lesson) => lesson.complete)) }
+
+  return applySequentialOnboardingProgress(rawLessons, recordedTotalLesson, autoCompleted)
 }
 
 export async function currentTheoryAssignment(client: PoolClient) {

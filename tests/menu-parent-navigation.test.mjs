@@ -279,3 +279,47 @@ test('teacher evaluation catalog migrations never auto-grant user or role permis
     assert.doesNotMatch(sql, /INSERT INTO (?:app_permissions|role_permissions)/i);
   }
 });
+
+test('single Quản lý duyệt giảng menu item and its two page tabs follow grants and search', () => {
+  const { LECTURE_REVIEW_TABS, isLectureReviewPath } = loadModule('../lib/lecture-review-tabs.ts');
+  const buildNav = (user) => {
+    const permitted = LECTURE_REVIEW_TABS.filter((tab) => checkHrefPermission(tab.href, user));
+    return [{
+      label: 'Quản lý Giáo viên & Vận hành',
+      submenu: permitted.length > 0
+        ? [{
+            href: permitted[0].href,
+            label: 'Quản lý duyệt giảng',
+            searchChildren: permitted.map(({ label, href }) => ({ label, href })),
+          }]
+        : [],
+    }];
+  };
+
+  const bothGranted = {
+    role: 'manager',
+    permissions: ['/admin/dang-ky-duyet-giang', '/admin/quan-ly-dang-ky-duyet-giang'],
+  };
+  const applicationsOnly = { role: 'manager', permissions: ['/admin/quan-ly-dang-ky-duyet-giang'] };
+  const denied = { role: 'manager', permissions: [] };
+
+  const searchFor = (user) =>
+    indexNavigationItems(getFilteredAdminMenuItems(buildNav(user), user), [], () => null)
+      .filter((item) => checkHrefPermission(item.href, user));
+
+  const fullResults = searchFor(bothGranted);
+  assert.ok(fullResults.some((i) => i.href === '/admin/dang-ky-duyet-giang' && i.label === 'Quản lý duyệt giảng' && i.keywords?.includes('Đăng ký')));
+  assert.ok(fullResults.some((i) => i.href === '/admin/quan-ly-dang-ky-duyet-giang' && i.label === 'Phiếu duyệt giảng' && i.keywords?.includes('Quản lý duyệt giảng')));
+
+  const partialResults = searchFor(applicationsOnly);
+  assert.equal(partialResults.length, 1);
+  assert.equal(partialResults[0].href, '/admin/quan-ly-dang-ky-duyet-giang');
+  assert.ok(partialResults[0].keywords?.includes('Phiếu duyệt giảng'));
+
+  assert.equal(searchFor(denied).length, 0);
+
+  assert.equal(isLectureReviewPath('/admin/dang-ky-duyet-giang'), true);
+  assert.equal(isLectureReviewPath('/admin/quan-ly-dang-ky-duyet-giang'), true);
+  assert.equal(isLectureReviewPath('/admin/quan-ly-dang-ky-duyet-giang/42/cham-diem'), true);
+  assert.equal(isLectureReviewPath('/admin/ho-so-giao-vien'), false);
+});

@@ -6,12 +6,17 @@ import { useAuth } from '@/lib/auth-context'
 import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import { useSidebar } from '@/lib/sidebar-context'
 import {
+  checkHrefPermission,
   getFilteredAdminMenuItems as getFilteredAdminMenuItemsUtil,
 } from '@/lib/menu-permissions'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
 import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
 import { SALARY_REQUEST_TABS } from '@/lib/salary-request-tabs'
+import {
+  isLectureReviewPath,
+  LECTURE_REVIEW_TABS,
+} from '@/lib/lecture-review-tabs'
 import {
   canAccessLectureReviewCalendar,
   LECTURE_REVIEW_CALENDAR_PATH,
@@ -227,6 +232,9 @@ export function Sidebar() {
   const isCandidatePortalArea = pathname.startsWith('/candidate-portal')
   const isUserArea = pathname.startsWith('/user') || isCandidatePortalArea
   const canViewLectureReviewCalendar = canAccessLectureReviewCalendar(user?.email)
+  const permittedLectureReviewTabs = LECTURE_REVIEW_TABS.filter((tab) =>
+    checkHrefPermission(tab.href, user),
+  )
   const trainingDocsBasePath = isCandidatePortalArea
     ? '/candidate-portal'
     : '/user'
@@ -303,16 +311,19 @@ export function Sidebar() {
           label: 'Phiếu đánh giá giáo viên',
           icon: ClipboardCheck,
         },
-        {
-          href: '/admin/dang-ky-duyet-giang',
-          label: 'Đăng Ký Duyệt Giảng',
-          icon: ClipboardCheck,
-        },
-        {
-          href: '/admin/quan-ly-dang-ky-duyet-giang',
-          label: 'Quản Lý Đăng Ký Duyệt Giảng',
-          icon: ClipboardCheck,
-        },
+        ...(permittedLectureReviewTabs.length > 0
+          ? [
+              {
+                href: permittedLectureReviewTabs[0].href,
+                label: 'Quản lý duyệt giảng',
+                icon: ClipboardCheck,
+                searchChildren: permittedLectureReviewTabs.map(({ label, href }) => ({
+                  label,
+                  href,
+                })),
+              },
+            ]
+          : []),
         {
           href: LECTURE_REVIEW_CALENDAR_PATH,
           label: 'Lịch Duyệt Giảng',
@@ -447,7 +458,10 @@ export function Sidebar() {
       icon: Settings,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
-        { href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' },
+        // Tạm ẩn menu Quản lý Popup Quảng bá (chưa hoàn thiện)
+        ...(false
+          ? [{ href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' }]
+          : []),
         { href: '/admin/quan-ly-be-mai', label: 'Quản lý bé Mai' },
         { href: '/admin/feedback', label: 'Feedback Manager' },
         {
@@ -566,6 +580,9 @@ export function Sidebar() {
     }
     if (href === HC_TEACHING_SCHEDULE_PATH) {
       return isHcTeachingSchedulePath(pathname)
+    }
+    if (isLectureReviewPath(cleanHref)) {
+      return isLectureReviewPath(pathname)
     }
     // Sibling routes in submenu: only exact match, not startsWith
     // So /admin/page2 only matches /admin/page2, NOT /admin/page2/manage

@@ -1,6 +1,7 @@
 'use client'
 
 import { PageHeader } from '@/components/PageHeader'
+import { LectureReviewTabNav } from '@/components/lecture-review/LectureReviewTabNav'
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -11,7 +12,6 @@ import { useAuth } from '@/lib/auth-context'
 import { toast } from '@/lib/app-toast'
 import { cn } from '@/lib/utils'
 import {
-  ArrowRight,
   BookOpenCheck,
   CalendarDays,
   CircleDot,
@@ -26,7 +26,6 @@ import {
   UsersRound,
   X,
 } from 'lucide-react'
-import Link from 'next/link'
 import {
   FormEvent,
   useCallback,
@@ -73,7 +72,8 @@ const TEACHING_BLOCKS = [
 ]
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024
-const ACCEPTED_EXTENSIONS = /\.(pdf|ppt|pptx|odp)$/i
+const ACCEPTED_EXTENSIONS = /\.(pdf|ppt|pptx|odp|jpg|jpeg|png|webp|gif)$/i
+const IMAGE_EXTENSIONS = /\.(jpg|jpeg|png|webp|gif)$/i
 
 function normalizeLookup(value: string | null | undefined): string {
   return String(value || '')
@@ -158,6 +158,7 @@ export function LectureReviewRegistrationClient() {
   const [reviewerName, setReviewerName] = useState('')
   const [teachingBlock, setTeachingBlock] = useState('')
   const [material, setMaterial] = useState<File | null>(null)
+  const [materialPreviewUrl, setMaterialPreviewUrl] = useState<string | null>(null)
   const [candidateResults, setCandidateResults] = useState<Candidate[]>([])
   const [candidateSearch, setCandidateSearch] = useState<{
     field: 'lms' | 'name'
@@ -165,6 +166,16 @@ export function LectureReviewRegistrationClient() {
   } | null>(null)
   const [searchingCandidates, setSearchingCandidates] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!material || !IMAGE_EXTENSIONS.test(material.name)) {
+      setMaterialPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(material)
+    setMaterialPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [material])
 
   useEffect(() => {
     if (authLoading) return
@@ -304,7 +315,7 @@ export function LectureReviewRegistrationClient() {
   function chooseFile(file: File | null) {
     if (!file) return
     if (!ACCEPTED_EXTENSIONS.test(file.name)) {
-      toast.error('Chỉ hỗ trợ tệp PDF, PPT, PPTX hoặc ODP')
+      toast.error('Chỉ hỗ trợ tệp PDF, PPT, PPTX, ODP hoặc hình ảnh (JPG, PNG, WEBP, GIF)')
       return
     }
     if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
@@ -439,27 +450,20 @@ export function LectureReviewRegistrationClient() {
     >
       <PageLayoutContent spacing="xl" className="min-w-0 pb-4 sm:pb-6">
         <PageHeader
-          title="Đăng Ký Duyệt Giảng"
+          title="Quản Lý Duyệt Giảng"
           description="Hoàn thiện thông tin ứng viên và gửi tài liệu duyệt giảng trong một bước."
-          actions={
-            <Link
-              href="/admin/quan-ly-dang-ky-duyet-giang"
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#b00020]/20 bg-white px-4 text-sm font-bold text-[#a3001d] shadow-sm transition hover:border-[#b00020]/40 hover:bg-[#fff7f8]"
-            >
-              Quản lý đăng ký
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          }
         />
+
+        <LectureReviewTabNav activeTab="register" />
 
         <form onSubmit={handleSubmit} className="w-full space-y-5">
             <section className="overflow-visible rounded-3xl border border-slate-200 bg-white shadow-[0_18px_60px_-42px_rgba(15,23,42,0.45)]">
               <div className="border-b border-slate-100 px-5 py-5 sm:px-7">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#b00020] text-white shadow-lg shadow-[#b00020]/20">
+                <div className="flex items-start gap-3 sm:items-center">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#b00020] text-white shadow-lg shadow-[#b00020]/20">
                     <UsersRound className="h-5 w-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="font-bold text-slate-900">Thông tin quản lý & ứng viên</h2>
                     <p className="mt-0.5 text-sm text-slate-500">Nhập mã LMS hoặc họ tên để tự động điền thông tin ứng viên, Leader/TE và cơ sở.</p>
                   </div>
@@ -571,17 +575,17 @@ export function LectureReviewRegistrationClient() {
             </section>
 
             <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_60px_-42px_rgba(15,23,42,0.45)] sm:p-7">
-              <div className="mb-6 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+              <div className="mb-6 flex items-start gap-3 sm:items-center">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
                   <CalendarDays className="h-5 w-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="font-bold text-slate-900">Lịch & giám khảo</h2>
                   <p className="mt-0.5 text-sm text-slate-500">Chọn ngày duyệt giảng và người đánh giá.</p>
                 </div>
               </div>
-              <div className="space-y-6">
-                <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+              <div className="grid gap-6 xl:grid-cols-12 xl:items-start">
+                <div className="grid gap-4 sm:grid-cols-2 xl:col-span-5">
                   <div>
                     <FieldLabel>Ngày đăng ký duyệt giảng</FieldLabel>
                     <input
@@ -604,7 +608,7 @@ export function LectureReviewRegistrationClient() {
                     </div>
                   </div>
                 </div>
-                <div>
+                <div className="xl:col-span-7">
                   <FieldLabel>Giám khảo đánh giá</FieldLabel>
                   <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Giám khảo đánh giá">
                     {REVIEWERS.map((reviewer) => {
@@ -624,30 +628,38 @@ export function LectureReviewRegistrationClient() {
             </section>
 
             <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_60px_-42px_rgba(15,23,42,0.45)] sm:p-7">
-              <div className="mb-6 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-50 text-sky-700">
+              <div className="mb-6 flex items-start gap-3 sm:items-center">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-sky-700">
                   <BookOpenCheck className="h-5 w-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="font-bold text-slate-900">Tài liệu & khối giảng dạy</h2>
-                  <p className="mt-0.5 text-sm text-slate-500">Chuẩn bị slide đúng khối và thời lượng đánh giá.</p>
+                  <p className="mt-0.5 text-sm text-slate-500">Chuẩn bị slide hoặc hình ảnh đúng khối và thời lượng đánh giá.</p>
                 </div>
               </div>
 
               <FieldLabel>Tài liệu duyệt giảng</FieldLabel>
-              <p className="mb-3 text-sm text-slate-600">Slide duyệt giảng đáp ứng thời lượng 30 phút.</p>
+              <p className="mb-3 text-sm text-slate-600">Slide duyệt giảng đáp ứng thời lượng 30 phút hoặc hình ảnh tài liệu đính kèm.</p>
               <input
                 ref={fileRef}
                 type="file"
-                accept=".pdf,.ppt,.pptx,.odp"
+                accept=".pdf,.ppt,.pptx,.odp,.jpg,.jpeg,.png,.webp,.gif,image/*"
                 className="sr-only"
                 onChange={(event) => chooseFile(event.target.files?.[0] || null)}
               />
               {material ? (
                 <div className="mb-7 flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 shadow-sm">
-                    <FileText className="h-5 w-5" />
-                  </div>
+                  {materialPreviewUrl ? (
+                    <img
+                      src={materialPreviewUrl}
+                      alt={material.name}
+                      className="h-12 w-12 shrink-0 rounded-xl border border-emerald-200 bg-white object-cover shadow-sm"
+                    />
+                  ) : (
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 shadow-sm">
+                      <FileText className="h-5 w-5" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">{material.name}</p>
                     <p className="mt-0.5 text-xs text-slate-500">{formatFileSize(material.size)}</p>
@@ -673,8 +685,8 @@ export function LectureReviewRegistrationClient() {
                   <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-[#b00020] shadow-sm">
                     <UploadCloud className="h-5 w-5" />
                   </span>
-                  <span className="text-sm font-bold text-slate-800">Chọn tệp slide để tải lên</span>
-                  <span className="mt-1 text-xs text-slate-500">PDF, PPT, PPTX hoặc ODP · tối đa 100 MB · 1 tệp</span>
+                  <span className="text-sm font-bold text-slate-800">Chọn tệp slide hoặc hình ảnh để tải lên</span>
+                  <span className="mt-1 text-xs text-slate-500">PDF, PPT, PPTX, ODP hoặc ảnh (JPG, PNG, WEBP, GIF) · tối đa 100 MB · 1 tệp</span>
                 </button>
               )}
 

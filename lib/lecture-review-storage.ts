@@ -34,6 +34,11 @@ const ALLOWED_FILE_TYPES: Record<string, string[]> = {
     'application/zip',
     'application/octet-stream',
   ],
+  '.jpg': ['image/jpeg', 'image/jpg', 'application/octet-stream'],
+  '.jpeg': ['image/jpeg', 'image/jpg', 'application/octet-stream'],
+  '.png': ['image/png', 'application/octet-stream'],
+  '.webp': ['image/webp', 'application/octet-stream'],
+  '.gif': ['image/gif', 'application/octet-stream'],
 }
 
 function fileExtension(fileName: string): string {
@@ -71,6 +76,33 @@ export function hasAllowedLectureReviewSignature(
   }
   if (extension === '.pptx' || extension === '.odp') {
     return buffer[0] === 0x50 && buffer[1] === 0x4b
+  }
+  if (extension === '.jpg' || extension === '.jpeg') {
+    return (
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff
+    )
+  }
+  if (extension === '.png') {
+    return (
+      buffer.length >= 8 &&
+      buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    )
+  }
+  if (extension === '.gif') {
+    const header = buffer.subarray(0, 6).toString('ascii')
+    return header === 'GIF87a' || header === 'GIF89a'
+  }
+  if (extension === '.webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    )
   }
   return false
 }
@@ -193,13 +225,13 @@ export async function validateLectureReviewUpload({
   }
 
   const signatureObject = await client.send(
-    new GetObjectCommand({ Bucket: bucket, Key: key, Range: 'bytes=0-7' }),
+    new GetObjectCommand({ Bucket: bucket, Key: key, Range: 'bytes=0-11' }),
   )
   const signatureBytes = signatureObject.Body
     ? Buffer.from(await signatureObject.Body.transformToByteArray())
     : Buffer.alloc(0)
   if (!hasAllowedLectureReviewSignature(signatureBytes, fileName)) {
-    throw new Error('Nội dung file không đúng định dạng PDF, PPT, PPTX hoặc ODP')
+    throw new Error('Nội dung file không đúng định dạng PDF, PPT, PPTX, ODP hoặc hình ảnh (JPG, PNG, WEBP, GIF)')
   }
 }
 
@@ -219,7 +251,7 @@ export async function uploadLectureReviewFile(
 
   const buffer = Buffer.from(await file.arrayBuffer())
   if (!hasAllowedLectureReviewSignature(buffer, file.name)) {
-    throw new Error('Nội dung file không đúng định dạng PDF, PPT, PPTX hoặc ODP')
+    throw new Error('Nội dung file không đúng định dạng PDF, PPT, PPTX, ODP hoặc hình ảnh (JPG, PNG, WEBP, GIF)')
   }
 
   const key = buildLectureReviewFileKey(file.name)

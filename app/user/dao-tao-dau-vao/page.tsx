@@ -13,7 +13,7 @@ import { AlertCircle, CalendarDays, CheckCircle2, Clock3, LockKeyhole, Play, Sen
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-type Lesson = { id: number; lessonNumber: number; title: string; complete: boolean; completedAt: string | null }
+type Lesson = { id: number; lessonNumber: number; title: string; complete: boolean; accessible?: boolean; completedAt: string | null }
 type VideoItem = { id: number; title: string; description?: string | null; video_link: string; duration_seconds?: number | null; duration_minutes?: number | null }
 type Question = { id: number; question_text: string; question_type: string; options: string[] | string | null; image_url?: string | null; points: number }
 type Attempt = { id: number; status: string; deadlineAt: string; closedAt: string | null; expired: boolean; questionCount: number; answeredCount: number; score: number | null; answers: Record<string, string>; questions: Question[] }
@@ -256,9 +256,11 @@ export default function TeacherOnboardingPage() {
             const lesson = state.lessons.find((item) => item.lessonNumber === number)
             const video = videos.find((item) => item.id === lesson?.id)
             const complete = Boolean(lesson?.complete)
-            return <article key={number} className={`flex flex-col gap-4 rounded-lg border p-4 transition-shadow hover:shadow-md sm:flex-row ${complete ? 'border-green-300 bg-green-50/30' : 'border-border bg-white'}`}>
+            const accessible = lesson?.accessible ?? (complete || number <= completeCount + 1)
+            const locked = !accessible
+            return <article key={number} className={`flex flex-col gap-4 rounded-lg border p-4 transition-shadow sm:flex-row ${complete ? 'border-green-300 bg-green-50/30 hover:shadow-md' : locked ? 'border-slate-200 bg-slate-50/70 opacity-80' : 'border-border bg-white hover:shadow-md'}`}>
               <div className="relative flex h-28 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-200 text-sm text-gray-500 sm:h-24 sm:w-40">
-                <span>Video</span>
+                <span>{locked ? <LockKeyhole className="h-6 w-6 text-slate-400" /> : 'Video'}</span>
                 {complete && <span className="absolute left-1 top-1 rounded-full bg-green-500 p-1 text-white"><CheckCircle2 className="h-4 w-4" aria-label="Đã hoàn thành" /></span>}
                 {videoDuration(video) && <span className="absolute bottom-1 right-1 rounded bg-black px-2 py-1 text-xs text-white">{videoDuration(video)}</span>}
               </div>
@@ -268,14 +270,18 @@ export default function TeacherOnboardingPage() {
                     <h3 className="font-semibold text-foreground">{video?.title || lesson?.title || 'Lesson chưa sẵn sàng'}</h3>
                     <span className="mt-2 inline-block rounded bg-rose-100 px-2 py-1 text-xs font-medium text-primary">LESSON {String(number).padStart(2, '0')}</span>
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-medium ${complete ? 'bg-green-100 text-green-800' : video ? 'bg-gray-100 text-gray-700' : 'bg-amber-50 text-amber-800'}`}>
-                    {complete ? '✓ Hoàn thành' : video ? 'Chưa hoàn thành' : 'Chưa sẵn sàng'}
+                  <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ${complete ? 'bg-green-100 text-green-800' : locked ? 'bg-slate-200 text-slate-600' : video ? 'bg-gray-100 text-gray-700' : 'bg-amber-50 text-amber-800'}`}>
+                    {complete ? '✓ Hoàn thành' : locked ? <><LockKeyhole className="h-3 w-3" /> Đã khóa</> : video ? 'Chưa hoàn thành' : 'Chưa sẵn sàng'}
                   </span>
                 </div>
-                {!video && <p className="mt-2 text-sm text-muted-foreground">Video của lesson này hiện chưa thể xem.</p>}
-                {video?.description && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{video.description}</p>}
+                {locked && <p className="mt-2 text-sm text-slate-500">Hoàn thành Lesson {String(number - 1).padStart(2, '0')} để mở khóa video này.</p>}
+                {!locked && !video && <p className="mt-2 text-sm text-muted-foreground">Video của lesson này hiện chưa thể xem.</p>}
+                {!locked && video?.description && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{video.description}</p>}
                 <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <Button size="sm" variant={complete ? 'outline' : 'default'} disabled={!video} onClick={() => video && openVideo(video)}><Play className="h-4 w-4" />{complete ? 'Xem lại video' : 'Xem video'}</Button>
+                  <Button size="sm" variant={complete ? 'outline' : 'default'} disabled={!video || locked} onClick={() => video && !locked && openVideo(video)}>
+                    {locked ? <LockKeyhole className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    {locked ? 'Chưa mở khóa' : complete ? 'Xem lại video' : 'Xem video'}
+                  </Button>
                   {complete && lesson?.completedAt && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="h-3.5 w-3.5" /> Hoàn thành: {new Date(lesson.completedAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>}
                 </div>
               </div>

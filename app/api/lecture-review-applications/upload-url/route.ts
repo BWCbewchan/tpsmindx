@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     if (!fileName || !isAllowedLectureReviewFileDescriptor(fileName, contentType)) {
       return NextResponse.json(
-        { success: false, error: 'Chỉ hỗ trợ tệp PDF, PPT, PPTX hoặc ODP' },
+        { success: false, error: 'Chỉ hỗ trợ tệp PDF, PPT, PPTX, ODP hoặc hình ảnh (JPG, PNG, WEBP, GIF)' },
         { status: 400 },
       )
     }

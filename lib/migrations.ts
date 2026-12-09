@@ -4321,6 +4321,46 @@ const migrations: Migration[] = [
       ON CONFLICT DO NOTHING;
     `,
   },
+  {
+    name: 'V145_lecture_review_nullable_csv_fields',
+    version: 145,
+    sql: `
+      ALTER TABLE lecture_review_applications
+        ALTER COLUMN teaching_block DROP NOT NULL,
+        ALTER COLUMN material_bucket DROP NOT NULL,
+        ALTER COLUMN material_key DROP NOT NULL,
+        ALTER COLUMN material_file_name DROP NOT NULL,
+        ALTER COLUMN material_file_type DROP NOT NULL,
+        ALTER COLUMN material_file_size DROP NOT NULL,
+        ALTER COLUMN evaluation_score TYPE NUMERIC,
+        ALTER COLUMN theory_score TYPE NUMERIC,
+        ALTER COLUMN final_score TYPE NUMERIC;
+
+      DO $$
+      DECLARE
+        c RECORD;
+      BEGIN
+        FOR c IN
+          SELECT conname
+          FROM pg_constraint
+          WHERE conrelid = 'lecture_review_applications'::regclass
+            AND contype = 'c'
+            AND (
+              pg_get_constraintdef(oid) ILIKE '%material_file_size%'
+              OR pg_get_constraintdef(oid) ILIKE '%teaching_block%'
+            )
+        LOOP
+          EXECUTE format('ALTER TABLE lecture_review_applications DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END LOOP;
+      END $$;
+
+      ALTER TABLE lecture_review_applications
+        ADD CONSTRAINT chk_lra_material_file_size
+          CHECK (material_file_size IS NULL OR (material_file_size > 0 AND material_file_size <= 104857600)),
+        ADD CONSTRAINT chk_lra_teaching_block
+          CHECK (teaching_block IS NULL OR teaching_block IN ('coding', 'art', 'robotics', 'age_4_plus'));
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

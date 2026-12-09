@@ -15,6 +15,7 @@ import {
   FileCheck,
   FileText,
   Flag,
+  LockKeyhole,
   LogOut,
   Mail,
   MapPin,
@@ -100,7 +101,7 @@ type CandidateVideo = {
   status?: string | null;
 };
 type CandidateTrainingStage = 'centralized_training' | 'pedagogy_training';
-type TheoryLessonProgress = { id: number; lessonNumber: number; title: string; complete: boolean };
+type TheoryLessonProgress = { id: number; lessonNumber: number; title: string; complete: boolean; accessible?: boolean };
 
 type CandidateTabId = 'observe' | 'videos' | 'tests' | 'schedule' | 'roadmap' | 'te-leader-info' | 'k12-teaching-policy';
 
@@ -1721,14 +1722,29 @@ function CandidatePortalContent() {
               </div>
             ) : (
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleVideos.map((video) => (
-                  <article key={video.id} className="group overflow-hidden rounded-xl border border-border bg-muted transition-all hover:border-primary/30 hover:bg-card hover:shadow-md flex flex-col h-full">
+                {visibleVideos.map((video) => {
+                  const matchedLesson = theoryLessons.find(
+                    (lesson) =>
+                      lesson.id === video.id ||
+                      (video.lesson_number != null && lesson.lessonNumber === Number(video.lesson_number)),
+                  );
+                  const isCompleted = Boolean(matchedLesson?.complete);
+                  const completedCount = theoryLessons.filter((lesson) => lesson.complete).length;
+                  const isLocked =
+                    videoStageTab === 'pedagogy_training' &&
+                    !(
+                      matchedLesson?.accessible ??
+                      (isCompleted || Number(video.lesson_number || 1) <= completedCount + 1)
+                    );
+
+                  return (
+                  <article key={video.id} className={`group overflow-hidden rounded-xl border border-border bg-muted transition-all flex flex-col h-full ${isLocked ? 'opacity-75' : 'hover:border-primary/30 hover:bg-card hover:shadow-md'}`}>
                     <div className="relative aspect-video w-full bg-muted overflow-hidden">
                       {video.thumbnail_url ? (
-                        <img src={video.thumbnail_url} alt={video.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                        <img src={video.thumbnail_url} alt={video.title} className={`h-full w-full object-cover transition duration-300 ${isLocked ? 'grayscale-[40%]' : 'group-hover:scale-105'}`} />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-primary/10">
-                          <Video className="h-10 w-10 text-primary" />
+                          {isLocked ? <LockKeyhole className="h-10 w-10 text-slate-400" /> : <Video className="h-10 w-10 text-primary" />}
                         </div>
                       )}
                       {video.lesson_number && (
@@ -1736,7 +1752,8 @@ function CandidatePortalContent() {
                           Bài {video.lesson_number}
                         </span>
                       )}
-                      {theoryLessons.some((lesson) => lesson.id === video.id && lesson.complete) && <span className="absolute right-3 top-3 rounded-full bg-emerald-600 p-1.5 text-white" aria-label="Đã hoàn thành"><CheckCircle2 className="h-4 w-4" /></span>}
+                      {isCompleted && <span className="absolute right-3 top-3 rounded-full bg-emerald-600 p-1.5 text-white" aria-label="Đã hoàn thành"><CheckCircle2 className="h-4 w-4" /></span>}
+                      {isLocked && <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-sm"><LockKeyhole className="h-3 w-3" /> Đã khóa</span>}
                       <span className="absolute bottom-3 right-3 bg-black/75 text-white text-[10px] font-black px-2.5 py-1 rounded-full backdrop-blur-sm flex items-center gap-1">
                         <Clock className="h-3 w-3" />
                         {video.duration_minutes || Math.ceil((video.duration_seconds || 0) / 60) || 1} phút
@@ -1746,9 +1763,11 @@ function CandidatePortalContent() {
                     <div className="p-5 flex-grow flex flex-col justify-between">
                       <div>
                         <h3 className="font-bold text-foreground leading-snug line-clamp-2">{video.title}</h3>
-                        {video.description && (
+                        {isLocked ? (
+                          <p className="mt-2 text-xs text-slate-500">Hoàn thành Bài {Math.max(1, Number(video.lesson_number || 2) - 1)} để mở khóa video này.</p>
+                        ) : video.description ? (
                           <p className="mt-2 text-xs text-muted-foreground leading-relaxed line-clamp-3">{video.description}</p>
-                        )}
+                        ) : null}
                       </div>
 
                       <div className="mt-5">
@@ -1757,15 +1776,26 @@ function CandidatePortalContent() {
                           variant="mindx"
                           size="sm"
                           className="w-full"
-                          onClick={() => handleOpenVideoLesson(video)}
+                          disabled={isLocked}
+                          onClick={() => !isLocked && handleOpenVideoLesson(video)}
                         >
-                          {theoryLessons.some((lesson) => lesson.id === video.id && lesson.complete) ? 'Xem lại video' : 'Xem video'}
-                          <Video className="h-3.5 w-3.5" />
+                          {isLocked ? (
+                            <>
+                              Chưa mở khóa
+                              <LockKeyhole className="h-3.5 w-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              {isCompleted ? 'Xem lại video' : 'Xem video'}
+                              <Video className="h-3.5 w-3.5" />
+                            </>
+                          )}
                         </Button>
                       </div>
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

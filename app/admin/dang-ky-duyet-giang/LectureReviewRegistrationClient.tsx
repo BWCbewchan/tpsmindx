@@ -530,7 +530,7 @@ export function LectureReviewRegistrationClient() {
                 </div>
 
                 <div>
-                  <FieldLabel>Leader/TE quản lý</FieldLabel>
+                  <FieldLabel>Người quản lý</FieldLabel>
                   <SearchableSelect
                     value={leaderCode}
                     onChange={setLeaderCode}

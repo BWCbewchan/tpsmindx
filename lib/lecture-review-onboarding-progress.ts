@@ -15,7 +15,7 @@ export async function syncLectureReviewVideoProgress(
   if (!code) return 0
 
   const progress = await onboardingProgressForCodes(client, aliases, stage)
-  const completed = progress.lessons.filter((lesson) => lesson.complete).length
+  const completed = progress.unlocked ? 4 : progress.lessons.filter((lesson) => lesson.complete).length
   await client.query(
     `UPDATE lecture_review_applications
      SET total_lesson = NULLIF($2, 0),

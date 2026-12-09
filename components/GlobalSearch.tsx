@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, DollarSign, Mail, ClipboardCheck } from 'lucide-react'
+import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, Mail, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { checkHrefPermission } from '@/lib/menu-permissions'
 import { indexNavigationItems, type SearchItem, type SearchNavigationItem } from '@/lib/navigation-search'
@@ -38,9 +38,6 @@ const adminSearchItems: SearchItem[] = [
   { label: 'Đăng ký lịch làm việc', href: '/admin/schedule', icon: CalendarDays, group: 'Giáo viên & Vận hành', keywords: ['lich team teaching', 'lich thang', 'dang ky ca lam'] },
   { label: 'Lịch sự kiện', href: '/admin/page4/lich-danh-gia', icon: CalendarDays, group: 'Giáo viên & Vận hành' },
   { label: 'Tiếp nhận xin nghỉ 1 buổi', href: '/admin/xin-nghi-mot-buoi', icon: Users, group: 'Giáo viên & Vận hành' },
-  { label: 'Thỏa thuận lương', href: '/admin/deal-luong?type=salary_deal', icon: DollarSign, group: 'Giáo viên & Vận hành' },
-  { label: 'Hạ lương', href: '/admin/deal-luong?type=salary_reduction', icon: DollarSign, group: 'Giáo viên & Vận hành' },
-  { label: 'Nâng lương', href: '/admin/deal-luong?type=bonus', icon: DollarSign, group: 'Giáo viên & Vận hành' },
   { label: 'Kiểm soát Sản phẩm cuối khóa', href: '/admin/kiem-soat-spck', icon: FileText, group: 'Quản lý học viên', keywords: ['spck', 'san pham cuoi khoa', 'portfolio qc'] },
   { label: 'Quản lý Portfolio', href: '/admin/portfolio', icon: FileText, group: 'Quản lý học viên', keywords: ['portfolio', 'ho so hoc vien'] },
   { label: 'Thư viện video nâng cao', href: '/admin/page5', icon: GraduationCap, group: 'Đào tạo & Khảo thí' },

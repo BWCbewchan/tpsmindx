@@ -671,6 +671,23 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (action === 'retry_lecture_review_hc') {
+      const id = Number(body.logId)
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return NextResponse.json({ success: false, error: 'Mã nhật ký không hợp lệ.' }, { status: 400 })
+      }
+      const { retryLectureReviewHcEmail } = await import('@/lib/retry-lecture-review-hc-email')
+      try {
+        const result = await retryLectureReviewHcEmail(id, gate.sessionEmail)
+        return NextResponse.json({ success: true, warning: result.warning })
+      } catch (error) {
+        return NextResponse.json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Chưa gửi được email HC. Kiểm tra nhật ký.',
+        }, { status: 409 })
+      }
+    }
+
     if (action === 'verify') {
       const accountId = body.accountId ? toInteger(body.accountId) : undefined
       const result = await verifyMailTransport(accountId)

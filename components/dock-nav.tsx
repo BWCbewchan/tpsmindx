@@ -7,6 +7,7 @@ import { useSidebar } from '@/lib/sidebar-context'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
 import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
+import { SALARY_REQUEST_TABS } from '@/lib/salary-request-tabs'
 import {
   isLectureReviewPath,
   LECTURE_REVIEW_TABS,
@@ -641,9 +642,8 @@ export function DockNav() {
         { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Quản Lý Portfolio Giáo Viên' },
         { href: '/admin/page4/lich-danh-gia', label: 'Lịch sự kiện' },
         { href: '/admin/xin-nghi-mot-buoi', label: 'Tiếp nhận xin nghỉ 1 buổi' },
-        { href: '/admin/deal-luong?type=salary_deal', label: 'Thỏa thuận lương' },
-        { href: '/admin/deal-luong?type=salary_reduction', label: 'Hạ lương' },
-        { href: '/admin/deal-luong?type=bonus', label: 'Nâng lương' },
+        { href: '/admin/tao-deal-luong', label: 'Đăng ký lương và thưởng' },
+        { href: '/admin/deal-luong', label: 'Quản lý đăng ký lương & thưởng', searchChildren: SALARY_REQUEST_TABS.map(({ label, href }) => ({ label, href })) },
       ],
     },
     {
@@ -736,7 +736,8 @@ export function DockNav() {
         { href: HC_TEACHING_SCHEDULE_PATH, label: 'Lịch Làm Việc Cơ Sở' },
         { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Portfolio Giáo Viên' },
         { href: '/admin/xin-nghi-mot-buoi', label: 'Tiếp nhận xin nghỉ' },
-        { href: '/admin/deal-luong?type=salary_deal', label: 'Thỏa thuận lương' },
+        { href: '/admin/tao-deal-luong', label: 'Đăng ký lương và thưởng' },
+        { href: '/admin/deal-luong', label: 'Quản lý đăng ký lương & thưởng', searchChildren: SALARY_REQUEST_TABS.map(({ label, href }) => ({ label, href })) },
       ],
     },
     {
@@ -801,8 +802,8 @@ export function DockNav() {
     { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
     { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Quản Lý Portfolio Giáo Viên' },
     { href: '/admin/page4/lich-danh-gia', label: 'Lịch sự kiện' },
-    { href: '/admin/deal-luong?type=salary_reduction', label: 'Hạ lương' },
-    { href: '/admin/deal-luong?type=bonus', label: 'Nâng lương' },
+    { href: '/admin/tao-deal-luong', label: 'Đăng ký lương và thưởng' },
+    { href: '/admin/deal-luong', label: 'Quản lý đăng ký lương & thưởng', searchChildren: SALARY_REQUEST_TABS.map(({ label, href }) => ({ label, href })) },
     // Học viên
     { href: '/admin/kiem-soat-spck', label: 'Kiểm soát Sản phẩm cuối khóa' },
     { href: '/admin/portfolio', label: 'Quản lý Portfolio' },

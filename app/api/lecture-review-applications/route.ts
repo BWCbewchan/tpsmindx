@@ -4,7 +4,6 @@ import pool from '@/lib/db'
 import { syncLectureReviewVideoProgressForTeacher } from '@/lib/lecture-review-onboarding-progress'
 import {
   canDeleteLectureReviewApplication,
-  findLegacyLectureReviewLeader,
   getLectureReviewVisibilityScope,
   isLectureReviewBlock,
   isLectureReviewReviewer,
@@ -272,7 +271,7 @@ export async function POST(request: NextRequest) {
 
     if (!leaderCode || !Number.isFinite(centerId) || centerId <= 0) {
       return NextResponse.json(
-        { success: false, error: 'Vui lòng chọn Leader/TE quản lý và cơ sở' },
+        { success: false, error: 'Vui lòng chọn người quản lý và cơ sở' },
         { status: 400 },
       )
     }
@@ -333,13 +332,32 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const [leaderResult, centerResult, candidateResult] = await Promise.all([
+    const [leaderResult, roleAccountResult, centerResult, candidateResult] = await Promise.all([
       pool.query(
         `SELECT code, full_name, role_code
          FROM teaching_leaders
          WHERE code = $1
            AND UPPER(TRIM(COALESCE(role_code, ''))) = ANY($2::text[])
            AND UPPER(TRIM(COALESCE(status, ''))) <> 'DEACTIVE'
+         LIMIT 1`,
+        [leaderCode, LECTURE_REVIEW_MANAGER_ROLE_CODES],
+      ),
+      pool.query(
+        `SELECT 'app-user-' || u.id AS code, u.display_name AS full_name,
+                COALESCE(assigned.role_code, UPPER(TRIM(u.role))) AS role_code
+         FROM app_users u
+         LEFT JOIN LATERAL (
+           SELECT UPPER(TRIM(ur.role_code)) AS role_code
+           FROM user_roles ur
+           WHERE ur.user_id = u.id
+             AND UPPER(TRIM(ur.role_code)) = ANY($2::text[])
+           ORDER BY ARRAY_POSITION($2::text[], UPPER(TRIM(ur.role_code)))
+           LIMIT 1
+         ) assigned ON TRUE
+         WHERE 'app-user-' || u.id = $1 AND u.is_active IS TRUE
+           AND NULLIF(TRIM(u.display_name), '') IS NOT NULL
+           AND (assigned.role_code IS NOT NULL
+             OR UPPER(TRIM(u.role)) = ANY($2::text[]))
          LIMIT 1`,
         [leaderCode, LECTURE_REVIEW_MANAGER_ROLE_CODES],
       ),
@@ -365,11 +383,10 @@ export async function POST(request: NextRequest) {
       ),
     ])
 
-    const leader =
-      leaderResult.rows[0] || findLegacyLectureReviewLeader(leaderCode)
+    const leader = leaderResult.rows[0] || roleAccountResult.rows[0]
     if (!leader || centerResult.rows.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'Leader/TE quản lý hoặc cơ sở không còn khả dụng' },
+        { success: false, error: 'Người quản lý hoặc cơ sở không còn khả dụng' },
         { status: 400 },
       )
     }
@@ -410,12 +427,13 @@ export async function POST(request: NextRequest) {
          material_file_name,
          material_file_type,
          material_file_size,
+         total_lesson,
          registered_by_user_id,
          registered_by_email
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10::time, $11, $12,
-         $13, $14, $15, $16, $17, $18, $19
+         $13, $14, $15, $16, $17, $18, $19, $20
        )
        RETURNING id, created_at`,
       [
@@ -436,6 +454,7 @@ export async function POST(request: NextRequest) {
         materialFileName,
         materialFileType,
         materialFileSize,
+        teachingBlock === 'age_4_plus' ? 4 : null,
         access.appUserId,
         access.email,
       ],

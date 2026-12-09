@@ -29,18 +29,20 @@ export async function onboardingLessonProgress(client: PoolClient, candidateId: 
 
 export function applySequentialOnboardingProgress<
   T extends { id: number; lessonNumber: number; title: string; completedAt: string | null; watchedComplete: boolean },
->(rawLessons: T[], recordedTotalLesson: number) {
-  const creditedLessons = Math.max(0, Math.min(4, Math.floor(Number(recordedTotalLesson) || 0)))
+>(rawLessons: T[], recordedTotalLesson: number, autoCompleted = false) {
+  const creditedLessons = autoCompleted
+    ? 4
+    : Math.max(0, Math.min(4, Math.floor(Number(recordedTotalLesson) || 0)))
   const baseLessons = rawLessons.map((lesson) => ({
     id: lesson.id,
     lessonNumber: lesson.lessonNumber,
     title: lesson.title,
     completedAt: lesson.completedAt,
-    complete: lesson.watchedComplete || lesson.lessonNumber <= creditedLessons,
+    complete: autoCompleted || lesson.watchedComplete || lesson.lessonNumber <= creditedLessons,
   }))
 
   const completedCount = baseLessons.filter((lesson) => lesson.complete).length
-  const allUnlocked = completedCount >= 4 || creditedLessons >= 4
+  const allUnlocked = autoCompleted || completedCount >= 4 || creditedLessons >= 4
   const maxUnlockedLesson = allUnlocked ? 4 : Math.min(4, completedCount + 1)
 
   const lessons = baseLessons.map((lesson) => ({
@@ -50,7 +52,7 @@ export function applySequentialOnboardingProgress<
 
   return {
     lessons,
-    unlocked: lessons.length === 4 && lessons.every((lesson) => lesson.complete),
+    unlocked: autoCompleted || (lessons.length === 4 && lessons.every((lesson) => lesson.complete)),
     recordedTotalLesson: creditedLessons,
   }
 }
@@ -61,7 +63,7 @@ export async function onboardingProgressForCodes(
   stage: 'pedagogy_training' | 'teacher_onboarding',
 ) {
   const normalizedCodes = codes.map((code) => code.trim().toLowerCase()).filter(Boolean)
-  const [result, reviewResult] = await Promise.all([
+  const [result, reviewResult, exemption] = await Promise.all([
     client.query(
       `WITH current_videos AS (
          SELECT DISTINCT ON (lesson_number)
@@ -97,9 +99,35 @@ export async function onboardingProgressForCodes(
           )
           .catch(() => ({ rows: [{ max_total_lesson: 0 }] }))
       : Promise.resolve({ rows: [{ max_total_lesson: 0 }] }),
+    normalizedCodes.length > 0
+      ? client.query<{ completed: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM lecture_review_applications app
+             WHERE app.teaching_block = 'age_4_plus'
+               AND (
+                 LOWER(TRIM(app.lms_code)) = ANY($1::text[])
+                 OR EXISTS (
+                   SELECT 1 FROM teachers teacher
+                   JOIN hr_candidates candidate ON candidate.is_deleted = false
+                     AND (teacher.hr_candidate_id = candidate.id OR (
+                       TRIM(COALESCE(candidate.email, '')) <> '' AND
+                       LOWER(TRIM(candidate.email)) IN (
+                         LOWER(TRIM(COALESCE(teacher.work_email, ''))),
+                         LOWER(TRIM(COALESCE(teacher.personal_email, '')))
+                     )))
+                   WHERE LOWER(TRIM(teacher.code)) = LOWER(TRIM(app.lms_code))
+                     AND (LOWER(TRIM(candidate.candidate_code)) = ANY($1::text[])
+                       OR 'candidate-' || candidate.id = ANY($1::text[]))
+                 )
+               )
+           ) AS completed`,
+          [normalizedCodes],
+        )
+      : Promise.resolve({ rows: [{ completed: false }] }),
   ])
 
   const recordedTotalLesson = Number(reviewResult.rows[0]?.max_total_lesson || 0)
+  const autoCompleted = exemption.rows[0]?.completed === true
   const rawLessons = result.rows.map((row) => ({
     id: Number(row.id),
     lessonNumber: Number(row.lesson_number),
@@ -111,7 +139,7 @@ export async function onboardingProgressForCodes(
       Number(row.server_time_seconds) >= Number(row.duration_seconds) * 0.95,
   }))
 
-  return applySequentialOnboardingProgress(rawLessons, recordedTotalLesson)
+  return applySequentialOnboardingProgress(rawLessons, recordedTotalLesson, autoCompleted)
 }
 
 export async function currentTheoryAssignment(client: PoolClient) {
@@ -173,7 +201,7 @@ export async function closeTheoryAttempt(
     const progress = await onboardingProgressForCodes(
       client, [candidateCode, `candidate-${attempt.candidate_id}`], 'pedagogy_training',
     )
-    const completedLessons = progress.lessons.filter((lesson) => lesson.complete).length
+    const completedLessons = progress.unlocked ? 4 : progress.lessons.filter((lesson) => lesson.complete).length
     await client.query(
     `UPDATE lecture_review_applications
      SET theory_score = $2, total_lesson = NULLIF($4, 0),
@@ -196,7 +224,7 @@ export async function closeTheoryAttempt(
   } else if (attempt.teacher_code) {
     const teacherCode = String(attempt.teacher_code).trim().toLowerCase()
     const progress = await onboardingProgressForCodes(client, [teacherCode], 'teacher_onboarding')
-    const completedLessons = progress.lessons.filter((lesson) => lesson.complete).length
+    const completedLessons = progress.unlocked ? 4 : progress.lessons.filter((lesson) => lesson.complete).length
     await client.query(
       `UPDATE lecture_review_applications
        SET theory_score = $2, total_lesson = NULLIF($3, 0),

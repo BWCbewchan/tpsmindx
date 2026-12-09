@@ -418,7 +418,11 @@ export function LectureReviewRegistrationClient() {
       if (!response.ok || !payload.success) {
         throw new Error(payload.error || 'Không thể gửi phiếu đăng ký')
       }
-      toast.success('Đã gửi phiếu đăng ký duyệt giảng')
+      if (payload.email_delivery?.sent === false) {
+        toast.warning('Đã lưu phiếu, nhưng email cho HC chưa gửi được. Quản trị viên có thể gửi lại trong Giám sát Email.')
+      } else {
+        toast.success('Đã gửi phiếu đăng ký duyệt giảng')
+      }
       resetForm()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không thể gửi phiếu đăng ký')

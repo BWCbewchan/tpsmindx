@@ -25,9 +25,36 @@ const { getFilteredAdminMenuItems, checkHrefPermission } = loadModule('../lib/me
   '@/lib/lecture-review-calendar-access': lectureReviewCalendarAccess,
 });
 const { indexNavigationItems } = loadModule('../lib/navigation-search.ts');
+const { SALARY_REQUEST_TABS } = loadModule('../lib/salary-request-tabs.ts');
 const { ONBOARDING_VIDEO_STAGE_TABS } = loadModule('../lib/onboarding-video-stages.ts');
 const { TEACHER_ONBOARDING_TABS } = loadModule('../lib/teacher-onboarding-tabs.ts');
 const calendar = '/admin/hr-candidates/training-calendar';
+
+test('salary registration and all three management tabs follow the same menu permissions in search', () => {
+  const menu = [{ label: 'Lương và thưởng', submenu: [
+    { label: 'Đăng ký lương và thưởng', href: '/admin/tao-deal-luong' },
+    { label: 'Quản lý đăng ký lương & thưởng', href: '/admin/deal-luong', searchChildren: SALARY_REQUEST_TABS },
+  ] }];
+  const indexedFor = (permissions, userRoles = []) => indexNavigationItems(
+    getFilteredAdminMenuItems(menu, { role: 'manager', isAdmin: true, permissions, userRoles }), [], () => null,
+  );
+  const leader = indexedFor(['/admin/tao-deal-luong'], ['CL']);
+  assert.ok(leader.some((item) => item.label === 'Đăng ký lương và thưởng'));
+  assert.ok(leader.some((item) => item.label === 'Quản lý đăng ký lương & thưởng'), 'leader can track submitted requests');
+  const outsider = indexedFor(['/admin/tao-deal-luong'], ['HC']);
+  assert.ok(!outsider.some((item) => item.href.startsWith('/admin/deal-luong')));
+  assert.ok(!outsider.some((item) => item.href === '/admin/tao-deal-luong'));
+
+  const reviewer = indexedFor(['/admin/deal-luong'], ['TEGL']);
+  assert.ok(reviewer.some((item) => item.label === 'Quản lý đăng ký lương & thưởng'));
+  for (const tab of SALARY_REQUEST_TABS) {
+    assert.ok(reviewer.some((item) => item.label === tab.label && item.href === tab.href));
+    assert.ok(leader.some((item) => item.label === tab.label && item.href === tab.href));
+    assert.ok(!outsider.some((item) => item.href === tab.href));
+  }
+  assert.ok(!indexedFor(['/admin/tao-deal-luong'], ['TEGL+']).some((item) => item.href === '/admin/tao-deal-luong'));
+  assert.equal(indexedFor([]).length, 0);
+});
 const manager = { role: 'manager', isAdmin: true, permissions: [calendar] };
 const training = {
   label: 'Đào tạo đầu vào', href: '/admin/hr-candidates', submenu: [

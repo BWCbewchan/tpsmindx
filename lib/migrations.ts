@@ -4321,6 +4321,94 @@ const migrations: Migration[] = [
       ON CONFLICT DO NOTHING;
     `,
   },
+  {
+    name: 'V145_tegl_plus_teaching_tm_screens',
+    version: 145,
+    sql: `
+      ALTER TABLE roles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+      INSERT INTO roles (role_code, role_name, department, description, is_active)
+      VALUES (
+        'TEGL+',
+        'Teaching Executive Group Leader Plus',
+        'TEACHING',
+        'Teaching Executive Group Leader Plus',
+        true
+      )
+      ON CONFLICT (role_code) DO UPDATE SET
+        role_name = EXCLUDED.role_name,
+        department = EXCLUDED.department,
+        description = EXCLUDED.description,
+        is_active = true;
+
+      DELETE FROM role_permissions
+      WHERE role_code = 'TEGL+'
+        AND route_path NOT IN (
+          SELECT route_path FROM role_permissions WHERE role_code = 'TM'
+        );
+
+      INSERT INTO role_permissions (role_code, route_path)
+      SELECT 'TEGL+', route_path
+      FROM role_permissions
+      WHERE role_code = 'TM'
+      ON CONFLICT (role_code, route_path) DO NOTHING;
+    `,
+  },
+  {
+    name: 'V146_tegl_plus_group_with_tegl',
+    version: 146,
+    sql: `
+      ALTER TABLE roles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+      UPDATE roles
+      SET department = (SELECT department FROM roles WHERE role_code = 'TEGL')
+      WHERE role_code = 'TEGL+'
+        AND EXISTS (SELECT 1 FROM roles WHERE role_code = 'TEGL')
+        AND department IS DISTINCT FROM (SELECT department FROM roles WHERE role_code = 'TEGL');
+    `,
+  },
+  {
+    name: 'V147_salary_reward_registration',
+    version: 147,
+    sql: `
+      ALTER TABLE salary_deals
+        ADD COLUMN IF NOT EXISTS manager_email VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS manager_name VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS request_area VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS assigned_tegl_email VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS tegl_plus_email VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS tegl_plus_name VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS tegl_plus_note TEXT,
+        ADD COLUMN IF NOT EXISTS tegl_plus_decided_at TIMESTAMP;
+
+      CREATE INDEX IF NOT EXISTS idx_salary_deals_assigned_tegl
+        ON salary_deals (LOWER(assigned_tegl_email), created_at DESC);
+
+      UPDATE app_screens SET label = 'Đăng ký lương và thưởng'
+      WHERE route_path = '/admin/tao-deal-luong';
+      UPDATE app_screens SET label = 'Quản lý đăng ký lương & thưởng'
+      WHERE route_path = '/admin/deal-luong';
+
+      INSERT INTO role_permissions (role_code, route_path)
+      SELECT role_code, '/admin/tao-deal-luong'
+      FROM roles WHERE role_code IN ('CL', 'AL', 'RL', 'TC', 'TE')
+      ON CONFLICT (role_code, route_path) DO NOTHING;
+
+      INSERT INTO role_permissions (role_code, route_path)
+      SELECT role_code, '/admin/deal-luong'
+      FROM roles WHERE role_code IN ('TEGL', 'TEGL+')
+      ON CONFLICT (role_code, route_path) DO NOTHING;
+    `,
+  },
+  {
+    name: 'V148_salary_registration_leader_access',
+    version: 148,
+    sql: `
+      DELETE FROM role_permissions
+      WHERE route_path = '/admin/tao-deal-luong'
+        AND role_code IN ('TM', 'TEGL+');
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

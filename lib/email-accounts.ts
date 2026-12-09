@@ -41,7 +41,9 @@ type AccountRow = {
 function getEncryptionSecret(): string {
   const secret = process.env.EMAIL_CREDENTIAL_ENCRYPTION_KEY?.trim()
   if (!secret) {
-    throw new Error('EMAIL_CREDENTIAL_ENCRYPTION_KEY chưa được cấu hình.')
+    throw Object.assign(new Error('EMAIL_CREDENTIAL_ENCRYPTION_KEY chưa được cấu hình trên máy chủ gửi.'), {
+      code: 'EMAIL_CREDENTIAL_UNAVAILABLE',
+    })
   }
   return secret
 }

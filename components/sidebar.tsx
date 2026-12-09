@@ -12,6 +12,7 @@ import {
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
 import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
+import { SALARY_REQUEST_TABS } from '@/lib/salary-request-tabs'
 import {
   isLectureReviewPath,
   LECTURE_REVIEW_TABS,
@@ -358,18 +359,18 @@ export function Sidebar() {
           ],
         },
         {
-          label: 'Quản lý Nâng/Hạ Lương',
+          label: 'Lương và thưởng',
           icon: DollarSign,
           submenu: [
             {
-              href: '/admin/deal-luong?type=salary_deal',
-              label: 'Thỏa thuận lương',
+              href: '/admin/tao-deal-luong',
+              label: 'Đăng ký lương và thưởng',
             },
             {
-              href: '/admin/deal-luong?type=salary_reduction',
-              label: 'Hạ lương',
+              href: '/admin/deal-luong',
+              label: 'Quản lý đăng ký lương & thưởng',
+              searchChildren: SALARY_REQUEST_TABS.map(({ label, href }) => ({ label, href })),
             },
-            { href: '/admin/deal-luong?type=bonus', label: 'Nâng lương' },
           ],
         },
       ],

@@ -24,8 +24,14 @@ export const LECTURE_REVIEW_ALLOWED_ROLE_CODES = [
 ] as const
 
 export const LECTURE_REVIEW_MANAGER_ROLE_CODES = [
-  ...LECTURE_REVIEW_ALLOWED_ROLE_CODES,
+  'CL',
+  'RL',
+  'AL',
+  'TE',
   'TC',
+  'TEGL',
+  'TEGL+',
+  'TM',
 ] as const
 
 export const LECTURE_REVIEW_DELETE_ROLE_CODES = [

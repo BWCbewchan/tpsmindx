@@ -313,7 +313,7 @@
   },
   {
     "route_path": "/admin/deal-luong",
-    "label": "Duyệt thỏa thuận lương",
+    "label": "Quản lý đăng ký lương & thưởng",
     "group_name": "Chức năng quản trị",
     "sort_order": 34,
     "description": "",
@@ -321,7 +321,7 @@
   },
   {
     "route_path": "/admin/tao-deal-luong",
-    "label": "Tạo thỏa thuận lương",
+    "label": "Đăng ký lương và thưởng",
     "group_name": "Chức năng quản trị",
     "sort_order": 35,
     "description": "",

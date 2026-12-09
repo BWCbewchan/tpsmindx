@@ -36,6 +36,7 @@ import { Label } from '@/components/ui/label'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
 import { toast } from '@/lib/app-toast'
+import { canRetryLectureReviewHcEmail } from '@/lib/lecture-review-hc-retry-policy'
 import {
   Activity,
   AlertCircle,
@@ -415,14 +416,17 @@ export default function EmailMonitorPage() {
     }
   }
 
-  const retryLeave = async (log: EmailDeliveryLog) => {
+  const retryEmail = async (log: EmailDeliveryLog) => {
     const recipients = [...log.to_recipients, ...log.cc_recipients].join(', ')
     if (retryId !== null || !window.confirm(`Gửi lại “${log.subject}” đến ${recipients}?`)) return
     setRetryId(log.id)
     try {
-      const result = await mutate('POST', { action: 'retry_leave', logId: log.id })
+      const action = canRetryLectureReviewHcEmail(log)
+        ? 'retry_lecture_review_hc' : 'retry_leave'
+      const result = await mutate('POST', { action, logId: log.id })
       if (result.warning) toast.warning('SMTP chỉ chấp nhận một phần người nhận. Kiểm tra nhật ký.')
       else toast.success('Máy chủ email đã chấp nhận thư gửi lại.')
+      setSelectedLog(null)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Chưa gửi được email.')
     } finally {
@@ -1155,25 +1159,29 @@ export default function EmailMonitorPage() {
                   ) : data.logs.map((log) => (
                     <tr key={log.id} onClick={() => setSelectedLog(log)} className="cursor-pointer hover:bg-slate-50">
                       <td className="px-5 py-4">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusClass(log.status)}`}>
-                          {log.status === 'sent' && log.metadata?.recoveredAt ? 'Đã gửi bù' : STATUS_LABELS[log.status] || log.status}
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusClass(log.metadata?.recoveredAt ? 'sent' : log.status)}`}>
+                          {log.metadata?.recoveredAt ? 'Đã gửi bù' : STATUS_LABELS[log.status] || log.status}
                         </span>
-                        {log.status !== 'sent' && log.email_type === 'leave_request_submitted' && (
+                        {log.status !== 'sent' && (log.email_type === 'leave_request_submitted' || log.email_type === 'lecture_review_hc_invitation') && (
                           log.metadata?.recoveredAt ? (
                             <p className="mt-2 text-xs font-semibold text-emerald-700">
                               {log.metadata.recoveryWarning ? 'Đã gửi một phần' : 'Đã gửi bù'}
                             </p>
                           ) : log.metadata?.recoveryClaimedAt ? (
                             <p className="mt-2 text-xs text-amber-700">Đang gửi hoặc cần đối soát</p>
-                          ) : (
-                            <button type="button" disabled={retryId !== null}
+                          ) : (log.email_type === 'leave_request_submitted' || canRetryLectureReviewHcEmail(log)) ? (
+                            <button type="button" disabled={retryId !== null || (log.email_type === 'lecture_review_hc_invitation' && !data.credentialEncryptionConfigured)}
                               aria-label={`Gửi lại email #${log.id}`}
-                              onClick={event => { event.stopPropagation(); void retryLeave(log) }}
+                              title={log.email_type === 'lecture_review_hc_invitation' && !data.credentialEncryptionConfigured ? 'Cần khôi phục EMAIL_CREDENTIAL_ENCRYPTION_KEY trên máy chủ trước khi gửi lại.' : undefined}
+                              onClick={event => { event.stopPropagation(); void retryEmail(log) }}
                               className="mt-2 block whitespace-nowrap rounded-md border border-rose-200 px-3 py-2 text-xs font-semibold text-[#a1001f] hover:bg-rose-50 disabled:opacity-50">
                               {retryId === log.id ? 'Đang gửi…' : 'Gửi lại'}
                             </button>
-                          )
+                          ) : null
                         )}
+                        {log.email_type === 'lecture_review_hc_invitation' && canRetryLectureReviewHcEmail(log) && !data.credentialEncryptionConfigured ? (
+                          <p className="mt-1 text-xs text-amber-700">Cần khôi phục khóa mã hóa trên máy chủ</p>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-slate-600">{formatDateTime(log.created_at)}</td>
                       <td className="max-w-[340px] px-5 py-4">

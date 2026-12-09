@@ -211,6 +211,15 @@ export function canAccessK12LeaderDocs(user: any): boolean {
   )
 }
 
+const SALARY_REGISTRATION_PATH = '/admin/tao-deal-luong'
+const SALARY_MANAGEMENT_PATH = '/admin/deal-luong'
+
+/** Quyền duyệt phiếu lương & thưởng: chỉ grant trực tiếp màn quản lý, không suy ra từ quyền đăng ký. */
+export function canReviewSalaryRequests(user: any): boolean {
+  if (!user || user.isActive === false) return false
+  return hasExplicitGrant(user, SALARY_MANAGEMENT_PATH)
+}
+
 /** One policy for navigation, page guards and server API checks.
  * A grant includes descendants, never ancestors or similarly named siblings.
  * Separately configured management/editor screens need their own grant.
@@ -233,6 +242,14 @@ export function checkHrefPermission(href: string, user: any): boolean {
   if (path === '/user' || path.startsWith('/user/') ||
       path === '/candidate-portal' || path.startsWith('/candidate-portal/')) return true
   if (normalizeRoleToken(user.role) === 'super_admin') return true
+  if (path === '/admin/tao-deal-luong') {
+    const leaderRoles = new Set(['cl', 'al', 'rl', 'tc', 'te'])
+    return Array.from(getUserRoleTokens(user)).some((role) => leaderRoles.has(role)) && hasExplicitGrant(user, path)
+  }
+  if (path === SALARY_MANAGEMENT_PATH) {
+    // Leader đăng ký được xem danh sách để theo dõi trạng thái; quyền duyệt vẫn cần grant riêng.
+    return canReviewSalaryRequests(user) || checkHrefPermission(SALARY_REGISTRATION_PATH, user)
+  }
   if (path === '/admin/check-cong') {
     return user.canReviewCheckCong === true
   }

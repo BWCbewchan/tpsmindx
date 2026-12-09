@@ -11,3 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Navigation search rule
 
 Whenever a visible navigation tab is added, renamed, hidden, or permission-gated in either the teacher or management interface, its search result must follow the same navigation data and access rules. Include nested tabs and query-string destinations. Verify that an authorized user can find the tab by its displayed name and that an unauthorized user cannot find it. Do not maintain a separate manually synchronized list of searchable tabs.
+
+## Vercel cron rule
+
+Assume Vercel Hobby limits apply unless the plan for every deployment target has been verified. Before adding or changing a `crons` entry in `vercel.json`, check the [current Vercel Cron Jobs limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). On Hobby, each cron job may run no more than once per day; hourly or minute-level schedules cause deployment to fail. For time-sensitive deadlines, enforce expiry in the relevant request handlers and use a daily cron only to process unattended records. Validate `vercel.json` and review every cron schedule before committing; a successful local `next build` does not verify plan-specific Vercel limits.

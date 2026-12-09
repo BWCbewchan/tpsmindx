@@ -13,7 +13,7 @@ export {
 } from '@/lib/lecture-review-hc-routing'
 
 const LECTURE_REVIEW_EMAIL_SOURCE = 'app/api/lecture-review-applications'
-const LECTURE_REVIEW_SENDER_DISPLAY_NAME =
+export const LECTURE_REVIEW_SENDER_DISPLAY_NAME =
   'TPS Teaching | Thư Mời Duyệt Giảng'
 
 type LectureReviewMailSendResult = {

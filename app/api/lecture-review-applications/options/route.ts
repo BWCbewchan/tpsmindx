@@ -1,7 +1,6 @@
 import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
 import {
-  LECTURE_REVIEW_LEGACY_LEADERS,
   LECTURE_REVIEW_MANAGER_ROLE_CODES,
   resolveLectureReviewAccess,
 } from '@/lib/lecture-review-applications'
@@ -29,7 +28,7 @@ export async function GET(request: NextRequest) {
     const candidateSearch = cleanSearch(
       request.nextUrl.searchParams.get('candidate'),
     )
-    const [leadersResult, centersResult, candidatesResult] = await Promise.all([
+    const [leadersResult, roleAccountsResult, centersResult, candidatesResult] = await Promise.all([
       pool.query(
         `SELECT code, full_name, role_code, email
          FROM teaching_leaders
@@ -39,6 +38,32 @@ export async function GET(request: NextRequest) {
          ORDER BY
            ARRAY_POSITION($1::text[], UPPER(TRIM(role_code))),
            full_name ASC`,
+        [LECTURE_REVIEW_MANAGER_ROLE_CODES],
+      ),
+      pool.query(
+        `SELECT 'app-user-' || u.id AS code, u.display_name AS full_name,
+                COALESCE(assigned.role_code, UPPER(TRIM(u.role))) AS role_code,
+                u.email
+         FROM app_users u
+         LEFT JOIN LATERAL (
+           SELECT UPPER(TRIM(ur.role_code)) AS role_code
+           FROM user_roles ur
+           WHERE ur.user_id = u.id
+             AND UPPER(TRIM(ur.role_code)) = ANY($1::text[])
+           ORDER BY ARRAY_POSITION($1::text[], UPPER(TRIM(ur.role_code)))
+           LIMIT 1
+         ) assigned ON TRUE
+         WHERE u.is_active IS TRUE
+           AND NULLIF(TRIM(u.display_name), '') IS NOT NULL
+           AND (assigned.role_code IS NOT NULL
+             OR UPPER(TRIM(u.role)) = ANY($1::text[]))
+           AND NOT EXISTS (
+             SELECT 1 FROM teaching_leaders l
+             WHERE LOWER(TRIM(l.email)) = LOWER(TRIM(u.email))
+               AND UPPER(TRIM(COALESCE(l.role_code, ''))) = ANY($1::text[])
+               AND UPPER(TRIM(COALESCE(l.status, ''))) <> 'DEACTIVE'
+           )
+         ORDER BY u.display_name ASC`,
         [LECTURE_REVIEW_MANAGER_ROLE_CODES],
       ),
       pool.query(
@@ -90,7 +115,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
-        leaders: [...leadersResult.rows, ...LECTURE_REVIEW_LEGACY_LEADERS].sort(
+        leaders: [...leadersResult.rows, ...roleAccountsResult.rows].sort(
           (a, b) =>
             String(a.full_name).localeCompare(String(b.full_name), 'vi'),
         ),

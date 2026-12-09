@@ -18,8 +18,8 @@ export async function syncLectureReviewVideoProgress(
   const completed = progress.lessons.filter((lesson) => lesson.complete).length
   await client.query(
     `UPDATE lecture_review_applications
-     SET total_lesson = NULLIF($2, 0),
-         training_status = CASE WHEN $2 >= 4
+     SET total_lesson = NULLIF(GREATEST(COALESCE(total_lesson, 0), $2), 0),
+         training_status = CASE WHEN GREATEST(COALESCE(total_lesson, 0), $2) >= 4
            AND theory_score IS NOT NULL AND evaluation_score > 0
            THEN 'Đã hoàn thành tập huấn' ELSE 'Chưa hoàn thành tập huấn' END,
          updated_at = NOW()

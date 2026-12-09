@@ -7,6 +7,10 @@ import { useSidebar } from '@/lib/sidebar-context'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
 import { TEACHER_ONBOARDING_TABS } from '@/lib/teacher-onboarding-tabs'
+import {
+  isLectureReviewPath,
+  LECTURE_REVIEW_TABS,
+} from '@/lib/lecture-review-tabs'
 import type { SearchNavigationItem } from '@/lib/navigation-search'
 import {
   canAccessLectureReviewCalendar,
@@ -65,7 +69,8 @@ interface SubGroup {
   items: SubItem[]
 }
 
-type SubmenuContent = SubItem[] | SubGroup[]
+type SubmenuEntry = SubItem | SubGroup
+type SubmenuContent = SubmenuEntry[]
 
 interface NavDockItem {
   id: string
@@ -76,8 +81,8 @@ interface NavDockItem {
   badge?: number
 }
 
-function isGrouped(c: SubmenuContent): c is SubGroup[] {
-  return c.length > 0 && 'groupLabel' in c[0]
+function isSubGroup(entry: SubmenuEntry): entry is SubGroup {
+  return 'groupLabel' in entry && Array.isArray(entry.items)
 }
 
 // ─── Flyup panel ─────────────────────────────────────────────────────────────
@@ -192,19 +197,26 @@ function FlyupPanel({ title, content, iconSize, onClose, isNavActive, alignX }: 
 
         {/* Body */}
         <div className="p-1.5 max-h-[55vh] overflow-y-auto overscroll-contain custom-scrollbar">
-          {isGrouped(content) ? (
-            content.map((group, gi) => (
-              <div key={group.groupLabel} className={gi > 0 ? 'mt-1' : ''}>
-                {gi > 0 && <div className="mx-2 my-1 h-px bg-black/[0.06]" />}
-                <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 select-none">
-                  {group.groupLabel}
+          {content.map((entry, idx) => {
+            const prevIsGroup = idx > 0 && isSubGroup(content[idx - 1])
+            if (isSubGroup(entry)) {
+              return (
+                <div key={entry.groupLabel} className={idx > 0 ? 'mt-1' : ''}>
+                  {idx > 0 && <div className="mx-2 my-1 h-px bg-black/[0.06]" />}
+                  <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 select-none">
+                    {entry.groupLabel}
+                  </div>
+                  <div>{renderItems(entry.items)}</div>
                 </div>
-                <div>{renderItems(group.items)}</div>
+              )
+            }
+            return (
+              <div key={entry.href}>
+                {prevIsGroup && <div className="mx-2 my-1 h-px bg-black/[0.06]" />}
+                {renderItems([entry])}
               </div>
-            ))
-          ) : (
-            <div>{renderItems(content as SubItem[])}</div>
-          )}
+            )
+          })}
         </div>
       </div>
 
@@ -479,14 +491,20 @@ export function DockNav() {
   const isNavActive = useCallback((href?: string) => {
     if (!href) return false
     const [path] = href.split('?')
+    if (isLectureReviewPath(path)) {
+      return isLectureReviewPath(pathname)
+    }
     return pathname === path || pathname.startsWith(`${path}/`)
   }, [pathname])
 
   const isItemGroupActive = useCallback((item: NavDockItem) => {
     if (item.href) return isNavActive(item.href)
     if (!item.submenu) return false
-    if (isGrouped(item.submenu)) return item.submenu.some(g => g.items.some(s => isNavActive(s.href)))
-    return (item.submenu as SubItem[]).some(s => isNavActive(s.href))
+    return item.submenu.some(entry =>
+      isSubGroup(entry)
+        ? entry.items.some(s => isNavActive(s.href))
+        : isNavActive(entry.href),
+    )
   }, [isNavActive])
 
   const toggleItem = useCallback((id: string, e?: React.MouseEvent) => {
@@ -514,6 +532,10 @@ export function DockNav() {
   // ── Item definitions ─────────────────────────────────────────────────────
 
   const canViewLectureReviewCalendar = canAccessLectureReviewCalendar(user?.email)
+  const permittedLectureReviewTabs = useMemo(
+    () => LECTURE_REVIEW_TABS.filter((tab) => checkHrefPermission(tab.href, user)),
+    [user],
+  )
 
   // ── User area ── 8 desktop items  /  5 mobile items
   const userDesktopItems: NavDockItem[] = useMemo(() => [
@@ -532,7 +554,7 @@ export function DockNav() {
             { href: '/user/checkout/manage', label: 'Quản lý phiếu đã tạo' },
           ],
         },
-      ] as any,
+      ],
     },
     { id: 'thongbao',   label: 'Thông báo',     icon: Bell,      href: '/user/thong-bao', badge: unreadCount },
     {
@@ -606,8 +628,13 @@ export function DockNav() {
         { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
         { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
         { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
-        { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },
-        { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'Quản Lý Đăng Ký Duyệt Giảng' },
+        ...(permittedLectureReviewTabs.length > 0
+          ? [{
+              href: permittedLectureReviewTabs[0].href,
+              label: 'Quản lý duyệt giảng',
+              searchChildren: permittedLectureReviewTabs.map(({ label, href }) => ({ label, href })),
+            }]
+          : []),
         { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
         { href: '/admin/schedule', label: 'Đăng ký lịch làm việc' },
         { href: HC_TEACHING_SCHEDULE_PATH, label: 'Lịch Làm Việc Cơ Sở' },
@@ -617,7 +644,7 @@ export function DockNav() {
         { href: '/admin/deal-luong?type=salary_deal', label: 'Thỏa thuận lương' },
         { href: '/admin/deal-luong?type=salary_reduction', label: 'Hạ lương' },
         { href: '/admin/deal-luong?type=bonus', label: 'Nâng lương' },
-      ] as SubItem[],
+      ],
     },
     {
       id: 'hocvien', label: 'Học viên', icon: FileText,
@@ -668,7 +695,10 @@ export function DockNav() {
       id: 'hethong', label: 'Hệ thống', icon: BarChart3,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
-        { href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' },
+        // Tạm ẩn menu Quản lý Popup Quảng bá (chưa hoàn thiện)
+        ...(false
+          ? [{ href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' }]
+          : []),
         { href: '/admin/quan-ly-be-mai', label: 'Quản lý bé Mai' },
         { href: '/admin/database', label: 'Database Manager' },
         { href: '/admin/cloudinary', label: 'Cloudinary Manager' },
@@ -677,7 +707,7 @@ export function DockNav() {
         { href: '/admin/feedback', label: 'Feedback Manager' },
       ] as SubItem[],
     },
-  ], [unreadCount])
+  ], [unreadCount, permittedLectureReviewTabs])
 
   const adminDesktopItems = useMemo(() => {
     return getFilteredAdminMenuItems(rawAdminDesktopItems, user, pathname)
@@ -694,15 +724,20 @@ export function DockNav() {
         { href: '/admin/quan-ly-qc', label: 'Quản lý QC' },
         { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
         { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá GV' },
-        { href: '/admin/dang-ky-duyet-giang', label: 'Đăng ký duyệt giảng' },
-        { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'QL đăng ký duyệt giảng' },
+        ...(permittedLectureReviewTabs.length > 0
+          ? [{
+              href: permittedLectureReviewTabs[0].href,
+              label: 'Quản lý duyệt giảng',
+              searchChildren: permittedLectureReviewTabs.map(({ label, href }) => ({ label, href })),
+            }]
+          : []),
         { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
         { href: '/admin/schedule', label: 'Đăng ký lịch tháng' },
         { href: HC_TEACHING_SCHEDULE_PATH, label: 'Lịch Làm Việc Cơ Sở' },
         { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Portfolio Giáo Viên' },
         { href: '/admin/xin-nghi-mot-buoi', label: 'Tiếp nhận xin nghỉ' },
         { href: '/admin/deal-luong?type=salary_deal', label: 'Thỏa thuận lương' },
-      ] as SubItem[],
+      ],
     },
     {
       id: 'hocvien', label: 'Học viên', icon: FileText,
@@ -722,7 +757,7 @@ export function DockNav() {
         { href: '/admin/giaitrinh', label: 'Quản lý Giải trình' },
       ] as SubItem[],
     },
-  ], [unreadCount])
+  ], [unreadCount, permittedLectureReviewTabs])
 
   const adminMobileItems = useMemo(() => {
     return getFilteredAdminMenuItems(rawAdminMobileItems, user, pathname)
@@ -756,8 +791,13 @@ export function DockNav() {
     { href: '/admin/quan-ly-phieu-trai-nghiem', label: 'Quản lý phiếu trải nghiệm' },
     { href: '/admin/phieu-danh-gia-co-so', label: 'Phiếu đánh giá cơ sở' },
     { href: '/admin/phieu-danh-gia-giao-vien', label: 'Phiếu đánh giá giáo viên' },
-    { href: '/admin/dang-ky-duyet-giang', label: 'Đăng Ký Duyệt Giảng' },
-    { href: '/admin/quan-ly-dang-ky-duyet-giang', label: 'Quản Lý Đăng Ký Duyệt Giảng' },
+    ...(permittedLectureReviewTabs.length > 0
+      ? [{
+          href: permittedLectureReviewTabs[0].href,
+          label: 'Quản lý duyệt giảng',
+          searchChildren: permittedLectureReviewTabs.map(({ label, href }) => ({ label, href })),
+        }]
+      : []),
     { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
     { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Quản Lý Portfolio Giáo Viên' },
     { href: '/admin/page4/lich-danh-gia', label: 'Lịch sự kiện' },

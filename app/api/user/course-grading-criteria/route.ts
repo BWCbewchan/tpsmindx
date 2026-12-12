@@ -61,6 +61,13 @@ export async function GET(request: NextRequest) {
         OR
         (r.type = 'common' AND (
           r.apply_to_all_courses = true 
+          OR (
+            $4 <> '' AND EXISTS (
+              SELECT 1
+              FROM unnest(COALESCE(r.applied_course_lines, '{}'::text[])) AS line_name
+              WHERE LOWER(TRIM(line_name)) = LOWER(TRIM($4))
+            )
+          )
           OR ($1 <> '' AND (rc.course_id = $1 OR rc.course_code = $1))
           OR ($2 <> '' AND (
             LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2))

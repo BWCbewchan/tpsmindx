@@ -4449,6 +4449,14 @@ const migrations: Migration[] = [
           CHECK (teaching_block IS NULL OR teaching_block IN ('coding', 'art', 'robotics', 'age_4_plus'));
     `,
   },
+  {
+    name: 'V150_grading_rubrics_course_lines',
+    version: 150,
+    sql: `
+      ALTER TABLE grading_rubrics
+        ADD COLUMN IF NOT EXISTS applied_course_lines TEXT[] NOT NULL DEFAULT '{}'::text[];
+    `,
+  },
 ]
 
 // ========== HÀM CHẠY MIGRATIONS ==========

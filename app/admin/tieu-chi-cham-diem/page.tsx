@@ -44,6 +44,7 @@ interface RubricItem {
   type: 'course' | 'common'
   description?: string
   applyToAllCourses: boolean
+  appliedCourseLines: string[]
   criteriaCount: number
   groupCount: number
   totalMaxScore: number
@@ -52,6 +53,8 @@ interface RubricItem {
   createdAt?: string
   createdBy?: string
 }
+
+type CommonScopeMode = 'course_lines' | 'courses' | 'all'
 
 interface CourseOption {
   id: string
@@ -103,7 +106,9 @@ export default function GradingCriteriaAdminPage() {
   const [importRubricId, setImportRubricId] = useState<number | null>(null)
   const [importRubricName, setImportRubricName] = useState('')
   const [importRubricType, setImportRubricType] = useState<'course' | 'common'>('course')
-  const [importApplyToAll, setImportApplyToAll] = useState(false)
+  const [importCommonScope, setImportCommonScope] = useState<CommonScopeMode>('course_lines')
+  const [importSelectedCourseLines, setImportSelectedCourseLines] = useState<string[]>([])
+  const [importCourseLineSearch, setImportCourseLineSearch] = useState('')
   const [importSelectedCourses, setImportSelectedCourses] = useState<RubricCourse[]>([])
   const [importCourseSearch, setImportCourseSearch] = useState('')
   const [parsedCriteria, setParsedCriteria] = useState<CriterionItem[]>([])
@@ -112,12 +117,24 @@ export default function GradingCriteriaAdminPage() {
   const [importError, setImportError] = useState<string | null>(null)
   const [isSavingImport, setIsSavingImport] = useState(false)
 
-  // Modal Gán khóa học (Assign Courses Modal)
+  // Modal Gán khóa học / Phạm vi áp dụng (Assign Scope Modal)
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false)
   const [assignTargetRubric, setAssignTargetRubric] = useState<RubricItem | null>(null)
+  const [assignCommonScope, setAssignCommonScope] = useState<CommonScopeMode>('course_lines')
+  const [assignSelectedCourseLines, setAssignSelectedCourseLines] = useState<string[]>([])
+  const [assignCourseLineSearch, setAssignCourseLineSearch] = useState('')
   const [assignSelectedCourses, setAssignSelectedCourses] = useState<RubricCourse[]>([])
   const [assignCourseSearch, setAssignCourseSearch] = useState('')
   const [isSavingAssign, setIsSavingAssign] = useState(false)
+
+  // Trạng thái mở rộng / thu gọn danh sách khóa học hoặc bộ môn trên bảng
+  const [expandedRubricScopes, setExpandedRubricScopes] = useState<Record<number, boolean>>({})
+  const toggleExpandRubricScope = (rubricId: number) => {
+    setExpandedRubricScopes((prev) => ({
+      ...prev,
+      [rubricId]: !prev[rubricId],
+    }))
+  }
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -183,21 +200,65 @@ export default function GradingCriteriaAdminPage() {
       // 1. Lọc theo tab
       if (r.type !== activeTab) return false
 
-      // 2. Tìm kiếm theo tên bộ rubric hoặc tên khóa học được gán
+      // 2. Tìm kiếm theo tên bộ rubric, bộ môn hoặc tên khóa học được gán
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase().trim()
         const matchName = r.name.toLowerCase().includes(q)
+        const matchCourseLine = (r.appliedCourseLines || []).some((line) =>
+          line.toLowerCase().includes(q),
+        )
         const matchCourse = (r.assignedCourses || []).some(
           (c) =>
             c.name.toLowerCase().includes(q) ||
             (c.code && c.code.toLowerCase().includes(q)),
         )
-        if (!matchName && !matchCourse) return false
+        if (!matchName && !matchCourseLine && !matchCourse) return false
       }
 
       return true
     })
   }, [rubrics, activeTab, searchTerm])
+
+  // Danh sách Bộ môn (Course Line) duy nhất từ các khóa học LMS
+  const courseLineOptions = useMemo(() => {
+    const map = new Map<string, number>()
+    lmsCourses.forEach((c) => {
+      const line = (c.courseLineName || '').trim()
+      if (!line) return
+      map.set(line, (map.get(line) || 0) + 1)
+    })
+    return Array.from(map.entries())
+      .map(([name, courseCount]) => ({ name, courseCount }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+  }, [lmsCourses])
+
+  const importFilteredCourseLines = useMemo(() => {
+    let list = courseLineOptions
+    if (importCourseLineSearch.trim()) {
+      const q = importCourseLineSearch.toLowerCase().trim()
+      list = courseLineOptions.filter((line) => line.name.toLowerCase().includes(q))
+    }
+    return [...list].sort((a, b) => {
+      const aChecked = importSelectedCourseLines.includes(a.name) ? 1 : 0
+      const bChecked = importSelectedCourseLines.includes(b.name) ? 1 : 0
+      if (aChecked !== bChecked) return bChecked - aChecked
+      return a.name.localeCompare(b.name, 'vi')
+    })
+  }, [courseLineOptions, importCourseLineSearch, importSelectedCourseLines])
+
+  const assignFilteredCourseLines = useMemo(() => {
+    let list = courseLineOptions
+    if (assignCourseLineSearch.trim()) {
+      const q = assignCourseLineSearch.toLowerCase().trim()
+      list = courseLineOptions.filter((line) => line.name.toLowerCase().includes(q))
+    }
+    return [...list].sort((a, b) => {
+      const aChecked = assignSelectedCourseLines.includes(a.name) ? 1 : 0
+      const bChecked = assignSelectedCourseLines.includes(b.name) ? 1 : 0
+      if (aChecked !== bChecked) return bChecked - aChecked
+      return a.name.localeCompare(b.name, 'vi')
+    })
+  }, [courseLineOptions, assignCourseLineSearch, assignSelectedCourseLines])
 
   // Danh sách khóa học được lọc trong Modal Import (Ưu tiên các khóa ĐÃ CHỌN lên đầu)
   const importFilteredCourses = useMemo(() => {
@@ -244,7 +305,9 @@ export default function GradingCriteriaAdminPage() {
     setImportRubricId(null)
     setImportRubricName('')
     setImportRubricType(type)
-    setImportApplyToAll(type === 'common')
+    setImportCommonScope('course_lines')
+    setImportSelectedCourseLines([])
+    setImportCourseLineSearch('')
     setImportSelectedCourses([])
     setImportCourseSearch('')
     setParsedCriteria([])
@@ -256,10 +319,17 @@ export default function GradingCriteriaAdminPage() {
 
   // Mở modal import cập nhật lại file Excel cho 1 rubric đã có
   const handleOpenEditExcelModal = (rubric: RubricItem) => {
+    const scope: CommonScopeMode = rubric.applyToAllCourses
+      ? 'all'
+      : rubric.appliedCourseLines && rubric.appliedCourseLines.length > 0
+        ? 'course_lines'
+        : 'courses'
     setImportRubricId(rubric.id)
     setImportRubricName(rubric.name)
     setImportRubricType(rubric.type)
-    setImportApplyToAll(rubric.applyToAllCourses)
+    setImportCommonScope(scope)
+    setImportSelectedCourseLines(rubric.appliedCourseLines || [])
+    setImportCourseLineSearch('')
     setImportSelectedCourses(rubric.assignedCourses || [])
     setImportCourseSearch('')
     setParsedCriteria([])
@@ -269,17 +339,58 @@ export default function GradingCriteriaAdminPage() {
     setIsImportModalOpen(true)
   }
 
-  // Mở modal gán khóa học
+  // Mở modal gán phạm vi / khóa học
   const handleOpenAssignModal = (rubric: RubricItem) => {
+    const scope: CommonScopeMode = rubric.applyToAllCourses
+      ? 'all'
+      : rubric.appliedCourseLines && rubric.appliedCourseLines.length > 0
+        ? 'course_lines'
+        : rubric.type === 'common' && (!rubric.assignedCourses || rubric.assignedCourses.length === 0)
+          ? 'course_lines'
+          : 'courses'
     setAssignTargetRubric(rubric)
+    setAssignCommonScope(scope)
+    setAssignSelectedCourseLines(rubric.appliedCourseLines || [])
+    setAssignCourseLineSearch('')
     setAssignSelectedCourses(rubric.assignedCourses || [])
     setAssignCourseSearch('')
     setIsAssignModalOpen(true)
   }
 
-  // Lưu phân bổ khóa học từ Modal Gán khóa học
+  // Lưu phân bổ phạm vi / khóa học từ Modal Gán
   const handleSaveAssignCourses = async () => {
     if (!assignTargetRubric) return
+
+    const isCommon = assignTargetRubric.type === 'common'
+    const applyToAllCourses = isCommon && assignCommonScope === 'all'
+    const appliedCourseLines =
+      isCommon && assignCommonScope === 'course_lines'
+        ? assignSelectedCourseLines
+        : []
+    const courses =
+      isCommon && assignCommonScope !== 'courses' ? [] : assignSelectedCourses
+
+    if (
+      isCommon &&
+      assignCommonScope === 'course_lines' &&
+      appliedCourseLines.length === 0
+    ) {
+      toast.warning('Chưa chọn bộ môn', {
+        message: 'Vui lòng chọn ít nhất một bộ môn để áp dụng bộ tiêu chí chung',
+      })
+      return
+    }
+
+    if (
+      (!isCommon || assignCommonScope === 'courses') &&
+      courses.length === 0
+    ) {
+      toast.warning('Chưa chọn khóa học', {
+        message: 'Vui lòng chọn ít nhất một khóa học LMS để áp dụng bộ tiêu chí',
+      })
+      return
+    }
+
     setIsSavingAssign(true)
     try {
       const res = await fetch(
@@ -291,7 +402,9 @@ export default function GradingCriteriaAdminPage() {
             ...authHeaders(token),
           },
           body: JSON.stringify({
-            courses: assignSelectedCourses,
+            applyToAllCourses,
+            appliedCourseLines,
+            courses,
           }),
         },
       )
@@ -299,12 +412,17 @@ export default function GradingCriteriaAdminPage() {
       if (res.ok && data.success) {
         setIsAssignModalOpen(false)
         fetchRubrics()
+        const successMsg = applyToAllCourses
+          ? 'Đã áp dụng bộ tiêu chí cho TẤT CẢ khóa học LMS'
+          : appliedCourseLines.length > 0
+            ? `Đã áp dụng bộ tiêu chí cho ${appliedCourseLines.length} bộ môn`
+            : `Đã cập nhật ${courses.length} khóa học áp dụng bộ tiêu chí`
         toast.success('Phân bổ thành công', {
-          message: `Đã cập nhật ${assignSelectedCourses.length} khóa học áp dụng bộ tiêu chí`,
+          message: successMsg,
         })
       } else {
-        toast.error('Lỗi phân bổ khóa học', {
-          message: data.error || 'Có lỗi xảy ra khi lưu phân bổ khóa học',
+        toast.error('Lỗi phân bổ phạm vi', {
+          message: data.error || 'Có lỗi xảy ra khi lưu phân bổ phạm vi áp dụng',
         })
       }
     } catch (e: any) {
@@ -660,15 +778,51 @@ export default function GradingCriteriaAdminPage() {
       return
     }
 
+    if (
+      importRubricType === 'common' &&
+      importCommonScope === 'course_lines' &&
+      importSelectedCourseLines.length === 0
+    ) {
+      toast.warning('Chưa chọn bộ môn', {
+        message: 'Vui lòng chọn ít nhất một bộ môn để áp dụng bộ tiêu chí chung',
+      })
+      return
+    }
+
+    if (
+      importRubricType === 'common' &&
+      importCommonScope === 'courses' &&
+      importSelectedCourses.length === 0
+    ) {
+      toast.warning('Chưa chọn khóa học', {
+        message: 'Vui lòng chọn ít nhất một khóa học LMS để áp dụng bộ tiêu chí chung',
+      })
+      return
+    }
+
+    const effectiveApplyToAll =
+      importRubricType === 'common' && importCommonScope === 'all'
+    const effectiveCourseLines =
+      importRubricType === 'common' && importCommonScope === 'course_lines'
+        ? importSelectedCourseLines
+        : []
+    const effectiveCourses =
+      importRubricType === 'common' && importCommonScope !== 'courses'
+        ? []
+        : importSelectedCourses
+
     // Tự động đặt tên phía sau hậu trường (người dùng không cần nhập)
     let autoName = importRubricName.trim()
     if (!autoName) {
       if (importRubricType === 'common') {
-        autoName = 'Tiêu chí chấm điểm chung'
-      } else if (importSelectedCourses.length > 0) {
         autoName =
-          importSelectedCourses.map((c) => c.name).slice(0, 3).join(', ') +
-          (importSelectedCourses.length > 3 ? ` (+${importSelectedCourses.length - 3})` : '')
+          effectiveCourseLines.length > 0
+            ? `Tiêu chí chung - ${effectiveCourseLines.slice(0, 3).join(', ')}${effectiveCourseLines.length > 3 ? ` (+${effectiveCourseLines.length - 3})` : ''}`
+            : 'Tiêu chí chấm điểm chung'
+      } else if (effectiveCourses.length > 0) {
+        autoName =
+          effectiveCourses.map((c) => c.name).slice(0, 3).join(', ') +
+          (effectiveCourses.length > 3 ? ` (+${effectiveCourses.length - 3})` : '')
       } else {
         autoName = importFileName.replace(/\.[^/.]+$/, '').replace(/_/g, ' ') || 'Bộ tiêu chí'
       }
@@ -686,9 +840,10 @@ export default function GradingCriteriaAdminPage() {
           id: importRubricId || undefined,
           name: autoName,
           type: importRubricType,
-          applyToAllCourses: importRubricType === 'common' && importApplyToAll,
+          applyToAllCourses: effectiveApplyToAll,
+          appliedCourseLines: effectiveCourseLines,
           criteria: parsedCriteria,
-          courses: importSelectedCourses,
+          courses: effectiveCourses,
         }),
       })
 
@@ -737,6 +892,22 @@ export default function GradingCriteriaAdminPage() {
         { id: c.id, name: c.name, code: c.code },
       ])
     }
+  }
+
+  const handleToggleCourseLineInImport = (lineName: string) => {
+    setImportSelectedCourseLines((prev) =>
+      prev.includes(lineName)
+        ? prev.filter((item) => item !== lineName)
+        : [...prev, lineName],
+    )
+  }
+
+  const handleToggleCourseLineInAssign = (lineName: string) => {
+    setAssignSelectedCourseLines((prev) =>
+      prev.includes(lineName)
+        ? prev.filter((item) => item !== lineName)
+        : [...prev, lineName],
+    )
   }
 
   // Chặn người dùng không có quyền
@@ -933,41 +1104,136 @@ export default function GradingCriteriaAdminPage() {
                     {/* Khóa học LMS áp dụng / Phạm vi áp dụng */}
                     <td className="py-3 px-4">
                       {r.type === 'common' && r.applyToAllCourses ? (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px]">
-                          <Globe className="h-3.5 w-3.5" />
-                          <span>Áp dụng cho TẤT CẢ khóa học LMS</span>
-                        </div>
-                      ) : r.assignedCourses && r.assignedCourses.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-1.5 max-w-lg">
-                          {r.assignedCourses.map((c) => (
-                            <span
-                              key={c.id}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold"
-                              title={c.name}
-                            >
-                              <BookOpen className="h-3 w-3 text-[#a1001f]" />
-                              <span>{c.name}</span>
-                              {c.code && (
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  ({c.code})
-                                </span>
-                              )}
-                            </span>
-                          ))}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px]">
+                            <Globe className="h-3.5 w-3.5" />
+                            <span>Áp dụng cho TẤT CẢ khóa học LMS</span>
+                          </div>
                           <button
                             type="button"
                             onClick={() => handleOpenAssignModal(r)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold text-[#a1001f] bg-rose-50 hover:bg-rose-100 border border-rose-200/60"
-                            title="Gán thêm / Bỏ bớt khóa học"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-[#a1001f] bg-rose-50 hover:bg-rose-100 border border-rose-200/60"
+                            title="Chọn bộ môn hoặc khóa học cụ thể"
                           >
                             <Link2 className="h-3 w-3" />
-                            <span>Gán khóa học</span>
+                            <span>Chọn bộ môn</span>
                           </button>
                         </div>
-                      ) : (
+                      ) : r.type === 'common' &&
+                        r.appliedCourseLines &&
+                        r.appliedCourseLines.length > 0 ? (() => {
+                        const isExpanded = Boolean(expandedRubricScopes[r.id])
+                        const canCollapse = r.appliedCourseLines.length > 1
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 max-w-lg">
+                            {canCollapse && !isExpanded ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandRubricScope(r.id)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-xs font-semibold transition"
+                                title={r.appliedCourseLines.join(', ')}
+                              >
+                                <Layers className="h-3.5 w-3.5 text-violet-600" />
+                                <span>{r.appliedCourseLines.length} bộ môn áp dụng</span>
+                                <ChevronRight className="h-3.5 w-3.5 text-violet-500" />
+                              </button>
+                            ) : (
+                              <>
+                                {r.appliedCourseLines.map((line) => (
+                                  <span
+                                    key={line}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 text-xs font-semibold"
+                                    title={`Bộ môn: ${line}`}
+                                  >
+                                    <Layers className="h-3 w-3 text-violet-600" />
+                                    <span>{line}</span>
+                                  </span>
+                                ))}
+                                {canCollapse && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpandRubricScope(r.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
+                                  >
+                                    Thu gọn
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAssignModal(r)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-[#a1001f] bg-rose-50 hover:bg-rose-100 border border-rose-200/60"
+                              title="Đổi bộ môn / phạm vi áp dụng"
+                            >
+                              <Link2 className="h-3 w-3" />
+                              <span>Đổi bộ môn</span>
+                            </button>
+                          </div>
+                        )
+                      })() : r.assignedCourses && r.assignedCourses.length > 0 ? (() => {
+                        const isExpanded = Boolean(expandedRubricScopes[r.id])
+                        const canCollapse = r.assignedCourses.length > 1
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 max-w-lg">
+                            {canCollapse && !isExpanded ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandRubricScope(r.id)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-800 border border-slate-200 text-xs font-semibold transition"
+                                title={r.assignedCourses.map((c) => c.name).join(', ')}
+                              >
+                                <BookOpen className="h-3.5 w-3.5 text-[#a1001f]" />
+                                <span>{r.assignedCourses.length} khóa học áp dụng</span>
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              </button>
+                            ) : (
+                              <>
+                                {r.assignedCourses.map((c) => (
+                                  <span
+                                    key={c.id}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold"
+                                    title={c.name}
+                                  >
+                                    <BookOpen className="h-3 w-3 text-[#a1001f]" />
+                                    <span>{c.name}</span>
+                                    {c.code && (
+                                      <span className="text-[10px] text-slate-400 font-mono">
+                                        ({c.code})
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                                {canCollapse && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpandRubricScope(r.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
+                                  >
+                                    Thu gọn
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAssignModal(r)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-[#a1001f] bg-rose-50 hover:bg-rose-100 border border-rose-200/60"
+                              title="Gán thêm / Bỏ bớt khóa học"
+                            >
+                              <Link2 className="h-3 w-3" />
+                              <span>{r.type === 'common' ? 'Đổi phạm vi' : 'Gán khóa học'}</span>
+                            </button>
+                          </div>
+                        )
+                      })() : (
                         <div className="flex items-center gap-1.5 text-amber-600 text-xs font-medium">
                           <AlertCircle className="h-3.5 w-3.5" />
-                          <span>Chưa gán khóa học nào</span>
+                          <span>
+                            {r.type === 'common'
+                              ? 'Chưa chọn bộ môn / khóa học nào'
+                              : 'Chưa gán khóa học nào'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => handleOpenAssignModal(r)}
@@ -1074,7 +1340,9 @@ export default function GradingCriteriaAdminPage() {
                       <strong className="text-slate-700">
                         {selectedRubricForView.applyToAllCourses
                           ? 'Tất cả khóa học'
-                          : `${selectedRubricForView.assignedCourses?.length || 0} khóa học`}
+                          : selectedRubricForView.appliedCourseLines?.length > 0
+                            ? `Bộ môn: ${selectedRubricForView.appliedCourseLines.join(', ')}`
+                            : `${selectedRubricForView.assignedCourses?.length || 0} khóa học`}
                       </strong>
                     </span>
                   </div>
@@ -1175,7 +1443,7 @@ export default function GradingCriteriaAdminPage() {
         </div>
       )}
 
-      {/* ── 6. MODAL GÁN KHÓA HỌC (ASSIGN COURSES MODAL) ────────────────────── */}
+      {/* ── 6. MODAL GÁN KHÓA HỌC / PHẠM VI ÁP DỤNG ─────────────────────────── */}
       {isAssignModalOpen && assignTargetRubric && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
@@ -1187,7 +1455,9 @@ export default function GradingCriteriaAdminPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Phân Bổ Khóa Học Áp Dụng
+                    {assignTargetRubric.type === 'common'
+                      ? 'Phạm Vi Áp Dụng Tiêu Chí Chung'
+                      : 'Phân Bổ Khóa Học Áp Dụng'}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Bộ tiêu chí: <strong>{assignTargetRubric.name}</strong>
@@ -1203,105 +1473,275 @@ export default function GradingCriteriaAdminPage() {
               </button>
             </div>
 
-            {/* Thân modal: Chọn khóa học */}
+            {/* Thân modal */}
             <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="relative flex-1">
-                  <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={assignCourseSearch}
-                    onChange={(e) => setAssignCourseSearch(e.target.value)}
-                    placeholder="Tìm nhanh khóa học theo tên hoặc mã..."
-                    className="w-full text-xs pl-8 pr-3 py-2 border border-slate-300 rounded-xl bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-[#a1001f]"
-                  />
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
+              {assignTargetRubric.type === 'common' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const allMap = new Map<string, RubricCourse>()
-                      assignSelectedCourses.forEach((c) => allMap.set(c.id, c))
-                      assignFilteredCourses.forEach((c) =>
-                        allMap.set(c.id, { id: c.id, name: c.name, code: c.code }),
-                      )
-                      setAssignSelectedCourses(Array.from(allMap.values()))
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    onClick={() => setAssignCommonScope('course_lines')}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      assignCommonScope === 'course_lines'
+                        ? 'border-[#a1001f] bg-rose-50/60 text-[#a1001f]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                   >
-                    Chọn tất cả ({assignFilteredCourses.length})
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>Theo Bộ môn</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Áp dụng cho toàn bộ khóa thuộc bộ môn đã chọn
+                    </div>
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => setAssignSelectedCourses([])}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    onClick={() => setAssignCommonScope('courses')}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      assignCommonScope === 'courses'
+                        ? 'border-[#a1001f] bg-rose-50/60 text-[#a1001f]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                   >
-                    Bỏ chọn hết
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Khóa học cụ thể</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Chọn lẻ từng khóa học LMS
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAssignCommonScope('all')}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      assignCommonScope === 'all'
+                        ? 'border-indigo-500 bg-indigo-50/70 text-indigo-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>Tất cả khóa học</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Hiển thị trên mọi lớp LMS
+                    </div>
                   </button>
                 </div>
-              </div>
+              )}
 
-              {/* Thông tin số lượng đã chọn */}
-              <div className="text-xs text-slate-600 flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                <span>
-                  Đã chọn:{' '}
-                  <strong className="text-[#a1001f]">
-                    {assignSelectedCourses.length} khóa học
-                  </strong>
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Tổng {lmsCourses.length} khóa học LMS
-                </span>
-              </div>
-
-              {/* Danh sách checkbox khóa học */}
-              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                {assignFilteredCourses.length === 0 ? (
-                  <div className="p-6 text-center text-slate-400 text-xs">
-                    Không tìm thấy khóa học nào phù hợp với từ khóa tìm kiếm.
-                  </div>
-                ) : (
-                  assignFilteredCourses.map((c) => {
-                    const isChecked = assignSelectedCourses.some(
-                      (item) => item.id === c.id,
-                    )
-                    return (
-                      <div
-                        key={c.id}
-                        onClick={() => handleToggleCourseInAssign(c)}
-                        className={`p-3 flex items-center justify-between cursor-pointer transition ${
-                          isChecked
-                            ? 'bg-rose-50/50 hover:bg-rose-50'
-                            : 'hover:bg-slate-50'
-                        }`}
+              {assignTargetRubric.type === 'common' && assignCommonScope === 'all' ? (
+                <div className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 p-4 rounded-xl flex items-center gap-2.5">
+                  <Globe className="h-5 w-5 shrink-0" />
+                  <span>
+                    Bộ tiêu chí này sẽ tự động áp dụng cho <strong>tất cả các khóa học</strong> trên hệ thống LMS.
+                  </span>
+                </div>
+              ) : assignTargetRubric.type === 'common' && assignCommonScope === 'course_lines' ? (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="relative flex-1">
+                      <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={assignCourseLineSearch}
+                        onChange={(e) => setAssignCourseLineSearch(e.target.value)}
+                        placeholder="Tìm nhanh bộ môn (ví dụ: Coding, Robotics, Art...)"
+                        className="w-full text-xs pl-8 pr-3 py-2 border border-slate-300 rounded-xl bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-[#a1001f]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const merged = Array.from(
+                            new Set([
+                              ...assignSelectedCourseLines,
+                              ...assignFilteredCourseLines.map((l) => l.name),
+                            ]),
+                          )
+                          setAssignSelectedCourseLines(merged)
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                       >
-                        <div className="flex items-center gap-3">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {}} // handled by div
-                            className="rounded text-[#a1001f] focus:ring-[#a1001f] h-4 w-4"
-                          />
-                          <div>
-                            <div className="text-xs font-semibold text-slate-900">
-                              {c.name}
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {c.code || c.shortName || 'Chưa có mã'} • Khối:{' '}
-                              {c.courseLineName || '—'}
-                            </div>
-                          </div>
-                        </div>
-                        {isChecked && (
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                            Đang áp dụng
-                          </span>
-                        )}
+                        Chọn tất cả ({assignFilteredCourseLines.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAssignSelectedCourseLines([])}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Bỏ chọn hết
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-slate-600 flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <span>
+                      Đã chọn:{' '}
+                      <strong className="text-[#a1001f]">
+                        {assignSelectedCourseLines.length} bộ môn
+                      </strong>
+                    </span>
+                    <span className="text-slate-400 text-[11px]">
+                      Tổng {courseLineOptions.length} bộ môn từ LMS
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                    {loadingLmsCourses ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        Đang tải danh sách bộ môn từ LMS...
                       </div>
-                    )
-                  })
-                )}
-              </div>
+                    ) : assignFilteredCourseLines.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        Không tìm thấy bộ môn nào phù hợp.
+                      </div>
+                    ) : (
+                      assignFilteredCourseLines.map((line) => {
+                        const isChecked = assignSelectedCourseLines.includes(line.name)
+                        return (
+                          <div
+                            key={line.name}
+                            onClick={() => handleToggleCourseLineInAssign(line.name)}
+                            className={`p-3 flex items-center justify-between cursor-pointer transition ${
+                              isChecked
+                                ? 'bg-violet-50/70 hover:bg-violet-50'
+                                : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {}}
+                                className="rounded text-[#a1001f] focus:ring-[#a1001f] h-4 w-4"
+                              />
+                              <div>
+                                <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                                  <Layers className="h-3.5 w-3.5 text-violet-600" />
+                                  <span>{line.name}</span>
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  Bao gồm {line.courseCount} khóa học trên LMS
+                                </div>
+                              </div>
+                            </div>
+                            {isChecked && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                                Đang áp dụng
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="relative flex-1">
+                      <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={assignCourseSearch}
+                        onChange={(e) => setAssignCourseSearch(e.target.value)}
+                        placeholder="Tìm nhanh khóa học theo tên hoặc mã..."
+                        className="w-full text-xs pl-8 pr-3 py-2 border border-slate-300 rounded-xl bg-slate-50 text-slate-900 focus:outline-none focus:bg-white focus:border-[#a1001f]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allMap = new Map<string, RubricCourse>()
+                          assignSelectedCourses.forEach((c) => allMap.set(c.id, c))
+                          assignFilteredCourses.forEach((c) =>
+                            allMap.set(c.id, { id: c.id, name: c.name, code: c.code }),
+                          )
+                          setAssignSelectedCourses(Array.from(allMap.values()))
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Chọn tất cả ({assignFilteredCourses.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAssignSelectedCourses([])}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Bỏ chọn hết
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Thông tin số lượng đã chọn */}
+                  <div className="text-xs text-slate-600 flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <span>
+                      Đã chọn:{' '}
+                      <strong className="text-[#a1001f]">
+                        {assignSelectedCourses.length} khóa học
+                      </strong>
+                    </span>
+                    <span className="text-slate-400 text-[11px]">
+                      Tổng {lmsCourses.length} khóa học LMS
+                    </span>
+                  </div>
+
+                  {/* Danh sách checkbox khóa học */}
+                  <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                    {assignFilteredCourses.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        Không tìm thấy khóa học nào phù hợp với từ khóa tìm kiếm.
+                      </div>
+                    ) : (
+                      assignFilteredCourses.map((c) => {
+                        const isChecked = assignSelectedCourses.some(
+                          (item) => item.id === c.id,
+                        )
+                        return (
+                          <div
+                            key={c.id}
+                            onClick={() => handleToggleCourseInAssign(c)}
+                            className={`p-3 flex items-center justify-between cursor-pointer transition ${
+                              isChecked
+                                ? 'bg-rose-50/50 hover:bg-rose-50'
+                                : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {}} // handled by div
+                                className="rounded text-[#a1001f] focus:ring-[#a1001f] h-4 w-4"
+                              />
+                              <div>
+                                <div className="text-xs font-semibold text-slate-900">
+                                  {c.name}
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {c.code || c.shortName || 'Chưa có mã'} • Bộ môn:{' '}
+                                  {c.courseLineName || '—'}
+                                </div>
+                              </div>
+                            </div>
+                            {isChecked && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                                Đang áp dụng
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Footer modal */}
@@ -1327,7 +1767,12 @@ export default function GradingCriteriaAdminPage() {
                 ) : (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    Lưu phân bổ ({assignSelectedCourses.length} khóa)
+                    {assignTargetRubric.type === 'common' && assignCommonScope === 'all'
+                      ? 'Lưu (Tất cả khóa học)'
+                      : assignTargetRubric.type === 'common' &&
+                          assignCommonScope === 'course_lines'
+                        ? `Lưu phân bổ (${assignSelectedCourseLines.length} bộ môn)`
+                        : `Lưu phân bổ (${assignSelectedCourses.length} khóa)`}
                   </>
                 )}
               </button>
@@ -1377,7 +1822,7 @@ export default function GradingCriteriaAdminPage() {
                   <div
                     onClick={() => {
                       setImportRubricType('course')
-                      setImportApplyToAll(false)
+                      setImportCommonScope('courses')
                     }}
                     className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition ${
                       importRubricType === 'course'
@@ -1403,7 +1848,7 @@ export default function GradingCriteriaAdminPage() {
                   <div
                     onClick={() => {
                       setImportRubricType('common')
-                      setImportApplyToAll(true)
+                      setImportCommonScope('course_lines')
                     }}
                     className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition ${
                       importRubricType === 'common'
@@ -1428,34 +1873,144 @@ export default function GradingCriteriaAdminPage() {
                 </div>
               </div>
 
-              {/* 2. Chọn Khóa học áp dụng */}
+              {/* 2. Chọn Phạm vi / Bộ môn / Khóa học áp dụng */}
               <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-bold text-slate-800">
-                    Khóa học LMS áp dụng (có thể chọn nhiều khóa):{' '}
+                    {importRubricType === 'common'
+                      ? 'Phạm vi áp dụng:'
+                      : 'Khóa học LMS áp dụng (có thể chọn nhiều khóa):'}{' '}
                     <span className="text-rose-500">*</span>
                   </label>
 
                   {importRubricType === 'common' && (
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={importApplyToAll}
-                        onChange={(e) => setImportApplyToAll(e.target.checked)}
-                        className="rounded text-[#a1001f] focus:ring-[#a1001f] h-4 w-4"
-                      />
-                      <span>Áp dụng cho TẤT CẢ các khóa học</span>
-                    </label>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setImportCommonScope('course_lines')}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          importCommonScope === 'course_lines'
+                            ? 'bg-[#a1001f] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Theo Bộ môn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportCommonScope('courses')}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          importCommonScope === 'courses'
+                            ? 'bg-[#a1001f] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Khóa học cụ thể
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportCommonScope('all')}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          importCommonScope === 'all'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Tất cả khóa học
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {importRubricType === 'common' && importApplyToAll ? (
+                {importRubricType === 'common' && importCommonScope === 'all' ? (
                   <div className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 p-3 rounded-lg flex items-center gap-2">
                     <Globe className="h-4 w-4 shrink-0" />
                     <span>
                       Bộ tiêu chí này sẽ tự động hiển thị trong buổi demo của <strong>tất cả các khóa học</strong> trên hệ thống LMS.
                     </span>
                   </div>
+                ) : importRubricType === 'common' && importCommonScope === 'course_lines' ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={importCourseLineSearch}
+                          onChange={(e) => setImportCourseLineSearch(e.target.value)}
+                          placeholder="Tìm nhanh bộ môn..."
+                          className="w-full text-xs pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none"
+                        />
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        Đã chọn:{' '}
+                        <strong className="text-[#a1001f]">
+                          {importSelectedCourseLines.length} bộ môn
+                        </strong>
+                      </span>
+                    </div>
+
+                    {importSelectedCourseLines.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
+                        {importSelectedCourseLines.map((line) => (
+                          <span
+                            key={line}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-50 text-violet-800 text-[11px] font-medium border border-violet-200"
+                          >
+                            <Layers className="h-3 w-3" />
+                            <span>{line}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCourseLineInImport(line)}
+                              className="hover:text-violet-950"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-44 overflow-y-auto bg-white">
+                      {loadingLmsCourses ? (
+                        <div className="p-4 text-center text-xs text-slate-400">
+                          Đang tải danh sách bộ môn từ LMS...
+                        </div>
+                      ) : importFilteredCourseLines.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-400">
+                          Không tìm thấy bộ môn nào phù hợp.
+                        </div>
+                      ) : (
+                        importFilteredCourseLines.map((line) => {
+                          const isChecked = importSelectedCourseLines.includes(line.name)
+                          return (
+                            <div
+                              key={line.name}
+                              onClick={() => handleToggleCourseLineInImport(line.name)}
+                              className={`px-3 py-1.5 flex items-center justify-between cursor-pointer text-xs ${
+                                isChecked
+                                  ? 'bg-violet-50/70 font-semibold text-violet-900'
+                                  : 'hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 truncate">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => {}}
+                                  className="rounded text-[#a1001f] focus:ring-[#a1001f] h-3.5 w-3.5"
+                                />
+                                <span className="truncate">{line.name}</span>
+                              </div>
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                {line.courseCount} khóa học
+                              </span>
+                            </div>
+                          )
+                        })
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <>
                     <div className="flex items-center gap-2">
@@ -1655,7 +2210,13 @@ export default function GradingCriteriaAdminPage() {
                 disabled={
                   isSavingImport ||
                   (parsedCriteria.length === 0 && !importRubricId) ||
-                  (importRubricType === 'course' && importSelectedCourses.length === 0)
+                  (importRubricType === 'course' && importSelectedCourses.length === 0) ||
+                  (importRubricType === 'common' &&
+                    importCommonScope === 'course_lines' &&
+                    importSelectedCourseLines.length === 0) ||
+                  (importRubricType === 'common' &&
+                    importCommonScope === 'courses' &&
+                    importSelectedCourses.length === 0)
                 }
                 onClick={handleSaveImport}
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#a1001f] text-xs font-semibold text-white hover:bg-[#850019] transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"

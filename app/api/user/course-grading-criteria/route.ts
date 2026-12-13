@@ -23,61 +23,124 @@ export async function GET(request: NextRequest) {
     }
 
     // 1. Truy vấn các bộ tiêu chí mới (grading_rubrics) gồm cả tiêu chí khóa học và tiêu chí chung
+    // Dùng LEFT JOIN LATERAL (... LIMIT 1) để tránh nhân bản dòng khi 1 rubric gán nhiều khóa có tên/mã gần giống nhau
     const rubricQuery = `
-      SELECT DISTINCT
+      WITH candidate_rubrics AS (
+        SELECT
+          r.id AS rubric_id,
+          r.name AS rubric_name,
+          r.type AS rubric_type,
+          r.apply_to_all_courses,
+          COALESCE(r.applied_course_lines, '{}'::text[]) AS applied_course_lines,
+          matched_rc.course_id,
+          matched_rc.course_name,
+          matched_rc.course_code,
+          COALESCE(matched_rc.is_exact_course_id, false) AS is_exact_course_id,
+          COALESCE(matched_rc.is_course_line_match, false) AS is_course_line_match
+        FROM grading_rubrics r
+        LEFT JOIN LATERAL (
+          SELECT
+            rc.course_id,
+            rc.course_name,
+            rc.course_code,
+            ($1 <> '' AND rc.course_id = $1) AS is_exact_course_id,
+            false AS is_course_line_match
+          FROM grading_rubric_courses rc
+          WHERE rc.rubric_id = r.id
+            AND (
+              ($1 <> '' AND (rc.course_id = $1 OR rc.course_code = $1))
+              OR ($2 <> '' AND (
+                LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2))
+                OR LOWER(TRIM($2)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%'
+                OR LOWER(TRIM(rc.course_name)) LIKE '%' || LOWER(TRIM($2)) || '%'
+              ))
+              OR ($3 <> '' AND (
+                LOWER(TRIM(rc.course_code)) = LOWER(TRIM($3))
+                OR LOWER(TRIM(rc.course_name)) = LOWER(TRIM($3))
+              ))
+              OR ($4 <> '' AND r.type = 'course' AND (
+                LOWER(TRIM(rc.course_name)) = LOWER(TRIM($4))
+                OR LOWER(TRIM($4)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%'
+              ))
+              OR ($5 <> '' AND r.type = 'course' AND LOWER(TRIM($5)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%')
+            )
+          ORDER BY
+            CASE WHEN $1 <> '' AND rc.course_id = $1 THEN 0 ELSE 1 END,
+            CASE WHEN $2 <> '' AND LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2)) THEN 0 ELSE 1 END,
+            CASE WHEN $3 <> '' AND LOWER(TRIM(rc.course_code)) = LOWER(TRIM($3)) THEN 0 ELSE 1 END,
+            rc.id ASC
+          LIMIT 1
+        ) matched_rc ON true
+        WHERE (
+          (r.type = 'course' AND matched_rc.course_id IS NOT NULL)
+          OR
+          (r.type = 'common' AND (
+            r.apply_to_all_courses = true
+            OR (
+              $4 <> '' AND EXISTS (
+                SELECT 1
+                FROM unnest(COALESCE(r.applied_course_lines, '{}'::text[])) AS line_name
+                WHERE LOWER(TRIM(line_name)) = LOWER(TRIM($4))
+              )
+            )
+            OR matched_rc.course_id IS NOT NULL
+          ))
+        )
+      ),
+      filtered_rubrics AS (
+        SELECT cr.*
+        FROM candidate_rubrics cr
+        WHERE
+          -- Nếu đã có rubric chuyên môn khớp chính xác course_id thì ưu tiên chỉ lấy rubric đó
+          (
+            cr.rubric_type = 'course'
+            AND (
+              cr.is_exact_course_id
+              OR NOT EXISTS (
+                SELECT 1 FROM candidate_rubrics cr2
+                WHERE cr2.rubric_type = 'course' AND cr2.is_exact_course_id
+              )
+            )
+          )
+          OR
+          -- Nếu đã có rubric chung khớp chính xác course_id hoặc bộ môn thì không kéo nhầm rubric chung khác theo LIKE
+          (
+            cr.rubric_type = 'common'
+            AND (
+              cr.apply_to_all_courses = true
+              OR cr.is_exact_course_id
+              OR (
+                $4 <> '' AND EXISTS (
+                  SELECT 1
+                  FROM unnest(cr.applied_course_lines) AS line_name
+                  WHERE LOWER(TRIM(line_name)) = LOWER(TRIM($4))
+                )
+              )
+              OR NOT EXISTS (
+                SELECT 1 FROM candidate_rubrics cr2
+                WHERE cr2.rubric_type = 'common' AND cr2.is_exact_course_id
+              )
+            )
+          )
+      )
+      SELECT
         i.id,
-        r.id AS rubric_id,
-        r.name AS rubric_name,
-        r.type AS rubric_type,
-        CASE WHEN r.type = 'course' THEN 1 ELSE 2 END AS sort_type,
-        COALESCE(rc.course_id, $1) AS course_id,
-        COALESCE(rc.course_name, $2) AS course_name,
-        rc.course_code,
+        fr.rubric_id,
+        fr.rubric_name,
+        fr.rubric_type,
+        CASE WHEN fr.rubric_type = 'course' THEN 1 ELSE 2 END AS sort_type,
+        COALESCE(fr.course_id, $1) AS course_id,
+        COALESCE(fr.course_name, $2) AS course_name,
+        fr.course_code,
         i.group_name,
         i.content,
         i.max_score,
         i.order_index
-      FROM grading_rubrics r
-      JOIN grading_rubric_items i ON i.rubric_id = r.id
-      LEFT JOIN grading_rubric_courses rc ON rc.rubric_id = r.id
-      WHERE (
-        (r.type = 'course' AND (
-          ($1 <> '' AND (rc.course_id = $1 OR rc.course_code = $1))
-          OR ($2 <> '' AND (
-            LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2))
-            OR LOWER(TRIM($2)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%'
-            OR LOWER(TRIM(rc.course_name)) LIKE '%' || LOWER(TRIM($2)) || '%'
-          ))
-          OR ($3 <> '' AND (
-            LOWER(TRIM(rc.course_code)) = LOWER(TRIM($3))
-            OR LOWER(TRIM(rc.course_name)) = LOWER(TRIM($3))
-          ))
-          OR ($4 <> '' AND (
-            LOWER(TRIM(rc.course_name)) = LOWER(TRIM($4))
-            OR LOWER(TRIM($4)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%'
-          ))
-          OR ($5 <> '' AND LOWER(TRIM($5)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%')
-        ))
-        OR
-        (r.type = 'common' AND (
-          r.apply_to_all_courses = true 
-          OR (
-            $4 <> '' AND EXISTS (
-              SELECT 1
-              FROM unnest(COALESCE(r.applied_course_lines, '{}'::text[])) AS line_name
-              WHERE LOWER(TRIM(line_name)) = LOWER(TRIM($4))
-            )
-          )
-          OR ($1 <> '' AND (rc.course_id = $1 OR rc.course_code = $1))
-          OR ($2 <> '' AND (
-            LOWER(TRIM(rc.course_name)) = LOWER(TRIM($2))
-            OR LOWER(TRIM($2)) LIKE '%' || LOWER(TRIM(rc.course_name)) || '%'
-          ))
-        ))
-      )
-      ORDER BY 
-        CASE WHEN r.type = 'course' THEN 1 ELSE 2 END,
-        r.id ASC,
+      FROM filtered_rubrics fr
+      JOIN grading_rubric_items i ON i.rubric_id = fr.rubric_id
+      ORDER BY
+        CASE WHEN fr.rubric_type = 'course' THEN 1 ELSE 2 END,
+        fr.rubric_id ASC,
         i.order_index ASC,
         i.id ASC
     `;
@@ -137,19 +200,27 @@ function formatResponse(rows: any[]) {
     });
   }
 
-  const items = rows.map((r: any) => ({
-    id: r.id,
-    rubricId: r.rubric_id,
-    rubricName: r.rubric_name,
-    rubricType: r.rubric_type || 'course', // 'course' hoặc 'common'
-    courseId: r.course_id,
-    courseName: r.course_name,
-    courseCode: r.course_code,
-    groupName: r.group_name,
-    content: r.content,
-    maxScore: Number(r.max_score) || 0,
-    orderIndex: r.order_index,
-  }));
+  const seenItemIds = new Set<string>();
+  const items = rows
+    .filter((r: any) => {
+      const key = `${r.rubric_type || 'course'}_${r.id}`;
+      if (seenItemIds.has(key)) return false;
+      seenItemIds.add(key);
+      return true;
+    })
+    .map((r: any) => ({
+      id: r.id,
+      rubricId: r.rubric_id,
+      rubricName: r.rubric_name,
+      rubricType: r.rubric_type || 'course', // 'course' hoặc 'common'
+      courseId: r.course_id,
+      courseName: r.course_name,
+      courseCode: r.course_code,
+      groupName: r.group_name,
+      content: r.content,
+      maxScore: Number(r.max_score) || 0,
+      orderIndex: r.order_index,
+    }));
 
   const hasCourse = items.some((item) => item.rubricType === 'course');
   const hasCommon = items.some((item) => item.rubricType === 'common');

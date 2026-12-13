@@ -5,6 +5,7 @@ import { useQueryState } from '@/lib/use-query-state'
 
 
 import { PageContainer } from '@/components/PageContainer'
+import { Icon } from '@/components/ui/primitives'
 import DateRangePicker from '@/components/portfolio/DateRangePicker'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
@@ -27,6 +28,7 @@ import {
   Eye,
   FileSpreadsheet,
   Filter,
+  Globe,
   LockKeyhole,
   Loader2,
   MapPin,
@@ -37,6 +39,7 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Target,
   Users,
   X,
   type LucideIcon,
@@ -1358,6 +1361,122 @@ const COMMON_DEMO_GRADE_LEVELS: readonly CommonDemoGradeLevel[] = [
   'Vận dụng linh hoạt',
 ] as const
 
+const COMMON_DEMO_GRADE_DESCRIPTIONS: Record<CommonDemoGradeLevel, string> = {
+  'Cơ bản': 'Biết tương tác với AI',
+  'Đạt chuẩn': 'Biết áp dụng AI vào đúng LO của khóa học',
+  'Thành thạo': 'Biết áp dụng AI ngoài phạm vi bài học',
+  'Vận dụng linh hoạt':
+    'Vận dụng AI để giải quyết vấn đề thực tế, phát triển giải pháp mới và không phụ thuộc vào hướng dẫn có sẵn.',
+}
+
+function CommonDemoLevelButton({
+  level,
+  isSelected,
+  disabled,
+  onSelect,
+  className,
+}: {
+  level: CommonDemoGradeLevel
+  isSelected: boolean
+  disabled: boolean
+  onSelect: () => void
+  className?: string
+}) {
+  const wrapperRef = useRef<HTMLSpanElement>(null)
+  const [tooltipPos, setTooltipPos] = useState<{
+    left: number
+    top: number
+    placeBelow: boolean
+  } | null>(null)
+
+  const activeClass =
+    level === 'Vận dụng linh hoạt'
+      ? 'bg-emerald-600 text-white border-emerald-600 font-bold'
+      : level === 'Thành thạo'
+        ? 'bg-sky-600 text-white border-sky-600 font-bold'
+        : level === 'Đạt chuẩn'
+          ? 'bg-amber-500 text-white border-amber-500 font-bold'
+          : 'bg-rose-600 text-white border-rose-600 font-bold'
+
+  const tooltipTitleClass =
+    level === 'Vận dụng linh hoạt'
+      ? 'text-emerald-400'
+      : level === 'Thành thạo'
+        ? 'text-sky-400'
+        : level === 'Đạt chuẩn'
+          ? 'text-amber-400'
+          : 'text-rose-400'
+
+  const showTooltip = useCallback(() => {
+    const el = wrapperRef.current
+    if (!el || typeof window === 'undefined') return
+    const rect = el.getBoundingClientRect()
+    const halfMaxWidth = 135
+    const clampedLeft = Math.min(
+      Math.max(rect.left + rect.width / 2, halfMaxWidth + 8),
+      window.innerWidth - halfMaxWidth - 8,
+    )
+    const placeBelow = rect.top < 90
+    setTooltipPos({
+      left: clampedLeft,
+      top: placeBelow ? rect.bottom + 8 : rect.top - 8,
+      placeBelow,
+    })
+  }, [])
+
+  const hideTooltip = useCallback(() => {
+    setTooltipPos(null)
+  }, [])
+
+  const description = COMMON_DEMO_GRADE_DESCRIPTIONS[level]
+
+  return (
+    <span
+      ref={wrapperRef}
+      onMouseEnter={showTooltip}
+      onMouseLeave={hideTooltip}
+      className="inline-flex w-full"
+    >
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onSelect}
+        onFocus={showTooltip}
+        onBlur={hideTooltip}
+        aria-label={`${level}: ${description}`}
+        className={cn(
+          'w-full rounded border text-center transition-colors disabled:cursor-not-allowed',
+          isSelected
+            ? activeClass
+            : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50',
+          className,
+        )}
+      >
+        {level}
+      </button>
+      {tooltipPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{
+              left: tooltipPos.left,
+              top: tooltipPos.top,
+              transform: tooltipPos.placeBelow
+                ? 'translate(-50%, 0)'
+                : 'translate(-50%, -100%)',
+            }}
+            className="fixed z-[9999] pointer-events-none max-w-[260px] rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lg border border-slate-700/80"
+          >
+            <div className={cn('font-semibold mb-0.5', tooltipTitleClass)}>{level}</div>
+            <div className="text-slate-100">{description}</div>
+          </div>,
+          document.body,
+        )}
+    </span>
+  )
+}
+
 function normalizeCommonDemoLevel(level: string | undefined): CommonDemoGradeLevel {
   const raw = (level || '').trim()
   if (raw === 'Cơ bản' || raw === 'Chưa đạt') return 'Cơ bản'
@@ -1976,7 +2095,10 @@ function StudentDemoGradingModal({
     } else if (level === 'Chưa đạt') {
       earned = 0
     } else if (level === 'Hoàn thành') {
-      earned = Math.round(maxScore * 0.5 * 1000) / 1000
+      earned =
+        Math.abs(Number(maxScore) - 0.25) < 0.001
+          ? 0.1
+          : Math.round(maxScore * 0.5 * 1000) / 1000
     }
 
     setItems((prev) => ({
@@ -2022,50 +2144,36 @@ function StudentDemoGradingModal({
       allItems.some((it) => it.rubricType === 'common')
   )
 
-  const { totalScore, maxPossibleScore } = useMemo(() => {
+  const {
+    totalScore,
+    maxPossibleScore,
+    courseMaxTotal,
+    commonMaxTotal,
+  } = useMemo(() => {
     const getEffectiveMax = (it: (typeof allItems)[number]) =>
       it.rubricType === 'common'
         ? getCommonCriterionScore(it.groupName, Number(it.maxScore) || 0, 'Vận dụng linh hoạt')
         : Number(it.maxScore) || 0
 
-    if (isDualRubric) {
-      const courseItems = allItems.filter((it) => it.rubricType !== 'common')
-      const commonItems = allItems.filter((it) => it.rubricType === 'common')
+    const courseItems = allItems.filter((it) => it.rubricType !== 'common')
+    const commonItems = allItems.filter((it) => it.rubricType === 'common')
 
-      const courseMax = courseItems.reduce((s, it) => s + getEffectiveMax(it), 0)
-      const commonMax = commonItems.reduce((s, it) => s + getEffectiveMax(it), 0)
+    const courseMax = courseItems.reduce((s, it) => s + getEffectiveMax(it), 0)
+    const commonMax = commonItems.reduce((s, it) => s + getEffectiveMax(it), 0)
 
-      const courseEarned = courseItems.reduce(
-        (s, it) => s + (Number(items[it.id]?.earnedScore) || 0),
-        0
-      )
-      const commonEarned = commonItems.reduce(
-        (s, it) => s + (Number(items[it.id]?.earnedScore) || 0),
-        0
-      )
+    const earnedTotal = allItems.reduce(
+      (s, it) => s + (Number(items[it.id]?.earnedScore) || 0),
+      0
+    )
+    const maxTotal = courseMax + commonMax
 
-      const courseWeighted = courseMax > 0 ? (courseEarned / courseMax) * 5.0 * 0.6 : 0
-      const commonWeighted = commonMax > 0 ? (commonEarned / commonMax) * 5.0 * 0.4 : 0
-
-      return {
-        totalScore: Math.round((courseWeighted + commonWeighted) * 1000) / 1000,
-        maxPossibleScore: 5.0,
-      }
-    } else {
-      const earnedTotal = allItems.reduce(
-        (s, it) => s + (Number(items[it.id]?.earnedScore) || 0),
-        0
-      )
-      const maxTotal = allItems.reduce(
-        (s, it) => s + getEffectiveMax(it),
-        0
-      )
-      return {
-        totalScore: Math.round(earnedTotal * 1000) / 1000,
-        maxPossibleScore: maxTotal > 0 ? Math.round(maxTotal * 1000) / 1000 : 5.0,
-      }
+    return {
+      totalScore: Math.round(earnedTotal * 1000) / 1000,
+      maxPossibleScore: maxTotal > 0 ? Math.round(maxTotal * 1000) / 1000 : 5.0,
+      courseMaxTotal: Math.round(courseMax * 1000) / 1000,
+      commonMaxTotal: Math.round(commonMax * 1000) / 1000,
     }
-  }, [allItems, items, isDualRubric])
+  }, [allItems, items])
 
   const handleSave = async () => {
     if (!perm.canEdit) {
@@ -2138,6 +2246,12 @@ function StudentDemoGradingModal({
   }
 
   let globalRowCounter = 0
+  const extraSectionRowsAfterFirst = isDualRubric
+    ? courseCriteria.groups.filter(
+        (group, gIdx) =>
+          gIdx > 0 && courseCriteria.groups[gIdx - 1]?.rubricType !== group.rubricType,
+      ).length
+    : 0
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-2.5 sm:p-4 backdrop-blur-xs">
@@ -2157,11 +2271,13 @@ function StudentDemoGradingModal({
           </h2>
           {isDualRubric && (
             <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
-              <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
-                🎯 Chuyên môn: 60%
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                <Icon icon={Target} size="xs" className="text-indigo-600" />
+                <span>Chuyên môn: {formatScoreMax3(courseMaxTotal)} điểm</span>
               </span>
-              <span className="font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                🌐 Tiêu chí chung: 40%
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                <Icon icon={Globe} size="xs" className="text-emerald-600" />
+                <span>Tiêu chí chung: {formatScoreMax3(commonMaxTotal)} điểm</span>
               </span>
             </div>
           )}
@@ -2323,15 +2439,22 @@ function StudentDemoGradingModal({
                       {isFirstInType && isDualRubric && (
                         <div
                           className={cn(
-                            'rounded-md px-3 py-2 text-[11px] font-bold uppercase tracking-wider border',
+                            'flex items-center gap-1.5 rounded-md px-3 py-2 text-[11px] font-bold uppercase tracking-wider border',
                             isCommon
                               ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
                               : 'bg-indigo-50 text-indigo-900 border-indigo-300',
                           )}
                         >
-                          {isCommon
-                            ? `🌐 Tiêu chí chấm điểm chung (${courseCriteria.weights?.commonWeightPercent}%)`
-                            : `🎯 Tiêu chí chuyên môn theo khóa (${courseCriteria.weights?.courseWeightPercent}%)`}
+                          <Icon
+                            icon={isCommon ? Globe : Target}
+                            size="xs"
+                            className={isCommon ? 'text-emerald-700' : 'text-indigo-700'}
+                          />
+                          <span>
+                            {isCommon
+                              ? `Tiêu chí chấm điểm chung (Tối đa ${formatScoreMax3(commonMaxTotal)} điểm)`
+                              : `Tiêu chí chuyên môn theo khóa (Tối đa ${formatScoreMax3(courseMaxTotal)} điểm)`}
+                          </span>
                         </div>
                       )}
 
@@ -2384,40 +2507,23 @@ function StudentDemoGradingModal({
 
                                 {isCommon ? (
                                   <div className="grid grid-cols-2 gap-1 text-[11px] font-semibold">
-                                    {COMMON_DEMO_GRADE_LEVELS.map((lvl) => {
-                                      const isSelected = cur.level === lvl
-                                      const activeClass =
-                                        lvl === 'Vận dụng linh hoạt'
-                                          ? 'bg-emerald-600 text-white border-emerald-600 font-bold'
-                                          : lvl === 'Thành thạo'
-                                            ? 'bg-sky-600 text-white border-sky-600 font-bold'
-                                            : lvl === 'Đạt chuẩn'
-                                              ? 'bg-amber-500 text-white border-amber-500 font-bold'
-                                              : 'bg-rose-600 text-white border-rose-600 font-bold'
-                                      return (
-                                        <button
-                                          key={lvl}
-                                          type="button"
-                                          disabled={!perm.canEdit}
-                                          onClick={() =>
-                                            handleLevelChange(
-                                              item.id,
-                                              Number(item.maxScore) || 0,
-                                              lvl,
-                                              { isCommon: true, groupName: group.groupName },
-                                            )
-                                          }
-                                          className={cn(
-                                            'py-1.5 px-1.5 rounded-md border text-center transition-colors disabled:cursor-not-allowed',
-                                            isSelected
-                                              ? activeClass
-                                              : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50',
-                                          )}
-                                        >
-                                          {lvl}
-                                        </button>
-                                      )
-                                    })}
+                                    {COMMON_DEMO_GRADE_LEVELS.map((lvl) => (
+                                      <CommonDemoLevelButton
+                                        key={lvl}
+                                        level={lvl}
+                                        isSelected={cur.level === lvl}
+                                        disabled={!perm.canEdit}
+                                        onSelect={() =>
+                                          handleLevelChange(
+                                            item.id,
+                                            Number(item.maxScore) || 0,
+                                            lvl,
+                                            { isCommon: true, groupName: group.groupName },
+                                          )
+                                        }
+                                        className="py-1.5 px-1.5 rounded-md"
+                                      />
+                                    ))}
                                   </div>
                                 ) : (
                                   <div className="grid grid-cols-3 rounded-md border border-gray-300 overflow-hidden text-[11px] font-semibold">
@@ -2513,22 +2619,27 @@ function StudentDemoGradingModal({
 
               {/* Desktop table layout (>= md) */}
               <div className="hidden md:block border border-red-900 rounded-md overflow-x-auto shadow-xs">
-                <table className="w-full min-w-[820px] table-fixed text-left text-xs border-collapse">
+                <table
+                  className={cn(
+                    'w-full table-fixed text-left text-xs border-collapse',
+                    judgeInfo.hasJudge ? 'min-w-[1100px]' : 'min-w-[1000px]',
+                  )}
+                >
                   <colgroup>
-                    <col className="w-[160px]" />
-                    <col />
-                    <col className="w-[75px]" />
+                    <col className="w-[150px]" />
+                    <col className="min-w-[240px]" />
+                    <col className="w-[70px]" />
                     <col className="w-[195px]" />
-                    <col className="w-[85px]" />
+                    <col className="w-[80px]" />
                     {judgeInfo.hasJudge ? (
                       <>
-                        <col className="w-[135px]" />
-                        <col className="w-[135px]" />
+                        <col className="w-[125px]" />
+                        <col className="w-[125px]" />
                       </>
                     ) : (
-                      <col className="w-[180px]" />
+                      <col className="w-[165px]" />
                     )}
-                    <col className="w-[105px]" />
+                    <col className="w-[95px]" />
                   </colgroup>
                   <thead>
                     <tr className="bg-[#a1001f] text-white font-bold text-center border-b border-red-900 divide-x divide-red-800">
@@ -2585,10 +2696,25 @@ function StudentDemoGradingModal({
                         <Fragment key={group.groupName || gIdx}>
                           {isFirstInType && isDualRubric && (
                             <tr className={isCommon ? 'bg-emerald-50 text-emerald-900 font-bold border-t-2 border-emerald-300 divide-x divide-emerald-200' : 'bg-indigo-50 text-indigo-900 font-bold border-t-2 border-indigo-300 divide-x divide-indigo-200'}>
-                              <td colSpan={judgeInfo.hasJudge ? 8 : 7} className="py-1.5 px-3 text-xs uppercase tracking-wider">
-                                {isCommon
-                                  ? `🌐 TIÊU CHÍ CHẤM ĐIỂM CHUNG (TRỌNG SỐ ${courseCriteria.weights?.commonWeightPercent}%)`
-                                  : `🎯 TIÊU CHÍ CHUYÊN MÔN THEO KHÓA (TRỌNG SỐ ${courseCriteria.weights?.courseWeightPercent}%)`}
+                              <td
+                                colSpan={gIdx === 0 ? (judgeInfo.hasJudge ? 8 : 7) : (judgeInfo.hasJudge ? 7 : 6)}
+                                className={cn(
+                                  'py-2 px-3 text-xs uppercase tracking-wider',
+                                  gIdx > 0 && 'border-r border-red-900',
+                                )}
+                              >
+                                <div className="inline-flex items-center gap-1.5">
+                                  <Icon
+                                    icon={isCommon ? Globe : Target}
+                                    size="sm"
+                                    className={isCommon ? 'text-emerald-700' : 'text-indigo-700'}
+                                  />
+                                  <span>
+                                    {isCommon
+                                      ? `TIÊU CHÍ CHẤM ĐIỂM CHUNG (TỐI ĐA ${formatScoreMax3(commonMaxTotal)} ĐIỂM)`
+                                      : `TIÊU CHÍ CHUYÊN MÔN THEO KHÓA (TỐI ĐA ${formatScoreMax3(courseMaxTotal)} ĐIỂM)`}
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           )}
@@ -2638,40 +2764,23 @@ function StudentDemoGradingModal({
                                 <td className="py-2 px-1.5 text-center align-middle">
                                   {isCommon ? (
                                     <div className="grid grid-cols-2 gap-1 text-[10px] font-semibold">
-                                      {COMMON_DEMO_GRADE_LEVELS.map((lvl) => {
-                                        const isSelected = cur.level === lvl
-                                        const activeClass =
-                                          lvl === 'Vận dụng linh hoạt'
-                                            ? 'bg-emerald-600 text-white border-emerald-600 font-bold'
-                                            : lvl === 'Thành thạo'
-                                              ? 'bg-sky-600 text-white border-sky-600 font-bold'
-                                              : lvl === 'Đạt chuẩn'
-                                                ? 'bg-amber-500 text-white border-amber-500 font-bold'
-                                                : 'bg-rose-600 text-white border-rose-600 font-bold'
-                                        return (
-                                          <button
-                                            key={lvl}
-                                            type="button"
-                                            disabled={!perm.canEdit}
-                                            onClick={() =>
-                                              handleLevelChange(
-                                                item.id,
-                                                Number(item.maxScore) || 0,
-                                                lvl,
-                                                { isCommon: true, groupName: group.groupName },
-                                              )
-                                            }
-                                            className={cn(
-                                              'px-1.5 py-1 rounded border transition-colors leading-tight disabled:cursor-not-allowed',
-                                              isSelected
-                                                ? activeClass
-                                                : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50',
-                                            )}
-                                          >
-                                            {lvl}
-                                          </button>
-                                        )
-                                      })}
+                                      {COMMON_DEMO_GRADE_LEVELS.map((lvl) => (
+                                        <CommonDemoLevelButton
+                                          key={lvl}
+                                          level={lvl}
+                                          isSelected={cur.level === lvl}
+                                          disabled={!perm.canEdit}
+                                          onSelect={() =>
+                                            handleLevelChange(
+                                              item.id,
+                                              Number(item.maxScore) || 0,
+                                              lvl,
+                                              { isCommon: true, groupName: group.groupName },
+                                            )
+                                          }
+                                          className="px-1.5 py-1 leading-tight"
+                                        />
+                                      ))}
                                     </div>
                                   ) : (
                                     <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-[11px] font-semibold shadow-xs">
@@ -2747,7 +2856,7 @@ function StudentDemoGradingModal({
                                     </td>
 
                                     {/* Cột 7: Ghi chú Judge */}
-                                    <td className="py-2 px-1.5 align-middle">
+                                    <td className="py-2 px-1.5 align-middle border-r border-red-900">
                                       <input
                                         type="text"
                                         placeholder={canEditJudge ? (judgeInfo.name ? `Ghi chú ${judgeInfo.name}...` : 'Ghi chú Judge...') : ''}
@@ -2761,7 +2870,7 @@ function StudentDemoGradingModal({
                                   </>
                                 ) : (
                                   /* Cột 6: Ghi chú (chỉ có Lec) */
-                                  <td className="py-2 px-1.5 align-middle">
+                                  <td className="py-2 px-1.5 align-middle border-r border-red-900">
                                     <input
                                       type="text"
                                       placeholder={canEditLec ? (lecName ? `Ghi chú ${lecName}...` : 'Ghi chú...') : ''}
@@ -2777,8 +2886,8 @@ function StudentDemoGradingModal({
                                 {/* Cột cuối: Tổng Điểm (Gộp toàn bảng thành 1 ô lớn như ảnh mẫu) */}
                                 {isGlobalFirst && (
                                   <td
-                                    rowSpan={totalItemsCount}
-                                    className="text-center align-middle bg-red-50/20 p-2 border-l border-red-900"
+                                    rowSpan={totalItemsCount + extraSectionRowsAfterFirst}
+                                    className="text-center align-middle bg-red-50/20 p-2 !border-l !border-red-900"
                                   >
                                     <div className="font-black font-mono text-2xl md:text-3xl text-gray-950">
                                       {formatScoreMax3(totalScore)}
@@ -2865,7 +2974,7 @@ function StudentDemoGradingModal({
                 {perm.reason || 'Bảng điểm đang ở chế độ xem, không được chỉnh sửa.'}
               </span>
             ) : isDualRubric ? (
-              'Điểm tổng kết = (Chuyên môn × 60%) + (Chung × 40%) quy về thang 5.'
+              'Điểm tổng kết = Tổng cột "Điểm đạt được" của Tiêu chí chuyên môn theo khóa và Tiêu chí chấm điểm chung.'
             ) : (
               'Điểm tổng kết tính theo tổng điểm các tiêu chí của khóa học.'
             )}

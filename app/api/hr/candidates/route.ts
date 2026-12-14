@@ -2,6 +2,7 @@ import { requireBearerSession } from '@/lib/datasource-api-auth';
 import { withApiProtection } from '@/lib/api-protection';
 import { generateCandidateCode } from '@/lib/candidate-code';
 import pool from '@/lib/db';
+import { getGenDedupeKey, parseGenName } from '@/lib/hr-gen-utils';
 import bcrypt from 'bcryptjs';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -89,6 +90,65 @@ function getGenNumber(genName: string) {
 
 function isStandardCandidateCode(code: string | null | undefined) {
   return typeof code === 'string' && /^\d{7}$/.test(code.trim());
+}
+
+async function validateHrOrSuperAdmin(
+  requestEmail: string,
+): Promise<{ ok: boolean; status: number; message?: string }> {
+  const userResult = await pool.query(
+    `SELECT id, role, is_active FROM app_users WHERE email = $1 LIMIT 1`,
+    [requestEmail],
+  );
+  if (userResult.rows.length === 0 || !userResult.rows[0].is_active) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.',
+    };
+  }
+  const user = userResult.rows[0] as { id: number; role: string };
+  const primaryRole = normalizeValue(user.role).toLowerCase();
+  if (primaryRole === 'super_admin' || primaryRole === 'hr') {
+    return { ok: true, status: 200 };
+  }
+
+  const rolesResult = await pool.query(
+    `SELECT role_code FROM user_roles WHERE user_id = $1`,
+    [user.id],
+  );
+  const hasAllowedRole = rolesResult.rows.some((r: { role_code: string }) => {
+    const code = normalizeValue(r.role_code).toUpperCase();
+    return code === 'HR' || code === 'SUPER_ADMIN';
+  });
+
+  if (!hasAllowedRole) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Chỉ role HR và super_admin mới được thực hiện thao tác này.',
+    };
+  }
+  return { ok: true, status: 200 };
+}
+
+async function ensureCandidatePortalUser(candidateId: number, candidateCode: string) {
+  const salt = await bcrypt.genSalt(10);
+  const defaultPasswordHash = await bcrypt.hash(DEFAULT_CANDIDATE_PASSWORD, salt);
+  const updateUserRes = await pool.query(
+    `UPDATE hr_candidate_users
+     SET username = $2, is_active = true
+     WHERE candidate_id = $1`,
+    [candidateId, candidateCode],
+  );
+
+  if (updateUserRes.rowCount === 0) {
+    await pool.query(
+      `INSERT INTO hr_candidate_users (candidate_id, username, password_hash)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (username) DO NOTHING`,
+      [candidateId, candidateCode, defaultPasswordHash],
+    );
+  }
 }
 
 async function validateHrAccess(requestEmail: string): Promise<{ ok: boolean; status: number; message?: string }> {
@@ -275,6 +335,10 @@ const handleGet = async (request: NextRequest) => {
         },
       },
       availableGens: gensResult.rows.map((r: any) => r.gen_name),
+      genCatalog: gensResult.rows.map((r: { id: number; gen_name: string }) => ({
+        id: r.id,
+        gen_name: r.gen_name,
+      })),
     });
   } catch (error) {
     console.error('HR candidates GET error:', error);
@@ -293,9 +357,12 @@ const handlePost = async (request: NextRequest) => {
 
     const body = await request.json();
     const candidateId = Number(body.candidateId);
-    const genName = normalizeValue(body.assignedGen).toUpperCase();
+    const requestedGenId = body.genId !== undefined && body.genId !== null ? Number(body.genId) : null;
+    const rawAssignedGen = normalizeValue(body.assignedGen);
+    const parsedAssignedGen = parseGenName(rawAssignedGen);
+    const canonicalGenName = parsedAssignedGen.canonicalName;
 
-    if (!candidateId || !genName) {
+    if (!candidateId || (!canonicalGenName && !(requestedGenId && Number.isInteger(requestedGenId) && requestedGenId > 0))) {
       return NextResponse.json({ error: 'candidateId và assignedGen là bắt buộc.' }, { status: 400 });
     }
 
@@ -311,15 +378,53 @@ const handlePost = async (request: NextRequest) => {
       return NextResponse.json({ error: 'Không tìm thấy ứng viên.' }, { status: 404 });
     }
 
-    // Lookup gen_id từ catalog
-    const genResult = await pool.query(
-      `INSERT INTO hr_gen_catalog (gen_name, source, created_by_email, is_active)
-       VALUES ($1, 'manual', $2, true)
-       ON CONFLICT (gen_name) DO UPDATE SET is_active = true, updated_at = CURRENT_TIMESTAMP
-       RETURNING id`,
-      [genName, auth.sessionEmail]
-    );
-    const genId = genResult.rows[0].id;
+    // Lookup gen_id từ catalog (tránh trùng lặp do khác hoa/thường hoặc tiền tố GEN)
+    let genId: number | null = null;
+    let resolvedGenName = canonicalGenName;
+
+    if (requestedGenId && Number.isInteger(requestedGenId) && requestedGenId > 0) {
+      const byIdRes = await pool.query(
+        `SELECT id, gen_name FROM hr_gen_catalog WHERE id = $1 LIMIT 1`,
+        [requestedGenId],
+      );
+      if (byIdRes.rows[0]) {
+        genId = byIdRes.rows[0].id;
+        resolvedGenName = byIdRes.rows[0].gen_name;
+      }
+    }
+
+    if (!genId && canonicalGenName) {
+      const targetDedupeKey = getGenDedupeKey(canonicalGenName);
+      const allGensRes = await pool.query(
+        `SELECT id, gen_name, is_active FROM hr_gen_catalog ORDER BY is_active DESC, id ASC`,
+      );
+      const matched = allGensRes.rows.find(
+        (row: { id: number; gen_name: string; is_active: boolean }) =>
+          getGenDedupeKey(row.gen_name) === targetDedupeKey,
+      );
+
+      if (matched) {
+        genId = matched.id;
+        resolvedGenName = matched.gen_name;
+        if (!matched.is_active) {
+          await pool.query(
+            `UPDATE hr_gen_catalog SET is_active = true, updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+            [matched.id],
+          );
+        }
+      } else {
+        const insertedRes = await pool.query(
+          `INSERT INTO hr_gen_catalog (gen_name, source, created_by_email, is_active)
+           VALUES ($1, 'manual', $2, true)
+           ON CONFLICT (gen_name) DO UPDATE SET is_active = true, updated_at = CURRENT_TIMESTAMP
+           RETURNING id, gen_name`,
+          [canonicalGenName, auth.sessionEmail],
+        );
+        genId = insertedRes.rows[0].id;
+        resolvedGenName = insertedRes.rows[0].gen_name;
+      }
+    }
+
     const candidate = candidateResult.rows[0] as {
       region_code: string | null;
       work_block: string | null;
@@ -327,7 +432,7 @@ const handlePost = async (request: NextRequest) => {
     };
 
     let generatedCandidateCode: string | null = null;
-    const genNumber = getGenNumber(genName);
+    const genNumber = getGenNumber(resolvedGenName);
     if (!isStandardCandidateCode(candidate.candidate_code) && genNumber) {
       generatedCandidateCode = await generateCandidateCode(
         candidate.region_code || '2',
@@ -355,23 +460,7 @@ const handlePost = async (request: NextRequest) => {
 
     const candidateCode = result.rows[0].candidate_code;
     if (candidateCode) {
-      const salt = await bcrypt.genSalt(10);
-      const defaultPasswordHash = await bcrypt.hash(DEFAULT_CANDIDATE_PASSWORD, salt);
-      const updateUserRes = await pool.query(
-        `UPDATE hr_candidate_users
-         SET username = $2, is_active = true
-         WHERE candidate_id = $1`,
-        [candidateId, candidateCode]
-      );
-
-      if (updateUserRes.rowCount === 0) {
-        await pool.query(
-          `INSERT INTO hr_candidate_users (candidate_id, username, password_hash)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (username) DO NOTHING`,
-          [candidateId, candidateCode, defaultPasswordHash]
-        );
-      }
+      await ensureCandidatePortalUser(candidateId, candidateCode);
     }
 
     return NextResponse.json({ success: true, candidate: result.rows[0] });
@@ -381,20 +470,243 @@ const handlePost = async (request: NextRequest) => {
   }
 };
 
-// ─── DELETE: Bỏ gán GEN ──────────────────────────────────────────────────────
+// ─── PATCH: Cập nhật GEN và Khu vực ứng viên (chỉ HR & super_admin) ─────────
+const handlePatch = async (request: NextRequest) => {
+  try {
+    const auth = await requireBearerSession(request);
+    if (!auth.ok) return auth.response;
+
+    const access = await validateHrOrSuperAdmin(auth.sessionEmail);
+    if (!access.ok) {
+      return NextResponse.json({ error: access.message }, { status: access.status });
+    }
+
+    const body = await request.json();
+    const candidateId = Number(body.candidateId);
+    if (!candidateId || !Number.isInteger(candidateId) || candidateId <= 0) {
+      return NextResponse.json({ error: 'candidateId là bắt buộc.' }, { status: 400 });
+    }
+
+    const hasRegionUpdate = body.regionCode !== undefined;
+    const hasGenUpdate = body.genId !== undefined;
+
+    if (!hasRegionUpdate && !hasGenUpdate) {
+      return NextResponse.json({ error: 'Cần chọn GEN hoặc khu vực để cập nhật.' }, { status: 400 });
+    }
+
+    let nextRegionCode: '1' | '2' | '3' | '4' | '5' | null = null;
+    if (hasRegionUpdate) {
+      nextRegionCode = normalizeRegionCode(String(body.regionCode ?? ''));
+      if (!nextRegionCode) {
+        return NextResponse.json(
+          { error: 'Khu vực không hợp lệ (chỉ nhận KV 1 - KV 5).' },
+          { status: 400 },
+        );
+      }
+    }
+
+    let nextGenId: number | null = null;
+    let nextGenName: string | null = null;
+    if (hasGenUpdate) {
+      if (body.genId === null || body.genId === '') {
+        nextGenId = null;
+        nextGenName = null;
+      } else {
+        const parsedGenId = Number(body.genId);
+        if (!Number.isInteger(parsedGenId) || parsedGenId <= 0) {
+          return NextResponse.json({ error: 'GEN không hợp lệ.' }, { status: 400 });
+        }
+        const genRes = await pool.query(
+          `SELECT id, gen_name FROM hr_gen_catalog WHERE id = $1 AND is_active = true LIMIT 1`,
+          [parsedGenId],
+        );
+        if (genRes.rowCount === 0) {
+          return NextResponse.json({ error: 'GEN được chọn không tồn tại hoặc đã bị xóa.' }, { status: 404 });
+        }
+        nextGenId = genRes.rows[0].id;
+        nextGenName = genRes.rows[0].gen_name;
+      }
+    }
+
+    const existingRes = await pool.query(
+      `SELECT id, gen_id, current_gen_id, region_code, work_block, candidate_code
+       FROM hr_candidates
+       WHERE id = $1 AND is_deleted = false
+       LIMIT 1`,
+      [candidateId],
+    );
+    if (existingRes.rowCount === 0) {
+      return NextResponse.json({ error: 'Không tìm thấy ứng viên.' }, { status: 404 });
+    }
+
+    const existing = existingRes.rows[0] as {
+      id: number;
+      gen_id: number | null;
+      current_gen_id: number | null;
+      region_code: string | null;
+      work_block: string | null;
+      candidate_code: string | null;
+    };
+
+    const effectiveRegion = nextRegionCode ?? existing.region_code ?? '2';
+    let generatedCandidateCode: string | null = null;
+    if (hasGenUpdate && nextGenId !== null && nextGenName && !isStandardCandidateCode(existing.candidate_code)) {
+      const genNumber = getGenNumber(nextGenName);
+      if (genNumber) {
+        generatedCandidateCode = await generateCandidateCode(
+          effectiveRegion,
+          genNumber,
+          existing.work_block || 'Tech',
+        );
+      }
+    }
+
+    const client = await pool.connect();
+    let updatedRow: Record<string, unknown>;
+    try {
+      await client.query('BEGIN');
+
+      const fromGenId = existing.current_gen_id ?? existing.gen_id;
+      if (hasGenUpdate && fromGenId !== null && nextGenId !== null && fromGenId !== nextGenId) {
+        await client.query(
+          `INSERT INTO hr_candidate_gen_transfers (candidate_id, from_gen_id, to_gen_id, reason, changed_by_email)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [candidateId, fromGenId, nextGenId, 'Cập nhật GEN từ danh sách ứng viên', auth.sessionEmail],
+        );
+      }
+
+      const setClauses: string[] = [];
+      const updateParams: unknown[] = [];
+      let paramIdx = 1;
+
+      if (hasRegionUpdate && nextRegionCode) {
+        setClauses.push(`region_code = $${paramIdx++}`);
+        updateParams.push(nextRegionCode);
+      }
+
+      if (hasGenUpdate) {
+        setClauses.push(`gen_id = $${paramIdx++}`);
+        updateParams.push(nextGenId);
+        setClauses.push(`current_gen_id = $${paramIdx++}`);
+        updateParams.push(nextGenId);
+
+        if (nextGenId !== null) {
+          setClauses.push(`initial_gen_id = COALESCE(initial_gen_id, $${paramIdx++})`);
+          updateParams.push(nextGenId);
+        }
+
+        if (generatedCandidateCode) {
+          setClauses.push(
+            `candidate_code = CASE WHEN candidate_code IS NULL OR candidate_code !~ '^\\d{7}$' THEN $${paramIdx++} ELSE candidate_code END`,
+          );
+          updateParams.push(generatedCandidateCode);
+        }
+      }
+
+      setClauses.push(`updated_by_email = $${paramIdx++}`);
+      updateParams.push(auth.sessionEmail);
+      setClauses.push(`updated_at = CURRENT_TIMESTAMP`);
+
+      updateParams.push(candidateId);
+
+      const updateRes = await client.query(
+        `UPDATE hr_candidates
+         SET ${setClauses.join(', ')}
+         WHERE id = $${paramIdx} AND is_deleted = false
+         RETURNING *`,
+        updateParams,
+      );
+      updatedRow = updateRes.rows[0];
+
+      await client.query('COMMIT');
+    } catch (err: any) {
+      await client.query('ROLLBACK');
+      if (err?.code === '23505') {
+        return NextResponse.json(
+          { error: 'Ứng viên với email này đã tồn tại trong GEN được chọn.' },
+          { status: 409 },
+        );
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    const finalCode = typeof updatedRow.candidate_code === 'string' ? updatedRow.candidate_code : '';
+    if (hasGenUpdate && nextGenId !== null && finalCode) {
+      await ensureCandidatePortalUser(candidateId, finalCode);
+    }
+
+    return NextResponse.json({
+      success: true,
+      candidate: {
+        ...updatedRow,
+        gen_name: hasGenUpdate ? (nextGenName || '') : undefined,
+      },
+    });
+  } catch (error) {
+    console.error('HR candidates PATCH error:', error);
+    return NextResponse.json({ error: 'Lỗi server.' }, { status: 500 });
+  }
+};
+
+// ─── DELETE: Xóa mềm ứng viên (mode=delete, chỉ HR/super_admin) hoặc bỏ gán GEN ─
 const handleDelete = async (request: NextRequest) => {
   try {
     const auth = await requireBearerSession(request);
     if (!auth.ok) return auth.response;
 
+    const mode = normalizeValue(request.nextUrl.searchParams.get('mode')).toLowerCase();
+    const candidateId = Number(request.nextUrl.searchParams.get('candidateId'));
+    if (!candidateId || !Number.isInteger(candidateId) || candidateId <= 0) {
+      return NextResponse.json({ error: 'candidateId là bắt buộc.' }, { status: 400 });
+    }
+
+    if (mode === 'delete') {
+      const access = await validateHrOrSuperAdmin(auth.sessionEmail);
+      if (!access.ok) {
+        return NextResponse.json({ error: access.message }, { status: access.status });
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const deleteRes = await client.query(
+          `UPDATE hr_candidates
+           SET is_deleted = true,
+               updated_by_email = $1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2 AND is_deleted = false
+           RETURNING id`,
+          [auth.sessionEmail, candidateId],
+        );
+
+        if (deleteRes.rowCount === 0) {
+          await client.query('ROLLBACK');
+          return NextResponse.json({ error: 'Không tìm thấy ứng viên hoặc ứng viên đã bị xóa.' }, { status: 404 });
+        }
+
+        await client.query(
+          `UPDATE hr_candidate_users SET is_active = false WHERE candidate_id = $1`,
+          [candidateId],
+        );
+
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+
+      return NextResponse.json({ success: true });
+    }
+
     const access = await validateHrAccess(auth.sessionEmail);
     if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
 
-    const candidateId = Number(request.nextUrl.searchParams.get('candidateId'));
-    if (!candidateId) return NextResponse.json({ error: 'candidateId là bắt buộc.' }, { status: 400 });
-
     await pool.query(
-      `UPDATE hr_candidates SET gen_id = NULL, updated_by_email = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+      `UPDATE hr_candidates SET gen_id = NULL, current_gen_id = NULL, updated_by_email = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
       [auth.sessionEmail, candidateId]
     );
 
@@ -407,4 +719,5 @@ const handleDelete = async (request: NextRequest) => {
 
 export const GET = withApiProtection(handleGet);
 export const POST = withApiProtection(handlePost);
+export const PATCH = withApiProtection(handlePatch);
 export const DELETE = withApiProtection(handleDelete);

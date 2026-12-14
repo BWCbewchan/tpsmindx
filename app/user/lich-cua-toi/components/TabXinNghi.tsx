@@ -8,12 +8,13 @@ const XinNghiContent = dynamic(
 )
 
 interface Props {
+  embedded?: boolean
   onRefreshBadge?: () => void
   initialLeaveDate?: string | null
   externalOpen?: boolean
   onCreated?: () => void
 }
 
-export default function TabXinNghi({ onRefreshBadge, initialLeaveDate, externalOpen, onCreated }: Props) {
-  return <XinNghiContent initialLeaveDate={initialLeaveDate ?? undefined} externalOpen={externalOpen} onCreated={onCreated} />
+export default function TabXinNghi({ embedded = false, onRefreshBadge, initialLeaveDate, externalOpen, onCreated }: Props) {
+  return <XinNghiContent embedded={embedded} initialLeaveDate={initialLeaveDate ?? undefined} externalOpen={externalOpen} onCreated={onCreated} />
 }

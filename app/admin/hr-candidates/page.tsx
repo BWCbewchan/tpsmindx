@@ -1,20 +1,27 @@
 'use client';
-import { useQueryState, isQueryUserEdit, resetQueryPage } from '@/lib/use-query-state'
+import { useQueryState, isQueryUserEdit, resetQueryPage } from '@/lib/use-query-state';
 
-
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageContainer } from '@/components/PageContainer';
 import { toast } from '@/lib/app-toast';
-import { HrCandidateRow, HrSummary, HrPagination } from './types';
+import { useAuth } from '@/lib/auth-context';
+import { authHeaders } from '@/lib/auth-headers';
+import { hasHrOrSuperAdminRole } from '@/lib/hr-gen-utils';
+import { GenCatalogItem, HrCandidateRow, HrSummary, HrPagination } from './types';
 import HrCandidateStats from './components/HrCandidateStats';
 import HrCandidatesFilter from './components/HrCandidatesFilter';
 import HrCandidatesTable from './components/HrCandidatesTable';
 import CandidateDetailDrawer from './components/CandidateDetailDrawer';
+import EditCandidateModal from './components/EditCandidateModal';
+import DeleteCandidateModal from './components/DeleteCandidateModal';
 import Link from 'next/link';
 
 const PAGE_SIZE = 25;
 
 export default function HrCandidatesPage() {
+  const { user, token } = useAuth();
+  const canManageCandidates = hasHrOrSuperAdminRole(user);
+
   const [rows, setRows] = useState<HrCandidateRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -22,12 +29,12 @@ export default function HrCandidatesPage() {
   const [searchInput, setSearchInput] = useQueryState<string>('search', '');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useQueryState<string>('status', 'all');
-  const [regionFilter, setRegionFilter] = useQueryState<string>('region', 'all');
   const [genFilter, setGenFilter] = useQueryState<string>('gen', 'all');
-  const [genSort, setGenSort] = useQueryState<'none' | 'asc' | 'desc'>('sort', 'none', { values: ["none","asc","desc"] });
+  const [genSort, setGenSort] = useQueryState<'none' | 'asc' | 'desc'>('sort', 'none', { values: ['none', 'asc', 'desc'] });
   const [page, setPage] = useQueryState<number>('page', 1);
 
   const [availableGens, setAvailableGens] = useState<string[]>([]);
+  const [genCatalog, setGenCatalog] = useState<GenCatalogItem[]>([]);
   const [summary, setSummary] = useState<HrSummary>({
     total: 0, assigned: 0, unassigned: 0,
     byGen: {}, byRegion: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 },
@@ -37,6 +44,8 @@ export default function HrCandidatesPage() {
   });
 
   const [selectedDetailsCandidate, setSelectedDetailsCandidate] = useState<HrCandidateRow | null>(null);
+  const [editingCandidate, setEditingCandidate] = useState<HrCandidateRow | null>(null);
+  const [deletingCandidate, setDeletingCandidate] = useState<HrCandidateRow | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
   // Search debounce
@@ -58,9 +67,11 @@ export default function HrCandidatesPage() {
       if (search) params.set('search', search);
       if (genFilter !== 'all') params.set('gen', genFilter);
       if (genSort !== 'none') params.set('genSort', genSort);
-      if (regionFilter !== 'all') params.set('region', regionFilter);
 
-      const res = await fetch(`/api/hr/candidates?${params.toString()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/hr/candidates?${params.toString()}`, {
+        cache: 'no-store',
+        headers: authHeaders(token),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Không thể tải dữ liệu.');
 
@@ -68,13 +79,14 @@ export default function HrCandidatesPage() {
       setSummary(data.summary || { total: 0, assigned: 0, unassigned: 0, byGen: {}, byRegion: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 } });
       setPagination(data.pagination || { page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 1 });
       setAvailableGens(data.availableGens || []);
+      setGenCatalog(data.genCatalog || []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Lỗi không xác định');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [statusFilter, page, search, genFilter, genSort, regionFilter]);
+  }, [statusFilter, page, search, genFilter, genSort, token]);
 
   useEffect(() => { fetchRows(false); }, [fetchRows]);
 
@@ -83,17 +95,6 @@ export default function HrCandidatesPage() {
     setPage(1);
     setSelectedKeys(new Set());
   };
-
-  const handleRegionFilterChange = (nextRegion: string) => {
-    setRegionFilter(nextRegion);
-    setPage(1);
-    setSelectedKeys(new Set());
-  };
-
-  const topGenStats = useMemo(() =>
-    Object.entries(summary.byGen || {}).sort((a, b) => b[1] - a[1]).slice(0, 6),
-    [summary.byGen]
-  );
 
   const handleToggleSelect = (id: string) => {
     setSelectedKeys(prev => {
@@ -121,8 +122,6 @@ export default function HrCandidatesPage() {
           summary={summary}
           statusFilter={statusFilter}
           onFilterChange={applyQuickFilter}
-          regionFilter={regionFilter}
-          onRegionFilterChange={handleRegionFilterChange}
         />
 
         {/* Workspace */}
@@ -162,6 +161,9 @@ export default function HrCandidatesPage() {
             selectedKeys={selectedKeys}
             onToggleSelect={handleToggleSelect}
             onToggleSelectAll={handleToggleSelectAll}
+            canManageCandidates={canManageCandidates}
+            onEditCandidate={(candidate) => setEditingCandidate(candidate)}
+            onDeleteCandidate={(candidate) => setDeletingCandidate(candidate)}
           />
         </section>
       </div>
@@ -171,6 +173,27 @@ export default function HrCandidatesPage() {
         isOpen={selectedDetailsCandidate !== null}
         onClose={() => setSelectedDetailsCandidate(null)}
       />
+
+      {canManageCandidates && (
+        <>
+          <EditCandidateModal
+            candidate={editingCandidate}
+            genCatalog={genCatalog}
+            token={token}
+            onClose={() => setEditingCandidate(null)}
+            onSaved={() => fetchRows(true)}
+          />
+          <DeleteCandidateModal
+            candidate={deletingCandidate}
+            token={token}
+            onClose={() => setDeletingCandidate(null)}
+            onDeleted={() => {
+              setSelectedKeys(new Set());
+              fetchRows(true);
+            }}
+          />
+        </>
+      )}
     </PageContainer>
   );
 }

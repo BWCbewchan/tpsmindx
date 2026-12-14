@@ -1,21 +1,27 @@
 'use client';
-import { useQueryState, isQueryUserEdit, resetQueryPage } from '@/lib/use-query-state'
-
-
+import { useQueryState, isQueryUserEdit, resetQueryPage } from '@/lib/use-query-state';
 
 import { useEffect, useMemo, useState } from 'react';
-import { 
-  Search, 
-  ChevronLeft, 
-  ChevronRight, 
-  WandSparkles, 
-  Plus, 
-  Loader2, 
+import {
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  WandSparkles,
+  Plus,
+  Loader2,
   X,
   ArrowDownAZ,
-  ArrowUpZA
+  ArrowUpZA,
+  Trash2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import {
+  buildGenName,
+  formatGenDisplayLabel,
+  getGenDedupeKey,
+  type GenType,
+} from '@/lib/hr-gen-utils';
 import { GenEntry, GenTrainingProgressStatus } from '../types';
 
 interface GenSidebarProps {
@@ -26,18 +32,39 @@ interface GenSidebarProps {
   onSelectGen: (entry: GenEntry) => void;
   // For Planner tab specific actions
   showCreateGen?: boolean;
-  newGenName?: string;
-  onNewGenNameChange?: (val: string) => void;
+  newGenType?: GenType;
+  onNewGenTypeChange?: (val: GenType) => void;
+  newGenNumber?: string;
+  onNewGenNumberChange?: (val: string) => void;
   onAutoCreateGen?: () => void;
   onCreateGen?: () => void;
   creatingGen?: boolean;
   suggestedNextGen?: string;
+  // Delete action (HR & super_admin only)
+  canDeleteGen?: boolean;
+  onRequestDeleteGen?: (entry: GenEntry) => void;
 }
 
 const GEN_PAGE_SIZE = 5;
 
+const GEN_TYPE_OPTIONS: SearchableSelectOption[] = [
+  { value: 'GEN', label: 'GEN', searchText: 'gen' },
+  { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
+];
+
+function normalizeSearchStr(value: string) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
 function sortGenEntries(a: GenEntry, b: GenEntry, order: 'asc' | 'desc') {
-  const compareByCode = a.genCode.localeCompare(b.genCode, 'vi', { numeric: true });
+  const labelA = formatGenDisplayLabel(a.genCode);
+  const labelB = formatGenDisplayLabel(b.genCode);
+  const compareByCode = labelA.localeCompare(labelB, 'vi', { numeric: true });
   if (compareByCode !== 0) {
     return order === 'desc' ? -compareByCode : compareByCode;
   }
@@ -85,15 +112,19 @@ export default function GenSidebar({
   activeGenKey,
   onSelectGen,
   showCreateGen,
-  newGenName,
-  onNewGenNameChange,
+  newGenType = 'GEN',
+  onNewGenTypeChange,
+  newGenNumber = '',
+  onNewGenNumberChange,
   onAutoCreateGen,
   onCreateGen,
   creatingGen,
   suggestedNextGen,
+  canDeleteGen = false,
+  onRequestDeleteGen,
 }: GenSidebarProps) {
   const [genSearchInput, setGenSearchInput] = useQueryState<string>('genSearch', '');
-  const [genSortOrder, setGenSortOrder] = useQueryState<'asc' | 'desc'>('genOrder', 'desc', { values: ["asc","desc"] });
+  const [genSortOrder, setGenSortOrder] = useQueryState<'asc' | 'desc'>('genOrder', 'desc', { values: ['asc', 'desc'] });
   const [genPage, setGenPage] = useQueryState<number>('genPage', 1);
   const [recentGenKeys, setRecentGenKeys] = useState<string[]>([]);
 
@@ -110,12 +141,27 @@ export default function GenSidebar({
     void (isQueryUserEdit() && resetQueryPage(setGenPage));
   }, [activeGenKey]);
 
+  const existingDedupeKeys = useMemo(
+    () => new Set(genEntries.map((entry) => getGenDedupeKey(entry.genCode))),
+    [genEntries],
+  );
+
+  const previewNewGenName = useMemo(
+    () => buildGenName(newGenType, newGenNumber),
+    [newGenType, newGenNumber],
+  );
+
+  const isDuplicateDraft = Boolean(
+    previewNewGenName && existingDedupeKeys.has(getGenDedupeKey(previewNewGenName)),
+  );
+
   const filteredGens = useMemo(() => {
-    const normalized = genSearchInput.trim().toLowerCase();
+    const normalized = normalizeSearchStr(genSearchInput);
     const candidates = normalized
-      ? genEntries.filter((entry) =>
-          `${entry.genCode} ${entry.regionLabel}`.toLowerCase().includes(normalized)
-        )
+      ? genEntries.filter((entry) => {
+          const displayLabel = formatGenDisplayLabel(entry.genCode);
+          return normalizeSearchStr(`${displayLabel} ${entry.genCode} ${entry.regionLabel}`).includes(normalized);
+        })
       : genEntries;
 
     return [...candidates].sort((a, b) => {
@@ -152,18 +198,18 @@ export default function GenSidebar({
       {isOpen ? (
         <motion.aside
           key="sidebar-open"
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 'auto', opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
-          transition={{ duration: 0.3, ease: 'easeInOut' }}
-          className="relative flex flex-col h-full overflow-hidden"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: 'easeInOut' }}
+          className="relative flex w-full shrink-0 flex-col xl:w-80"
         >
-          <div className="w-full space-y-4 pr-0 xl:w-80 xl:pr-1 flex flex-col h-full mt-2">
-            {/* Create GEN Section - Only for Planner tab optionally */}
+          <div className="flex h-full w-full flex-col space-y-4">
+            {/* Create GEN / Tỉnh Section */}
             {showCreateGen && (
               <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-900">Tạo GEN mới</p>
+                  <p className="text-sm font-bold text-gray-900">Tạo GEN / Tỉnh mới</p>
                   <button
                     type="button"
                     onClick={onToggle}
@@ -173,50 +219,95 @@ export default function GenSidebar({
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <input
-                    value={newGenName}
-                    onChange={(e) => onNewGenNameChange?.(e.target.value)}
-                    placeholder="VD: GEN 138"
-                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
-                  />
-                  <button
-                    type="button"
-                    onClick={onAutoCreateGen}
-                    disabled={creatingGen}
-                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-100 disabled:opacity-60"
-                    title={`Tự động tạo ${suggestedNextGen}`}
-                  >
-                    {creatingGen ? <Loader2 className="h-4 w-4 animate-spin" /> : <WandSparkles className="h-4 w-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCreateGen}
-                    disabled={creatingGen}
-                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#a1001f] px-3 text-sm font-bold text-white transition-colors hover:bg-[#880019] disabled:opacity-60"
-                  >
-                    {creatingGen ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                  </button>
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <SearchableSelect
+                      value={newGenType}
+                      onChange={(val) => onNewGenTypeChange?.(val as GenType)}
+                      options={GEN_TYPE_OPTIONS}
+                      placeholder="Loại"
+                      searchPlaceholder="Tìm loại..."
+                      disabled={creatingGen}
+                      className="w-24 shrink-0"
+                      menuMinWidth={160}
+                      ariaLabel="Chọn loại GEN hoặc Tỉnh"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={newGenNumber}
+                      onChange={(e) => onNewGenNumberChange?.(e.target.value.replace(/\D/g, ''))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !creatingGen && !isDuplicateDraft) {
+                          e.preventDefault();
+                          onCreateGen?.();
+                        }
+                      }}
+                      placeholder="Nhập số..."
+                      aria-label="Nhập số GEN hoặc Tỉnh"
+                      className={`h-10 w-full min-w-0 flex-1 rounded-xl border bg-white px-3 text-sm font-semibold outline-none focus:ring-4 ${
+                        isDuplicateDraft
+                          ? 'border-red-400 text-red-700 focus:border-red-500 focus:ring-red-500/10'
+                          : 'border-gray-300 text-gray-900 focus:border-[#a1001f] focus:ring-[#a1001f]/10'
+                      }`}
+                    />
+                  </div>
+
+                  {isDuplicateDraft && previewNewGenName && (
+                    <p className="text-[11px] font-semibold text-red-600">
+                      {previewNewGenName} đã tồn tại — vui lòng chọn số khác.
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onAutoCreateGen}
+                      disabled={creatingGen}
+                      className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60"
+                      title={`Tự động tạo ${suggestedNextGen}`}
+                    >
+                      {creatingGen ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : (
+                        <WandSparkles className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">Tạo nhanh {suggestedNextGen}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCreateGen}
+                      disabled={creatingGen || !previewNewGenName || isDuplicateDraft}
+                      className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl bg-[#a1001f] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#880019] disabled:cursor-not-allowed disabled:opacity-50"
+                      title={previewNewGenName ? `Tạo ${previewNewGenName}` : 'Nhập số để tạo'}
+                    >
+                      {creatingGen ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" />
+                      )}
+                      <span>Tạo</span>
+                    </button>
+                  </div>
                 </div>
-                <p className="mt-2 text-[11px] font-medium text-gray-400">
-                  Gợi ý tự động: {suggestedNextGen}
-                </p>
               </section>
             )}
 
             {/* GEN List Section */}
             <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm flex flex-col flex-1 min-h-0">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-bold text-gray-900">Bộ lọc GEN</p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-gray-900">Bộ lọc GEN / Tỉnh</p>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded uppercase">{genEntries.length} GEN</span>
+                  <span className="whitespace-nowrap rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-400">
+                    {genEntries.length} mục
+                  </span>
                   <button
                     type="button"
                     onClick={onToggle}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 text-[10px] font-bold text-gray-500 transition hover:border-[#a1001f]/30 hover:bg-[#a1001f]/5 hover:text-[#a1001f]"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-gray-200 bg-white px-2 text-[10px] font-bold text-gray-500 transition hover:border-[#a1001f]/30 hover:bg-[#a1001f]/5 hover:text-[#a1001f]"
                     title="Thu gọn bộ lọc GEN"
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
                     Thu gọn
                   </button>
                 </div>
@@ -227,38 +318,44 @@ export default function GenSidebar({
                   <input
                     value={genSearchInput}
                     onChange={(e) => setGenSearchInput(e.target.value)}
-                    placeholder="Tìm GEN..."
+                    placeholder="Tìm GEN hoặc Tỉnh..."
                     className="w-full rounded-xl border border-gray-300 bg-white py-2 pl-9 pr-14 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
                   />
                   <button
                     type="button"
-                    onClick={() => setGenSortOrder((order) => order === 'asc' ? 'desc' : 'asc')}
-                    title={genSortOrder === 'asc' ? 'GEN cũ nhất trước' : 'GEN mới nhất trước'}
+                    onClick={() => setGenSortOrder((order) => (order === 'asc' ? 'desc' : 'asc'))}
+                    title={genSortOrder === 'asc' ? 'Cũ nhất trước' : 'Mới nhất trước'}
                     className="absolute right-1.5 top-1/2 inline-flex h-8 min-w-10 -translate-y-1/2 items-center justify-center rounded-lg bg-[#a1001f] px-2 text-[10px] font-black uppercase text-white shadow-sm transition hover:bg-[#87001a]"
                   >
                     {genSortOrder === 'asc' ? <ArrowDownAZ className="h-4 w-4" /> : <ArrowUpZA className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
-              
+
               <div className="space-y-1 pr-1">
                 {pagedGens.map((entry) => {
                   const isActive = activeGenKey === entry.key;
                   const progress = entry.trainingProgress;
+                  const displayLabel = formatGenDisplayLabel(entry.genCode);
+
                   return (
-                    <button
+                    <div
                       key={entry.key}
-                      type="button"
-                      onClick={() => handleSelectEntry(entry)}
-                      className={`flex w-full items-start justify-between rounded-xl border px-3 py-2.5 text-left transition-all ${
+                      className={`group/gen flex w-full items-start justify-between gap-2 rounded-xl border px-3 py-2.5 transition-all ${
                         isActive
                           ? 'border-emerald-400 bg-emerald-50 text-emerald-700 shadow-sm'
                           : 'border-transparent bg-white text-gray-700 hover:bg-gray-50'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`text-sm font-extrabold ${isActive ? 'text-emerald-700' : 'text-gray-900'}`}>{entry.genCode}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectEntry(entry)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-sm font-extrabold ${isActive ? 'text-emerald-700' : 'text-gray-900'}`}>
+                            {displayLabel}
+                          </span>
                           {entry.isTeacher4Plus && (
                             <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none text-amber-700">
                               T4+
@@ -276,22 +373,43 @@ export default function GenSidebar({
                             </span>
                           </div>
                         )}
-                      </div>
-                      <div className="ml-2 flex shrink-0 flex-col items-end gap-1">
-                        <span className="text-[10px] font-bold text-gray-400">
-                          {entry.count} UV
-                        </span>
+                      </button>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-gray-400">
+                            {entry.count} UV
+                          </span>
+                          {canDeleteGen && entry.id && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRequestDeleteGen?.(entry);
+                              }}
+                              className={`inline-flex h-6 w-6 items-center justify-center rounded-lg border border-transparent text-gray-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 ${
+                                isActive
+                                  ? 'opacity-75 hover:opacity-100'
+                                  : 'opacity-0 group-hover/gen:opacity-100 max-lg:opacity-60'
+                              }`}
+                              title={`Xóa ${displayLabel}`}
+                              aria-label={`Xóa ${displayLabel}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                         {progress?.sessionCount ? (
                           <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">
                             {progress.sessionCount} buổi
                           </span>
                         ) : null}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
                 {filteredGens.length === 0 && (
-                  <p className="py-8 text-center text-xs text-gray-400 font-medium italic">Không tìm thấy GEN phù hợp</p>
+                  <p className="py-8 text-center text-xs text-gray-400 font-medium italic">Không tìm thấy GEN / Tỉnh phù hợp</p>
                 )}
               </div>
 
@@ -351,7 +469,7 @@ export default function GenSidebar({
           exit={{ opacity: 0, scale: 0.8 }}
           className="flex flex-col gap-3"
         >
-          {/* Minimized toggle placeholder or handle could go here if needed */}
+          {/* Minimized toggle placeholder */}
         </motion.div>
       )}
     </AnimatePresence>

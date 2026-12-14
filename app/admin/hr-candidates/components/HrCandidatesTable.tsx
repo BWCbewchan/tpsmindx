@@ -15,9 +15,12 @@ interface HrCandidatesTableProps {
   selectedKeys: Set<string>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: () => void;
+  canManageCandidates?: boolean;
+  onEditCandidate?: (candidate: HrCandidateRowType) => void;
+  onDeleteCandidate?: (candidate: HrCandidateRowType) => void;
 }
 
-function CandidateTableSkeletonRows() {
+function CandidateTableSkeletonRows({ showActions }: { showActions: boolean }) {
   return (
     <>
       {Array.from({ length: 8 }).map((_, index) => (
@@ -47,6 +50,11 @@ function CandidateTableSkeletonRows() {
           <TableCell>
             <div className="h-4 w-28 rounded bg-gray-100" />
           </TableCell>
+          {showActions && (
+            <TableCell className="text-right">
+              <div className="ml-auto h-7 w-24 rounded bg-gray-100" />
+            </TableCell>
+          )}
         </TableRow>
       ))}
     </>
@@ -56,13 +64,14 @@ function CandidateTableSkeletonRows() {
 export default function HrCandidatesTable({
   rows, loading, page, pageSize, pagination,
   onOpenDetails, onPageChange, onClearFilters,
-  selectedKeys, onToggleSelect, onToggleSelectAll
+  selectedKeys, onToggleSelect, onToggleSelectAll,
+  canManageCandidates = false, onEditCandidate, onDeleteCandidate
 }: HrCandidatesTableProps) {
   const allSelected = rows.length > 0 && selectedKeys.size === rows.length;
 
   return (
-    <div className="relative min-h-[400px]">
-      <div className="overflow-x-auto overflow-y-visible">
+    <div className="relative">
+      <div className="overflow-x-auto overflow-y-hidden">
         <Table className="w-full text-left text-sm">
           <TableHeader className="bg-gray-50 border-b border-gray-200">
             <TableRow className="hover:bg-gray-50">
@@ -73,18 +82,21 @@ export default function HrCandidatesTable({
               </TableHead>
               <TableHead className="w-14 py-3.5 px-2 text-xs font-bold uppercase tracking-wider text-gray-500">STT</TableHead>
               <TableHead className="min-w-[280px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Thông tin ứng viên</TableHead>
-              <TableHead className="min-w-32 py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Cơ sở mong muốn</TableHead>
+              <TableHead className="min-w-[180px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Cơ sở mong muốn</TableHead>
               <TableHead className="min-w-[120px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">GEN</TableHead>
               <TableHead className="min-w-[100px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Khu vực</TableHead>
               <TableHead className="min-w-[100px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Trạng thái</TableHead>
               <TableHead className="min-w-[180px] py-3.5 px-3 text-xs font-bold uppercase tracking-wider text-gray-500">Khối / Môn</TableHead>
+              {canManageCandidates && (
+                <TableHead className="min-w-[150px] py-3.5 px-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Thao tác</TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-gray-100">
-            {loading && <CandidateTableSkeletonRows />}
+            {loading && <CandidateTableSkeletonRows showActions={canManageCandidates} />}
             {rows.length === 0 && !loading && (
               <TableRow>
-                <TableCell colSpan={8} className="h-64 text-center">
+                <TableCell colSpan={canManageCandidates ? 9 : 8} className="h-64 text-center">
                   <div className="flex flex-col items-center justify-center p-8">
                     <div className="flex h-20 w-20 items-center justify-center rounded-full bg-gray-50 mb-4">
                       <Search className="h-10 w-10 text-gray-300" />
@@ -108,6 +120,9 @@ export default function HrCandidatesTable({
                 onOpenDetails={onOpenDetails}
                 isSelected={selectedKeys.has(String(row.id))}
                 onToggleSelect={onToggleSelect}
+                canManageCandidates={canManageCandidates}
+                onEditCandidate={onEditCandidate}
+                onDeleteCandidate={onDeleteCandidate}
               />
             ))}
           </TableBody>

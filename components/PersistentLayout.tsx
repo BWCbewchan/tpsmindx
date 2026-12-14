@@ -21,6 +21,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   const isPublicQuanLyQc = pathname.startsWith('/public/quan-ly-qc');
   const isPublicLectureReviewCalendar = pathname.startsWith('/public/lich-duyet-giang');
   const isPublicTeachingSchedule = pathname.startsWith('/public/teaching-schedule');
+  const isPublicCandidateApplication = pathname.startsWith('/hr-candidate-application');
   const isStandaloneLesson =
     pathname.startsWith('/admin/hr-onboarding/videos/lesson') ||
     pathname.startsWith('/candidate-portal/videos/lesson');
@@ -106,7 +107,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           <div id="main-scroll-container" className={`min-h-screen lg:h-full lg:min-h-0 custom-scrollbar lg:overscroll-y-contain ${isStandaloneLesson ? 'overflow-y-auto' : 'lg:overflow-y-auto'}`}>
             <div
               className={
-                isStandaloneLesson || isPublicPortfolio || isPublicTeacherPortfolio || isPublicCheckout || isPublicQuanLyQc || isPublicLectureReviewCalendar || isPublicTeachingSchedule
+                isStandaloneLesson || isPublicPortfolio || isPublicTeacherPortfolio || isPublicCheckout || isPublicQuanLyQc || isPublicLectureReviewCalendar || isPublicTeachingSchedule || isPublicCandidateApplication
                   ? 'w-full p-0'
                   : `w-full px-0 py-1.25 sm:px-[1.5%] sm:py-2 lg:px-[2%] lg:py-3 xl:px-[2.5%] xl:py-3 ${
                       mounted && shouldShowSidebar && !isDockMode && !isOpen ? 'pt-14 sm:pt-16 lg:pt-3' : ''

@@ -2,10 +2,10 @@
 import { useQueryDate } from '@/lib/use-query-date'
 
 import StudentInsightsPanel from './StudentInsightsPanel';
-import Modal from '@/components/Modal';
+import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { BookOpen, Building2, CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, Users, Sparkles } from 'lucide-react';
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -179,19 +179,30 @@ const ClassCard = memo(({ slot, onClick }: ClassCardProps) => {
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className="w-full text-left bg-white rounded-lg border border-gray-200 hover:border-gray-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-all duration-200"
+      className="group w-full text-left bg-white rounded-lg border border-gray-200 hover:border-gray-300 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/30 transition-all duration-200"
       style={{'--category-border': colors.border} as React.CSSProperties}
     >
-      <div className="border-l-4 rounded-l-md" style={{borderLeftColor: 'var(--category-border)'}}>
-        <div className="p-3">
-          <p className="font-semibold text-sm text-gray-800 line-clamp-1">{slot.className}</p>
-          <div className="flex items-center gap-1.5 mt-2 text-xs text-gray-500">
-            <Clock className="w-3 h-3" />
+      <div className="border-l-4 rounded-l-md" style={{borderLeftColor: colors.accent}}>
+        <div className="p-2.5 sm:p-3">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-semibold text-sm text-gray-900 line-clamp-1 group-hover:text-[#a1001f] transition-colors">
+              {slot.className}
+            </p>
+            {slot.students?.length > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                <Users className="w-2.5 h-2.5" />
+                {slot.students.length}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 mt-1.5 text-xs text-gray-500">
+            <Clock className="w-3 h-3 shrink-0" />
             <span>{fmtTime(slot.startTime)} - {fmtTime(slot.endTime)}</span>
           </div>
           <div className="flex items-center gap-1.5 mt-1 text-xs text-gray-500">
-            <Building2 className="w-3 h-3" />
+            <Building2 className="w-3 h-3 shrink-0" />
             <span className="line-clamp-1">{slot.centreName}</span>
           </div>
         </div>
@@ -269,57 +280,48 @@ function ClassDetailPanel({
   };
 
   return (
-    <div className="relative">
+    <div className="relative space-y-5">
       {/* Header */}
-      <div className="p-4 sm:p-5 bg-gray-50 rounded-t-lg border-b border-gray-200">
-        <div className="flex items-start justify-between">
+      <div className="p-4 sm:p-5 bg-gray-50 rounded-xl border border-gray-200">
+        <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
-            <div className={`mb-2 inline-flex items-center gap-2 rounded-full py-1 px-3 text-xs font-semibold`} style={{backgroundColor: statusStyle.bg, color: statusStyle.color}}>
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full py-1 px-3 text-xs font-semibold" style={{backgroundColor: statusStyle.bg, color: statusStyle.color}}>
               {statusStyle.label}
             </div>
-            <h2 className="text-lg font-bold text-gray-900">{slot.className}</h2>
-          </div>
-          <div className="flex-shrink-0 ml-4">
-            <button
-              title="Làm mới"
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition"
-              onClick={() => {/* TODO: Làm mới dữ liệu */}}
-            >
-              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 110 2H4a1 1 0 01-1-1V4a1 1 0 011-1zm12 1a1 1 0 100-2H9a1 1 0 00-1 1v5a1 1 0 102 0V9h4.001A5.002 5.002 0 0014.001 13H11a1 1 0 100 2h5a1 1 0 001-1v-5a1 1 0 00-1-1h-2.101A7.002 7.002 0 004.399 15.434a1 1 0 101.885-.666A5.002 5.002 0 0114.001 9H16a1 1 0 100-2h-3.999z" clipRule="evenodd" /></svg>
-            </button>
+            <h2 className="text-base sm:text-lg font-bold text-gray-900 break-words">{slot.className}</h2>
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-gray-600">
-          <div className="flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-gray-400" />
-            <span>{new Date(activeSlot.date).toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}</span>
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2.5 text-sm text-gray-600">
+          <div className="flex items-center gap-2 min-w-0">
+            <CalendarDays className="w-4 h-4 shrink-0 text-gray-400" />
+            <span className="truncate capitalize">{new Date(activeSlot.date).toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-gray-400" />
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="w-4 h-4 shrink-0 text-gray-400" />
             <span>{fmtTime(activeSlot.startTime)} - {fmtTime(activeSlot.endTime)}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-gray-400" />
-            <span>{slot.centreName}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <MapPin className="w-4 h-4 shrink-0 text-gray-400" />
+            <span className="truncate">{slot.centreName}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-gray-400" />
-            <span>{slot.courseName}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen className="w-4 h-4 shrink-0 text-gray-400" />
+            <span className="truncate">{slot.courseName}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-gray-400" />
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 shrink-0 text-gray-400" />
             <span>{slot.students?.length || 0} học viên</span>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 flex items-center justify-center">
-              <div className="w-2 h-2 rounded-full" style={{backgroundColor: colors.accent}}></div>
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-4 h-4 shrink-0 flex items-center justify-center">
+              <div className="w-2.5 h-2.5 rounded-full" style={{backgroundColor: colors.accent}}></div>
             </div>
             <span className="font-semibold text-gray-900">{category}</span>
           </div>
         </div>
       </div>
 
-      <div className="border-t border-gray-200 pt-4 p-4 sm:p-5">
+      <div>
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-sm font-semibold text-gray-900">Danh sách buổi học</h3>
@@ -333,6 +335,7 @@ function ClassDetailPanel({
               return (
                 <div key={sessionSlot.id} className="flex-shrink-0 flex flex-col gap-2">
                   <button
+                    type="button"
                     onClick={() => setActiveSlot(sessionSlot)}
                     className={`min-w-[116px] rounded-xl border-2 px-3 py-2 text-left transition ${
                       isActive
@@ -391,6 +394,7 @@ export default function TabLichLopHoc() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noLmsToken, setNoLmsToken] = useState(false);
   const [selectedClass, setSelectedClass] = useState<ClassSlot | null>(null);
+  const [mobileDayKey, setMobileDayKey] = useState<string>('all');
 
   // Fetch khi tuần thay đổi — dùng from/to để cover đúng 7 ngày của tuần
   // (tránh mất dữ liệu khi tuần span qua ranh giới 2 tháng)
@@ -448,6 +452,28 @@ export default function TabLichLopHoc() {
     }, {} as Record<string, Record<string, ClassSlot[]>>);
   }, [slots]);
 
+  const slotsByDate = useMemo(() => {
+    const map: Record<string, ClassSlot[]> = {};
+    slots.forEach(slot => {
+      (map[slot.date] = map[slot.date] || []).push(slot);
+    });
+    Object.keys(map).forEach(key => {
+      map[key].sort((a, b) => getTimeRangeSortValue(getTimeRangeKey(a)) - getTimeRangeSortValue(getTimeRangeKey(b)));
+    });
+    return map;
+  }, [slots]);
+
+  // Reset mobile day selector when week changes
+  useEffect(() => {
+    const todayKey = formatDateKey(new Date());
+    const inWeek = weekDates.some(d => formatDateKey(d) === todayKey);
+    if (inWeek && (slotsByDate[todayKey]?.length || 0) > 0) {
+      setMobileDayKey(todayKey);
+    } else {
+      setMobileDayKey('all');
+    }
+  }, [weekMonday, weekDates, slotsByDate]);
+
   const stepWeek = (direction: -1 | 1) => {
     setWeekMonday(prev => {
       const next = new Date(prev);
@@ -462,126 +488,248 @@ export default function TabLichLopHoc() {
     setWeekMonday(getWeekMonday(new Date()));
   };
 
+  const weekEndDate = useMemo(() => {
+    const d = new Date(weekMonday);
+    d.setDate(weekMonday.getDate() + 6);
+    return d;
+  }, [weekMonday]);
+
+  const mobileDisplayDates = useMemo(() => {
+    if (mobileDayKey === 'all') {
+      return weekDates.filter(d => (slotsByDate[formatDateKey(d)]?.length || 0) > 0);
+    }
+    return weekDates.filter(d => formatDateKey(d) === mobileDayKey);
+  }, [mobileDayKey, weekDates, slotsByDate]);
+
   return (
     <>
-      {/* Week navigator */}
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-gray-900">
-          Tuần {new Date(weekMonday).toLocaleDateString('vi-VN', { month: 'numeric', day: 'numeric' })} - {new Date(new Date(weekMonday).setDate(weekMonday.getDate() + 6)).toLocaleDateString('vi-VN', { month: 'numeric', day: 'numeric' })}
-        </h3>
-        <div className="flex items-center gap-2">
-          <button onClick={() => stepWeek(-1)} className="p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition"><ChevronLeft className="w-5 h-5" /></button>
-          <button onClick={goToday} className="px-3 py-1.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition">Hôm nay</button>
-          <button onClick={() => stepWeek(1)} className="p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition"><ChevronRight className="w-5 h-5" /></button>
+      {/* Week navigator & legend */}
+      <div className="mb-4 rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-xs">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-bold text-gray-900">
+                Tuần {weekMonday.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })} – {weekEndDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+              </h3>
+              {!loading && slots.length > 0 && (
+                <span className="inline-flex items-center rounded-full bg-[#a1001f]/10 px-2.5 py-0.5 text-xs font-semibold text-[#a1001f]">
+                  {slots.length} buổi học
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-gray-500">
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#047857]" />Coding</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#1e40af]" />Robotics</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#b45309]" />Art</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <button type="button" onClick={() => stepWeek(-1)} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tuần trước"><ChevronLeft className="w-4 h-4" /></button>
+            <button type="button" onClick={goToday} className="flex-1 sm:flex-none px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition">Hôm nay</button>
+            <button type="button" onClick={() => stepWeek(1)} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tuần sau"><ChevronRight className="w-4 h-4" /></button>
+          </div>
         </div>
       </div>
 
-      {/* Calendar grid */}
-      <div className="bg-white border border-gray-200 rounded-lg">
+      {/* Calendar container */}
+      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-xs">
         {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+          <div className="flex flex-col items-center justify-center gap-3 h-64">
+            <div className="w-8 h-8 border-2 border-[#a1001f] border-t-transparent rounded-full animate-spin"></div>
+            <p className="text-xs text-gray-500">Đang tải lịch lớp học...</p>
           </div>
         ) : (
           noLmsToken ? (
-            <div className="p-6 text-center text-gray-600 bg-gray-50 rounded-lg">
-              <h4 className="font-semibold text-gray-800">Chưa kết nối LMS</h4>
-              <p className="mt-1 text-sm">Vui lòng đăng nhập bằng tài khoản LMS để xem lịch lớp học.</p>
+            <div className="p-8 text-center text-gray-600 bg-gray-50/60">
+              <CalendarDays className="w-10 h-10 mx-auto text-gray-400" />
+              <h4 className="mt-3 font-semibold text-gray-800">Chưa kết nối LMS</h4>
+              <p className="mt-1 text-sm text-gray-500">Vui lòng đăng nhập bằng tài khoản LMS để xem lịch lớp học.</p>
             </div>
           ) :
           errorMsg ? (
-            <div className="p-6 text-center text-red-600 bg-red-50 rounded-lg">{errorMsg}</div>
+            <div className="p-6 text-center text-red-600 bg-red-50">{errorMsg}</div>
           ) : slots.length === 0 ? (
-            <div className="text-center text-gray-500 py-10 text-sm">
-              Không có lớp học nào trong tuần này.
+            <div className="py-12 px-4 text-center">
+              <CalendarDays className="w-10 h-10 mx-auto text-gray-300" />
+              <p className="mt-3 text-sm font-medium text-gray-700">Không có lớp học nào trong tuần này</p>
+              <p className="mt-1 text-xs text-gray-400">Thử chuyển sang tuần trước hoặc tuần sau để kiểm tra lịch dạy.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <div className="min-w-[1180px] grid grid-cols-[112px_repeat(7,minmax(140px,1fr))] gap-px bg-gray-200">
-                <div className="bg-gray-50 px-3 py-3 text-sm font-semibold text-gray-700">
-                  Khung giờ
-                </div>
-                {weekDates.map((date) => {
-                  const isToday = formatDateKey(new Date()) === formatDateKey(date);
-                  return (
-                    <div key={formatDateKey(date)} className="bg-gray-50 px-3 py-3 text-center">
-                      <p className="text-xs font-medium text-gray-500">{DAYS_OF_WEEK[date.getDay()]}</p>
-                      <p className={`mt-1 text-sm font-bold ${isToday ? 'text-blue-600' : 'text-gray-900'}`}>
-                        {date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
-                      </p>
-                    </div>
-                  );
-                })}
-
-                {timeRanges.map((timeRange) => (
-                  <Fragment key={timeRange}>
-                    <div className="bg-gray-50 px-3 py-4 border-r border-gray-200">
-                      <div className="text-sm font-semibold text-gray-900">{timeRange}</div>
-                      <div className="mt-1 text-[11px] uppercase tracking-wide text-gray-400">
-                        {getTimeRangeLabel(timeRange)}
-                      </div>
-                    </div>
-
+            <>
+              {/* Mobile & Tablet Agenda View (< lg) */}
+              <div className="lg:hidden">
+                <div className="border-b border-gray-200 bg-gray-50/80 p-2.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => setMobileDayKey('all')}
+                      className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        mobileDayKey === 'all'
+                          ? 'bg-[#a1001f] text-white shadow-xs'
+                          : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                      }`}
+                    >
+                      Cả tuần ({slots.length})
+                    </button>
                     {weekDates.map((date) => {
-                      const dateKey = formatDateKey(date);
-                      const cellSlots = slotsByDateTime[dateKey]?.[timeRange] || [];
-                      const groupedByCentre = cellSlots.reduce((acc, slot) => {
-                        const key = slot.centreName || 'Không rõ cơ sở';
-                        (acc[key] = acc[key] || []).push(slot);
-                        return acc;
-                      }, {} as Record<string, ClassSlot[]>);
-
+                      const key = formatDateKey(date);
+                      const count = slotsByDate[key]?.length || 0;
+                      const isToday = formatDateKey(new Date()) === key;
+                      const isSelected = mobileDayKey === key;
                       return (
-                        <div key={`${dateKey}-${timeRange}`} className="bg-white min-h-[132px] p-2">
-                          {cellSlots.length === 0 ? (
-                            <div className="h-full min-h-[96px] flex items-center justify-center text-xs text-gray-300">—</div>
-                          ) : (
-                            <div className="space-y-2">
-                              {Object.entries(groupedByCentre).map(([centreName, centreSlots]) => (
-                                <div key={centreName} className="rounded-lg border border-gray-200 bg-gray-50 p-2">
-                                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-gray-200 pb-1">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500 truncate">
-                                      {centreName}
-                                    </span>
-                                    <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
-                                      {centreSlots.length}
-                                    </span>
-                                  </div>
-                                  <div className="space-y-1.5">
-                                    {centreSlots.map(slot => (
-                                      <ClassCard
-                                        key={slot.id}
-                                        slot={slot}
-                                        onClick={() => setSelectedClass(slot)}
-                                      />
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setMobileDayKey(key)}
+                          className={`shrink-0 flex flex-col items-center rounded-lg px-2.5 py-1.5 min-w-[52px] transition ${
+                            isSelected
+                              ? 'bg-[#a1001f] text-white shadow-xs'
+                              : isToday
+                              ? 'bg-red-50 border border-[#a1001f]/30 text-[#a1001f]'
+                              : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          <span className="text-[10px] font-semibold opacity-80">{DAYS_OF_WEEK[date.getDay()]}</span>
+                          <span className="text-xs font-bold">{String(date.getDate()).padStart(2, '0')}</span>
+                          <span className={`mt-0.5 h-1.5 w-1.5 rounded-full ${count > 0 ? (isSelected ? 'bg-white' : 'bg-emerald-500') : 'bg-transparent'}`} />
+                        </button>
                       );
                     })}
-                  </Fragment>
-                ))}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-gray-100">
+                  {mobileDisplayDates.length === 0 ? (
+                    <div className="py-10 px-4 text-center text-sm text-gray-500">
+                      Không có lớp học nào trong ngày đã chọn.
+                    </div>
+                  ) : (
+                    mobileDisplayDates.map((date) => {
+                      const dateKey = formatDateKey(date);
+                      const daySlots = slotsByDate[dateKey] || [];
+                      const isToday = formatDateKey(new Date()) === dateKey;
+                      return (
+                        <div key={dateKey} className="p-3.5 sm:p-4">
+                          <div className="mb-2.5 flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className={`inline-flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold ${isToday ? 'bg-[#a1001f] text-white' : 'bg-gray-100 text-gray-700'}`}>
+                                {DAYS_OF_WEEK[date.getDay()]}
+                              </span>
+                              <div>
+                                <p className="text-sm font-bold text-gray-900 capitalize">
+                                  {date.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
+                              {daySlots.length} lớp
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {daySlots.map((slot) => (
+                              <ClassCard
+                                key={slot.id}
+                                slot={slot}
+                                onClick={() => setSelectedClass(slot)}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
+
+              {/* Desktop Timetable Grid (lg+) */}
+              <div className="hidden lg:block overflow-x-auto">
+                <div className="min-w-[1040px] grid grid-cols-[112px_repeat(7,minmax(130px,1fr))] gap-px bg-gray-200">
+                  <div className="sticky left-0 z-10 bg-gray-50 px-3 py-3 text-sm font-semibold text-gray-700">
+                    Khung giờ
+                  </div>
+                  {weekDates.map((date) => {
+                    const isToday = formatDateKey(new Date()) === formatDateKey(date);
+                    return (
+                      <div key={formatDateKey(date)} className={`px-3 py-3 text-center ${isToday ? 'bg-red-50/70' : 'bg-gray-50'}`}>
+                        <p className={`text-xs font-medium ${isToday ? 'text-[#a1001f]' : 'text-gray-500'}`}>{DAYS_OF_WEEK[date.getDay()]}</p>
+                        <p className={`mt-1 text-sm font-bold ${isToday ? 'text-[#a1001f]' : 'text-gray-900'}`}>
+                          {date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
+                        </p>
+                      </div>
+                    );
+                  })}
+
+                  {timeRanges.map((timeRange) => (
+                    <Fragment key={timeRange}>
+                      <div className="sticky left-0 z-10 bg-gray-50 px-3 py-4 border-r border-gray-200">
+                        <div className="text-sm font-semibold text-gray-900">{timeRange}</div>
+                        <div className="mt-1 text-[11px] uppercase tracking-wide text-gray-400">
+                          {getTimeRangeLabel(timeRange)}
+                        </div>
+                      </div>
+
+                      {weekDates.map((date) => {
+                        const dateKey = formatDateKey(date);
+                        const cellSlots = slotsByDateTime[dateKey]?.[timeRange] || [];
+                        const groupedByCentre = cellSlots.reduce((acc, slot) => {
+                          const key = slot.centreName || 'Không rõ cơ sở';
+                          (acc[key] = acc[key] || []).push(slot);
+                          return acc;
+                        }, {} as Record<string, ClassSlot[]>);
+
+                        return (
+                          <div key={`${dateKey}-${timeRange}`} className="bg-white min-h-[124px] p-2">
+                            {cellSlots.length === 0 ? (
+                              <div className="h-full min-h-[96px] flex items-center justify-center text-xs text-gray-300">—</div>
+                            ) : (
+                              <div className="space-y-2">
+                                {Object.entries(groupedByCentre).map(([centreName, centreSlots]) => (
+                                  <div key={centreName} className="rounded-lg border border-gray-200 bg-gray-50/80 p-2">
+                                    <div className="mb-2 flex items-center justify-between gap-2 border-b border-gray-200 pb-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500 truncate">
+                                        {centreName}
+                                      </span>
+                                      <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">
+                                        {centreSlots.length}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {centreSlots.map(slot => (
+                                        <ClassCard
+                                          key={slot.id}
+                                          slot={slot}
+                                          onClick={() => setSelectedClass(slot)}
+                                        />
+                                      ))}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </div>
+              </div>
+            </>
           )
         )}
       </div>
 
       {/* Modal chi tiết lớp học & insights học viên */}
       {selectedClass && (
-        <Modal maxWidth="7xl" 
-          isOpen={!!selectedClass}
+        <Modal
+          size="7xl"
+          open={!!selectedClass}
           onClose={() => setSelectedClass(null)}
           title="Chi tiết lớp học"
         >
           <ClassDetailPanel
             slot={selectedClass}
             fromDate={formatDateKey(weekMonday)}
-            toDate={formatDateKey(new Date(new Date(weekMonday).setDate(weekMonday.getDate() + 6)))}
+            toDate={formatDateKey(weekEndDate)}
           />
         </Modal>
       )}

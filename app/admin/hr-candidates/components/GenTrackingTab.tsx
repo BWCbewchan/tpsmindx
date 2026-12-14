@@ -4,6 +4,7 @@ import { useQueryState } from '@/lib/use-query-state'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from '@/lib/app-toast'
+import { formatGenDisplayLabel } from '@/lib/hr-gen-utils'
 import {
   INPUT_ASSESSMENT_CRITERIA,
   INPUT_ASSESSMENT_PROFILES,
@@ -417,7 +418,7 @@ export default function GenTrackingTab({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 min-w-0">
                   <div className="min-w-0">
-                    <h3 className="text-base font-extrabold text-gray-900">{activeGenInfo?.genCode}</h3>
+                    <h3 className="text-base font-extrabold text-gray-900">{formatGenDisplayLabel(activeGenInfo?.genCode)}</h3>
                     <p className="text-xs text-gray-400 mt-0.5">
                       {filteredCandidates.length} ứng viên • {sessions.length} buổi học
                     </p>

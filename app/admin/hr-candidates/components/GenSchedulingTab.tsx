@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { authHeaders } from '@/lib/auth-headers';
+import { formatGenDisplayLabel } from '@/lib/hr-gen-utils';
 import { GenEntry } from '../types';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -324,7 +325,7 @@ export default function GenSchedulingTab({
       if (!res.ok) throw new Error(data.error || 'Không thể lưu lịch training.');
 
       window.dispatchEvent(new CustomEvent('hr-training-schedules-updated'));
-      toast.success(`Đã lưu lịch training cho GEN ${selectedGen.genCode}`);
+      toast.success(`Đã lưu lịch training cho ${formatGenDisplayLabel(selectedGen.genCode)}`);
       setEditingSessionNumber(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không thể lưu lịch training.');
@@ -416,7 +417,7 @@ export default function GenSchedulingTab({
                     <Calendar className="h-6 w-6 text-emerald-600" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-black text-gray-900">Lịch đào tạo {activeGenInfo?.genCode}</h2>
+                    <h2 className="text-lg font-black text-gray-900">Lịch đào tạo {formatGenDisplayLabel(activeGenInfo?.genCode)}</h2>
                     <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mt-0.5">
                       Khu vực: {headerRegionLabel}
                     </p>

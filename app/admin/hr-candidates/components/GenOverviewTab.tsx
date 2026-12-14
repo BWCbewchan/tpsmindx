@@ -19,6 +19,7 @@ import {
 import { toast } from '@/lib/app-toast';
 import { authHeaders } from '@/lib/auth-headers';
 import { useAuth } from '@/lib/auth-context';
+import { formatGenDisplayLabel } from '@/lib/hr-gen-utils';
 import { GenEntry } from '../types';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -391,7 +392,7 @@ export default function GenOverviewTab({
                           title={`${ev.gen} - Session ${ev.session}\nMode: ${ev.trainingMode === 'online' ? 'Online' : 'Offline'}\nTime: ${ev.time}\nLoc: ${ev.location}`}
                         >
                           <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="text-[9px] font-black truncate">GEN {ev.gen}</span>
+                            <span className="text-[9px] font-black truncate">{formatGenDisplayLabel(ev.gen)}</span>
                             <span className="text-[8px] font-bold opacity-70 whitespace-nowrap">S{ev.session}</span>
                           </div>
                           <div className="hidden sm:block">
@@ -455,7 +456,7 @@ export default function GenOverviewTab({
             <div className="flex items-center justify-between bg-[#a1001f] px-5 py-4 text-white">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-white/70">Chi tiết lịch training</p>
-                <h3 className="text-lg font-black">GEN {selectedEvent.gen} · Buổi {selectedEvent.session}</h3>
+                <h3 className="text-lg font-black">{formatGenDisplayLabel(selectedEvent.gen)} · Buổi {selectedEvent.session}</h3>
               </div>
               <button
                 type="button"

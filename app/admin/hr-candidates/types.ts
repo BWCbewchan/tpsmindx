@@ -49,11 +49,18 @@ export interface GenTrainingProgress {
   lastEndAt: string | null;
 }
 
+export interface GenCatalogItem {
+  id: number;
+  gen_name: string;
+}
+
 export interface GenEntry {
   key: string;
   id?: number;
   genCode: string;
   count: number;
+  totalCandidates?: number;
+  totalSessions?: number;
   regionCode: string;
   regionLabel: string;
   isTeacher4Plus: boolean;

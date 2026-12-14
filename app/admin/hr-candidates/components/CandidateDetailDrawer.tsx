@@ -1,4 +1,5 @@
 import { X, Mail, Phone, MapPin, Briefcase, Award, ExternalLink } from 'lucide-react';
+import { formatGenDisplayLabel } from '@/lib/hr-gen-utils';
 import { HrCandidateRow } from '../types';
 
 interface CandidateDetailDrawerProps {
@@ -104,7 +105,7 @@ export default function CandidateDetailDrawer({ candidate, isOpen, onClose }: Ca
               </div>
               <div className="flex justify-between items-center bg-white px-3 py-2 rounded-lg border border-gray-100">
                 <span className="text-xs font-semibold text-gray-500">GEN hiện tại:</span>
-                <span className="text-sm font-black text-emerald-600">{candidate.gen_name || 'Chưa xếp'}</span>
+                <span className="text-sm font-black text-emerald-600">{candidate.gen_name ? formatGenDisplayLabel(candidate.gen_name) : 'Chưa xếp'}</span>
               </div>
               <div className="flex justify-between items-center bg-white px-3 py-2 rounded-lg border border-gray-100">
                 <span className="text-xs font-semibold text-gray-500">Khu vực:</span>

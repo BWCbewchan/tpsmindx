@@ -296,15 +296,17 @@ function getWorkflowSteps(status: LeaveRequest['status']): StepItem[] {
 }
 
 interface XinNghiProps {
+  embedded?: boolean
   initialLeaveDate?: string
   externalOpen?: boolean
   onCreated?: () => void
 }
 
-export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreated }: XinNghiProps) {
+export default function XinNghiContent({ embedded = false, initialLeaveDate, externalOpen, onCreated }: XinNghiProps) {
   const { user, token } = useAuth()
   const { teacherProfile } = useTeacher()
   const campusPickerRef = useRef<HTMLDivElement | null>(null)
+  const filterCampusDropdownRef = useRef<HTMLDivElement | null>(null)
   const dateDropdownRef = useRef<HTMLDivElement | null>(null)
   const [showDateDropdown, setShowDateDropdown] = useState(false)
 
@@ -342,6 +344,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
   }
   const [lmsSlots, setLmsSlots] = useState<LmsClassSlot[]>([])
   const [lmsLoading, setLmsLoading] = useState(false)
+  const [nowTs, setNowTs] = useState<number>(() => Date.now())
   // Bước 1: chọn lớp; Bước 2: chọn ngày trong lớp đó
   const [lmsClassDropdownOpen, setLmsClassDropdownOpen] = useState(false)
   const [selectedLmsClassName, setSelectedLmsClassName] = useState<string | null>(null)
@@ -397,7 +400,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
 
       if (isNaN(slotDateTime.getTime())) return false
 
-      const diffHours = (slotDateTime.getTime() - Date.now()) / (1000 * 60 * 60)
+      const diffHours = (slotDateTime.getTime() - nowTs) / (1000 * 60 * 60)
       return diffHours >= MIN_ADVANCE_HOURS
     } catch {
       return false
@@ -475,7 +478,7 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
   const selectedClassFutureSlots = useMemo(() => {
     if (!selectedLmsClassName) return []
 
-    const now = Date.now()
+    const now = nowTs
 
     // Lấy TẤT CẢ slots của lớp và group theo ngày trước
     const dateMap = new Map<string, { date: string; slots: typeof lmsSlots }>()
@@ -536,7 +539,12 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     }
 
     return result
-  }, [lmsSlots, selectedLmsClassName])
+  }, [lmsSlots, selectedLmsClassName, nowTs])
+
+  useEffect(() => {
+    const interval = setInterval(() => setNowTs(Date.now()), 60_000)
+    return () => clearInterval(interval)
+  }, [])
 
   const weekCache = useRef(new Map<string, LmsClassSlot[]>())
   const [scheduleError, setScheduleError] = useState('')
@@ -615,6 +623,9 @@ export default function XinNghiContent({ initialLeaveDate, externalOpen, onCreat
     const handler = (e: MouseEvent) => {
       if (lmsClassDropdownRef.current && !lmsClassDropdownRef.current.contains(e.target as Node)) {
         setLmsClassDropdownOpen(false)
+      }
+      if (filterCampusDropdownRef.current && !filterCampusDropdownRef.current.contains(e.target as Node)) {
+        setShowCampusDropdown(false)
       }
     }
     document.addEventListener('mousedown', handler)
@@ -1798,53 +1809,63 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
     return <PageSkeleton variant="table" itemCount={8} showHeader={true} />
   }
 
-  return (
-    <>
-    <PageLayout>
-      <PageLayoutContent spacing="lg">
-        <PageHeader
-          title="Xin nghỉ 1 buổi"
-          actions={
-            <div className="flex gap-2">
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={() => fetchLeaveRequests(true)}
-                className="h-9 sm:h-10 border-[#f3b4bd] text-[#a1001f] shadow-sm hover:bg-[#a1001f]/5 px-3 sm:px-4 text-sm sm:text-base"
-              >
-                <RefreshCcw className="mr-1 sm:mr-1.5 h-4 w-4" />
-                Làm mới
-              </Button>
-              <Button
-                size="lg"
-                onClick={() => {
-                  resetFormForNew()
-                  setShowCampusPicker(false)
-                  setShowModal(true)
-                }}
-                className="relative whitespace-nowrap border-2 border-[#a1001f] bg-[#a1001f] text-white shadow-md hover:bg-[#8a001a] h-9 sm:h-10 px-3 sm:px-6 text-sm sm:text-base disabled:opacity-60"
-              >
-                <Plus className="mr-1 sm:mr-2 h-4 w-4 sm:h-5 sm:w-5" />
-                <span className="hidden sm:inline">Tạo yêu cầu xin nghỉ</span>
-                <span className="inline sm:hidden">Tạo yêu cầu</span>
-              </Button>
-            </div>
-          }
-        />
+  const actionButtons = (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        size="lg"
+        variant="outline"
+        onClick={() => fetchLeaveRequests(true)}
+        className="h-9 sm:h-10 border-[#f3b4bd] text-[#a1001f] shadow-xs hover:bg-[#a1001f]/5 px-3 sm:px-4 text-sm"
+      >
+        <RefreshCcw className="mr-1 sm:mr-1.5 h-4 w-4" />
+        Làm mới
+      </Button>
+      <Button
+        size="lg"
+        onClick={() => {
+          resetFormForNew()
+          setShowCampusPicker(false)
+          setShowModal(true)
+        }}
+        className="relative flex-1 sm:flex-none whitespace-nowrap border-2 border-[#a1001f] bg-[#a1001f] text-white shadow-sm hover:bg-[#8a001a] h-9 sm:h-10 px-3 sm:px-5 text-sm disabled:opacity-60"
+      >
+        <Plus className="mr-1 sm:mr-1.5 h-4 w-4" />
+        <span className="hidden sm:inline">Tạo yêu cầu xin nghỉ</span>
+        <span className="inline sm:hidden">Tạo yêu cầu</span>
+      </Button>
+    </div>
+  )
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+  const mainContent = (
+      <PageLayoutContent spacing="lg">
+        {embedded ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900 sm:text-xl">Xin nghỉ 1 buổi</h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-gray-500">Tạo và theo dõi trạng thái các yêu cầu xin nghỉ của bạn.</p>
+            </div>
+            {actionButtons}
+          </div>
+        ) : (
+          <PageHeader
+            title="Xin nghỉ 1 buổi"
+            actions={actionButtons}
+          />
+        )}
+
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => setStatFilter(null)}
             aria-pressed={statFilter === null}
-            className={`rounded-xl border p-4 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 ${
+            className={`rounded-xl border p-3.5 sm:p-4 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 ${
               statFilter === null
-                ? 'border-gray-400 bg-gray-100 shadow-md ring-2 ring-gray-300'
-                : 'border-gray-200 bg-gray-50 hover:bg-gray-100/80'
+                ? 'border-gray-400 bg-gray-100 shadow-sm ring-2 ring-gray-300/70'
+                : 'border-gray-200 bg-white hover:bg-gray-50'
             }`}
           >
-            <p className="text-xs font-medium text-gray-700">Tất cả</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">
+            <p className="text-xs font-medium text-gray-600">Tất cả</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-gray-900">
               {totalCount}
             </p>
           </button>
@@ -1854,14 +1875,14 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
               setStatFilter((prev) => (prev === 'pending' ? null : 'pending'))
             }
             aria-pressed={statFilter === 'pending'}
-            className={`rounded-xl border p-4 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 ${
+            className={`rounded-xl border p-3.5 sm:p-4 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 ${
               statFilter === 'pending'
-                ? 'border-amber-400 bg-amber-100 shadow-md ring-2 ring-amber-300'
-                : 'border-amber-200 bg-amber-50 hover:bg-amber-100/80'
+                ? 'border-amber-400 bg-amber-100 shadow-sm ring-2 ring-amber-300/70'
+                : 'border-amber-200 bg-amber-50/70 hover:bg-amber-100/70'
             }`}
           >
             <p className="text-xs font-medium text-amber-700">Chờ duyệt</p>
-            <p className="mt-1 text-2xl font-bold text-amber-900">
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-amber-900">
               {pendingCount}
             </p>
           </button>
@@ -1871,14 +1892,14 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
               setStatFilter((prev) => (prev === 'done' ? null : 'done'))
             }
             aria-pressed={statFilter === 'done'}
-            className={`rounded-xl border p-4 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 ${
+            className={`rounded-xl border p-3.5 sm:p-4 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 ${
               statFilter === 'done'
-                ? 'border-emerald-400 bg-emerald-100 shadow-md ring-2 ring-emerald-300'
-                : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100/80'
+                ? 'border-emerald-400 bg-emerald-100 shadow-sm ring-2 ring-emerald-300/70'
+                : 'border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70'
             }`}
           >
             <p className="text-xs font-medium text-emerald-700">Đã hoàn tất</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-900">
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-emerald-900">
               {doneCount}
             </p>
           </button>
@@ -1888,152 +1909,142 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
               setStatFilter((prev) => (prev === 'rejected' ? null : 'rejected'))
             }
             aria-pressed={statFilter === 'rejected'}
-            className={`rounded-xl border p-4 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 ${
+            className={`rounded-xl border p-3.5 sm:p-4 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 ${
               statFilter === 'rejected'
-                ? 'border-red-400 bg-red-100 shadow-md ring-2 ring-red-300'
-                : 'border-red-200 bg-red-50 hover:bg-red-100/80'
+                ? 'border-red-400 bg-red-100 shadow-sm ring-2 ring-red-300/70'
+                : 'border-red-200 bg-red-50/70 hover:bg-red-100/70'
             }`}
           >
             <p className="text-xs font-medium text-red-700">Bị từ chối</p>
-            <p className="mt-1 text-2xl font-bold text-red-900">
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-red-900">
               {rejectedCount}
             </p>
           </button>
         </div>
 
         {/* Bộ lọc nâng cao */}
-        <div className="mb-4 grid grid-cols-2 gap-3 md:flex md:flex-row md:flex-wrap md:items-end">
-          <div className="relative col-span-2 w-full md:w-auto">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Cơ sở
-            </label>
-            <button
-              type="button"
-              onClick={() => setShowCampusDropdown(!showCampusDropdown)}
-              className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm hover:bg-gray-50 md:min-w-45"
-            >
-              <span className="min-w-0 flex-1 text-left break-words leading-snug line-clamp-2">
-                {campusFilter.length === 0
-                  ? 'Tất cả'
-                  : `${campusFilter.length} cơ sở`}
-              </span>
-              <svg
-                className="w-4 h-4 ml-2 shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+        <div className="rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:flex md:flex-row md:flex-wrap md:items-end">
+            <div ref={filterCampusDropdownRef} className="relative sm:col-span-2 md:w-auto">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Cơ sở
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowCampusDropdown(!showCampusDropdown)}
+                className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm hover:bg-gray-50 md:min-w-48"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M19 9l-7 7-7-7"
-                />
-              </svg>
-            </button>
-            {showCampusDropdown && (
-              <div className="absolute left-0 right-0 z-10 mt-1 flex max-h-80 w-full flex-col overflow-hidden rounded-lg border border-gray-300 bg-white shadow-lg md:left-auto md:right-auto md:min-w-60">
-                <div className="p-2 border-b border-gray-200">
-                  <input
-                    type="text"
-                    placeholder="Tìm kiếm cơ sở..."
-                    value={campusSearchText}
-                    onChange={(e) => setCampusSearchText(e.target.value)}
-                    className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    onClick={(e) => e.stopPropagation()}
-                  />
+                <span className="min-w-0 flex-1 text-left truncate">
+                  {campusFilter.length === 0
+                    ? 'Tất cả cơ sở'
+                    : `${campusFilter.length} cơ sở đã chọn`}
+                </span>
+                <ChevronDown className="w-4 h-4 ml-2 shrink-0 text-gray-400" />
+              </button>
+              {showCampusDropdown && (
+                <div className="absolute left-0 right-0 z-20 mt-1 flex max-h-80 w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg md:left-auto md:right-auto md:min-w-64">
+                  <div className="p-2 border-b border-gray-200">
+                    <input
+                      type="text"
+                      placeholder="Tìm kiếm cơ sở..."
+                      value={campusSearchText}
+                      onChange={(e) => setCampusSearchText(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 focus:border-[#a1001f]"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                  <div className="p-2 border-b border-gray-200 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setCampusFilter(filteredCampusOptions)}
+                      className="text-xs text-[#a1001f] hover:underline font-medium"
+                    >
+                      Chọn tất cả
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCampusFilter([])}
+                      className="text-xs text-gray-600 hover:text-gray-800 font-medium"
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                  <div className="overflow-y-auto flex-1">
+                    {filteredCampusOptions.length === 0 ? (
+                      <div className="px-3 py-4 text-sm text-gray-500 text-center">
+                        Không tìm thấy cơ sở
+                      </div>
+                    ) : (
+                      filteredCampusOptions.map((campus) => (
+                        <label
+                          key={campus}
+                          className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={campusFilter.includes(campus)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setCampusFilter([...campusFilter, campus])
+                              } else {
+                                setCampusFilter(
+                                  campusFilter.filter((c) => c !== campus),
+                                )
+                              }
+                            }}
+                            className="h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f]"
+                          />
+                          <span className="text-sm text-gray-700">{campus}</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
                 </div>
-                <div className="p-2 border-b border-gray-200 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCampusFilter(filteredCampusOptions)}
-                    className="text-xs text-blue-600 hover:text-blue-800 font-medium"
-                  >
-                    Chọn tất cả
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCampusFilter([])}
-                    className="text-xs text-gray-600 hover:text-gray-800 font-medium"
-                  >
-                    Bỏ chọn
-                  </button>
-                </div>
-                <div className="overflow-y-auto flex-1">
-                  {filteredCampusOptions.length === 0 ? (
-                    <div className="px-3 py-4 text-sm text-gray-500 text-center">
-                      Không tìm thấy cơ sở
-                    </div>
-                  ) : (
-                    filteredCampusOptions.map((campus) => (
-                      <label
-                        key={campus}
-                        className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={campusFilter.includes(campus)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setCampusFilter([...campusFilter, campus])
-                            } else {
-                              setCampusFilter(
-                                campusFilter.filter((c) => c !== campus),
-                              )
-                            }
-                          }}
-                          className="h-4 w-4 rounded border-gray-300 text-blue-600"
-                        />
-                        <span className="text-sm text-gray-700">{campus}</span>
-                      </label>
-                    ))
-                  )}
-                </div>
-              </div>
+              )}
+            </div>
+            <div className="min-w-0 w-full md:w-auto">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Từ ngày
+              </label>
+              <input
+                type="date"
+                className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                max={toDate || undefined}
+              />
+            </div>
+            <div className="min-w-0 w-full md:w-auto">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Đến ngày
+              </label>
+              <input
+                type="date"
+                className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                min={fromDate || undefined}
+              />
+            </div>
+            {(campusFilter.length > 0 ||
+              fromDate ||
+              toDate ||
+              statFilter !== null) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setCampusFilter([])
+                  setFromDate('')
+                  setToDate('')
+                  setStatFilter(null)
+                }}
+                className="sm:col-span-2 w-full justify-center text-gray-600 hover:text-gray-900 md:w-auto"
+              >
+                Xoá lọc
+              </Button>
             )}
           </div>
-          <div className="w-full md:w-auto">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Từ ngày
-            </label>
-            <input
-              type="date"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              max={toDate || undefined}
-            />
-          </div>
-          <div className="w-full md:w-auto">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Đến ngày
-            </label>
-            <input
-              type="date"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              min={fromDate || undefined}
-            />
-          </div>
-          {(campusFilter.length > 0 ||
-            fromDate ||
-            toDate ||
-            statFilter !== null) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setCampusFilter([])
-                setFromDate('')
-                setToDate('')
-                setStatFilter(null)
-              }}
-              className="col-span-2 w-full justify-center md:w-auto"
-            >
-              Xoá lọc
-            </Button>
-          )}
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -2113,30 +2124,36 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
                 </Table>
               </div>
 
-              <div className="divide-y divide-gray-200 lg:hidden">
+              <div className="divide-y divide-gray-100 lg:hidden">
                 {filteredRequests.map((item) => {
                   const statusMeta = getStatusMeta(item.status)
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      className="w-full p-4 text-left hover:bg-gray-50"
+                      className="w-full p-4 text-left hover:bg-gray-50/80 active:bg-gray-100/70 transition-colors"
                       onClick={() => setSelectedRequest(item)}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-gray-900">
-                          {item.campus}
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-gray-900 line-clamp-1">
+                          {item.class_code || 'Chưa rõ mã lớp'}
                         </p>
-                        <Badge variant={statusMeta.variant}>
+                        <Badge variant={statusMeta.variant} className="shrink-0">
                           {statusMeta.label}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-xs text-gray-600">
-                        Ngày nghỉ:{' '}
-                        {new Date(item.leave_date).toLocaleDateString('vi-VN')}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-600">
-                        Mã lớp: {item.class_code || '-'}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                          <span className="truncate max-w-[200px]">{item.campus}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarClock className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                          Ngày nghỉ: <strong className="font-medium text-gray-800">{new Date(item.leave_date).toLocaleDateString('vi-VN')}</strong>
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-gray-400">
+                        Tạo ngày {new Date(item.created_at).toLocaleDateString('vi-VN')} · Chạm để xem chi tiết
                       </p>
                     </button>
                   )
@@ -2146,7 +2163,11 @@ ${editForm.teacher_name || '[Họ Và Tên]'}`
           )}
         </div>
       </PageLayoutContent>
-    </PageLayout>
+  )
+
+  return (
+    <>
+    {embedded ? mainContent : <PageLayout>{mainContent}</PageLayout>}
 
     {typeof document !== 'undefined' && createPortal(
       <Modal open={showModal} onClose={() => {

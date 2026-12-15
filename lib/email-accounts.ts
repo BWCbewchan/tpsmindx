@@ -148,6 +148,20 @@ export async function getActiveEmailSenderAccountByDisplayName(
   }
 }
 
+/** Select the requested mailbox exactly; never substitute another sender. */
+export async function getActiveEmailSenderAccountByEmail(email: string): Promise<ResolvedEmailSenderAccount | null> {
+  const normalizedEmail = email.trim().toLowerCase()
+  if (!normalizedEmail) return null
+  const client = await pool.connect()
+  try {
+    const accounts = await getAccountRows(client, 'is_active = TRUE AND LOWER(BTRIM(email)) = $1', [normalizedEmail])
+    const account = accounts[0]
+    return account ? { ...account, appPassword: resolveCredential(account) } : null
+  } finally {
+    client.release()
+  }
+}
+
 export async function selectNextEmailSenderAccount(excludedIds: number[] = []): Promise<
   ResolvedEmailSenderAccount | null
 > {

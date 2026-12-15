@@ -125,7 +125,11 @@ test('direct teacher onboarding tab and its three page tabs follow search permis
 test('management library and video tabs use the same searchable destinations and grants', () => {
   const navigation = [{ label: 'Đào tạo đầu vào', submenu: [
     { label: 'Quản lý đào tạo', submenu: [
-      { label: 'Thư viện video', submenu: ONBOARDING_VIDEO_STAGE_TABS },
+      {
+        label: 'Thư viện video',
+        href: '/admin/hr-onboarding/videos',
+        searchChildren: ONBOARDING_VIDEO_STAGE_TABS,
+      },
       { label: 'Thư viện đề', href: '/admin/hr-onboarding/exams' },
     ] },
   ] }];
@@ -133,6 +137,13 @@ test('management library and video tabs use the same searchable destinations and
   const denied = { role: 'manager', permissions: [] };
   const find = user => indexNavigationItems(getFilteredAdminMenuItems(navigation, user), [], () => null)
     .filter(item => checkHrefPermission(item.href, user));
+
+  assert.equal(ONBOARDING_VIDEO_STAGE_TABS[0].id, 'teacher_onboarding');
+  assert.equal(ONBOARDING_VIDEO_STAGE_TABS[0].label, 'Đào tạo đầu vào');
+  assert.ok(!ONBOARDING_VIDEO_STAGE_TABS.some(tab => tab.label === 'Tất cả video' || tab.id === 'all'));
+
+  assert.ok(find(granted).some(item => item.label === 'Thư viện video' && item.href === '/admin/hr-onboarding/videos'));
+  assert.ok(!find(denied).some(item => item.label === 'Thư viện video'));
 
   for (const tab of ONBOARDING_VIDEO_STAGE_TABS) {
     assert.ok(find(granted).some(item => item.label === tab.label && item.href === tab.href));
@@ -142,7 +153,7 @@ test('management library and video tabs use the same searchable destinations and
   assert.ok(!find(denied).some(item => item.keywords?.includes('Thư viện video')));
   assert.ok(find(granted).some(item => item.label === 'Thư viện đề' && item.href === '/admin/hr-onboarding/exams'));
   assert.ok(!find(denied).some(item => item.label === 'Thư viện đề'));
-  for (const removed of ['Cấu hình bảng điểm', 'Thư viện bài kiểm tra', 'Bộ câu hỏi đào tạo đầu vào']) {
+  for (const removed of ['Tất cả video', 'Cấu hình bảng điểm', 'Thư viện bài kiểm tra', 'Bộ câu hỏi đào tạo đầu vào']) {
     assert.ok(!find(granted).some(item => item.label === removed));
   }
 });

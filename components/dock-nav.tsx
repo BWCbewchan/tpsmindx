@@ -656,10 +656,14 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
-        { groupLabel: 'Quản lý đào tạo · Thư viện video', items: [
-          ...ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
-        ]},
-        { groupLabel: 'Quản lý đào tạo · Thư viện đề', items: [
+        { groupLabel: 'Quản lý đào tạo', items: [
+          { href: '/admin/hr-new-candidates', label: 'Thông tin ứng viên mới' },
+          { href: '/admin/hr-candidates', label: 'Thông tin ứng viên sau phỏng vấn' },
+          {
+            href: '/admin/hr-onboarding/videos',
+            label: 'Thư viện video',
+            searchChildren: ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
+          },
           { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
         ]},
         { groupLabel: 'Đào Tạo Nâng Cao', items: [
@@ -695,6 +699,7 @@ export function DockNav() {
       id: 'hethong', label: 'Hệ thống', icon: BarChart3,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
+        { href: '/admin/quan-ly-co-so', label: 'Quản lý cơ sở' },
         // Tạm ẩn menu Quản lý Popup Quảng bá (chưa hoàn thiện)
         ...(false
           ? [{ href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' }]
@@ -750,7 +755,11 @@ export function DockNav() {
     {
       id: 'daotao', label: 'Đào tạo', icon: GraduationCap,
       submenu: [
-        ...ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
+        {
+          href: '/admin/hr-onboarding/videos',
+          label: 'Thư viện video',
+          searchChildren: ONBOARDING_VIDEO_STAGE_TABS.map(({ href, label }) => ({ href, label })),
+        },
         { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
         { href: '/admin/page5', label: 'Thư viện video nâng cao' },
         { href: '/admin/assignments', label: 'Thư viện đề nâng cao' },
@@ -819,6 +828,7 @@ export function DockNav() {
     { href: '/admin/quan-ly-tai-lieu-giang-day', label: 'Quản lý giáo trình' },
     // Hệ thống
     { href: '/admin/user-management', label: 'Quản lý tài khoản' },
+    { href: '/admin/quan-ly-co-so', label: 'Quản lý cơ sở' },
     { href: '/admin/quan-ly-be-mai', label: 'Quản lý bé Mai' },
     { href: '/admin/database', label: 'Database Manager' },
     { href: '/admin/cloudinary', label: 'Cloudinary Manager' },

@@ -1,8 +1,10 @@
 'use client'
 
 import { PageContainer } from '@/components/PageContainer'
+import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
+import { Stepper, type StepItem } from '@/components/ui/stepper'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
 import { toast } from '@/lib/app-toast'
@@ -50,9 +52,9 @@ const typeLabel = (type: RequestType) => tabs.find((tab) => tab.value === type)?
 const isTeglApproved = (status: string) => ['tegl_approved', 'admin_approved', 'admin_rejected', 'tegl_plus_approved', 'tegl_plus_rejected'].includes(status)
 
 function ReviewMark({ state, label }: { state: 'approved' | 'rejected' | 'waiting'; label: string }) {
-  if (state === 'approved') return <span title={label + ': đã duyệt'} aria-label={label + ': đã duyệt'} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-4 w-4" /></span>
+  if (state === 'approved') return <span title={label + ': đã xác nhận'} aria-label={label + ': đã xác nhận'} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-4 w-4" /></span>
   if (state === 'rejected') return <span title={label + ': từ chối'} aria-label={label + ': từ chối'} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-100 text-rose-700"><X className="h-4 w-4" /></span>
-  return <span title={label + ': chưa duyệt'} aria-label={label + ': chưa duyệt'} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-500"><Minus className="h-4 w-4" /></span>
+  return <span title={label + ': chưa xác nhận'} aria-label={label + ': chưa xác nhận'} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-500"><Minus className="h-4 w-4" /></span>
 }
 function reviewState(deal: Deal, stage: 'tegl' | 'tegl_plus'): 'approved' | 'rejected' | 'waiting' {
   if (stage === 'tegl') return deal.status === 'tegl_rejected' ? 'rejected' : isTeglApproved(deal.status) ? 'approved' : 'waiting'
@@ -65,12 +67,51 @@ function statusLabel(deal: Deal) {
     case 'pending': return 'Chờ TEGL'
     case 'tegl_approved': return deal.assigned_tegl_email ? 'Chờ TEGL+' : 'Chờ Admin (luồng cũ)'
     case 'tegl_rejected': return 'TEGL từ chối'
-    case 'tegl_plus_approved': return 'Đã duyệt cuối'
+    case 'tegl_plus_approved': return 'Đã xác nhận'
     case 'tegl_plus_rejected': return 'TEGL+ từ chối'
-    case 'admin_approved': return 'Đã duyệt (luồng cũ)'
+    case 'admin_approved': return 'Đã xác nhận (luồng cũ)'
     case 'admin_rejected': return 'Đã từ chối (luồng cũ)'
     default: return deal.status
   }
+}
+function statusBadgeVariant(status: string): BadgeProps['variant'] {
+  switch (status) {
+    case 'pending': return 'warning'
+    case 'tegl_approved': return 'info'
+    case 'tegl_plus_approved':
+    case 'admin_approved': return 'success'
+    case 'tegl_rejected':
+    case 'tegl_plus_rejected':
+    case 'admin_rejected': return 'danger'
+    default: return 'default'
+  }
+}
+function getWorkflowSteps(deal: Deal): StepItem[] {
+  const isLegacy = !deal.assigned_tegl_email
+  const finalLabel = isLegacy ? 'Admin xác nhận' : 'TEGL+ xác nhận'
+  const finalReviewer = (isLegacy ? deal.admin_name : deal.tegl_plus_name) || undefined
+  const s = deal.status
+
+  const teglStatus: StepItem['status'] =
+    s === 'pending' ? 'current'
+    : s === 'tegl_rejected' ? 'error'
+    : 'success'
+
+  const finalStatus: StepItem['status'] =
+    s === 'tegl_approved' ? 'current'
+    : s === 'tegl_plus_approved' || s === 'admin_approved' ? 'success'
+    : s === 'tegl_plus_rejected' || s === 'admin_rejected' ? 'error'
+    : 'upcoming'
+
+  const doneStatus: StepItem['status'] =
+    s === 'tegl_plus_approved' || s === 'admin_approved' ? 'success' : 'upcoming'
+
+  return [
+    { id: 1, label: 'Gửi phiếu', description: date(deal.created_at), status: 'completed' },
+    { id: 2, label: 'TEGL xác nhận', description: deal.tegl_name || (s === 'pending' ? 'Đang chờ' : undefined), status: teglStatus },
+    { id: 3, label: finalLabel, description: finalReviewer || (s === 'tegl_approved' ? 'Đang chờ' : undefined), status: finalStatus },
+    { id: 4, label: 'Hoàn tất', status: doneStatus },
+  ]
 }
 function Detail({ label, value }: { label: string; value?: string | number | null }) {
   return <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="mt-1 break-words text-sm font-medium text-slate-900">{value == null || value === '' ? '—' : value}</dd></div>
@@ -120,6 +161,7 @@ export default function SalaryManagementPage() {
   const canReview = (deal: Deal) => !isTrackingOnly && (
     (deal.status === 'pending' && roleCodes.has('TEGL') &&
       (!deal.assigned_tegl_email || deal.assigned_tegl_email.toLowerCase() === user?.email?.toLowerCase())) ||
+    (deal.status === 'tegl_approved' && Boolean(deal.assigned_tegl_email) && (roleCodes.has('TEGL+') || user?.role === 'super_admin')) ||
     (deal.status === 'tegl_approved' && !deal.assigned_tegl_email && user?.role === 'super_admin'))
 
   async function review(action: 'approve' | 'reject') {
@@ -149,8 +191,8 @@ export default function SalaryManagementPage() {
     <PageContainer
       title="Quản lý đăng ký lương & thưởng"
       description={isTrackingOnly
-        ? 'Theo dõi các phiếu bạn đã gửi hoặc đứng tên quản lý: TEGL, TEGL+ đã duyệt hay chưa.'
-        : 'Theo dõi phiếu theo loại và xem quyết định của TEGL khu vực, TEGL+.'}
+        ? 'Theo dõi các phiếu bạn đã gửi hoặc đứng tên quản lý: TEGL, TEGL+ đã xác nhận hay chưa.'
+        : 'Theo dõi phiếu theo loại và xem trạng thái xác nhận của TEGL khu vực, TEGL+.'}
       headerActions={canRegister ? <Button onClick={() => router.push('/admin/tao-deal-luong')} className="gap-2"><Plus className="h-4 w-4" />Đăng ký mới</Button> : undefined}
     >
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -170,7 +212,7 @@ export default function SalaryManagementPage() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
             <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr><th className="px-4 py-3">Mã / thời gian</th><th className="px-4 py-3">Quản lý</th><th className="px-4 py-3">Giáo viên</th><th className="px-4 py-3">Nội dung</th><th className="px-4 py-3 text-center">TEGL duyệt</th><th className="px-4 py-3 text-center">TEGL+ duyệt</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3"><span className="sr-only">Thao tác</span></th></tr>
+              <tr><th className="px-4 py-3">Mã / thời gian</th><th className="px-4 py-3">Quản lý</th><th className="px-4 py-3">Giáo viên</th><th className="px-4 py-3">Nội dung</th><th className="px-4 py-3 text-center">TEGL xác nhận</th><th className="px-4 py-3 text-center">TEGL+ xác nhận</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3"><span className="sr-only">Thao tác</span></th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Đang tải phiếu...</td></tr> :
@@ -184,7 +226,7 @@ export default function SalaryManagementPage() {
                   <td className="px-4 py-3 text-center"><ReviewMark state={reviewState(deal, 'tegl')} label="TEGL" /></td>
                   <td className="px-4 py-3 text-center"><ReviewMark state={reviewState(deal, 'tegl_plus')} label="TEGL+" /></td>
                   <td className="px-4 py-3"><span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">{statusLabel(deal)}</span></td>
-                  <td className="px-4 py-3"><Button type="button" variant="outline" onClick={() => { setSelected(deal); setNote('') }} className="gap-2"><Eye className="h-4 w-4" />{canReview(deal) ? 'Duyệt đơn' : 'Chi tiết'}</Button></td>
+                  <td className="px-4 py-3"><Button type="button" variant="outline" onClick={() => { setSelected(deal); setNote('') }} className="gap-2"><Eye className="h-4 w-4" />{canReview(deal) ? 'Xác nhận' : 'Chi tiết'}</Button></td>
                 </tr>
               ))}
             </tbody>
@@ -194,10 +236,13 @@ export default function SalaryManagementPage() {
 
       <Modal open={Boolean(selected)} onClose={() => { setSelected(null); setNote('') }} title={selected ? 'Chi tiết phiếu #' + selected.id : 'Chi tiết phiếu'} size="4xl">
         {selected && <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
-            <span className="font-bold text-slate-900">{typeLabel(selected.deal_type)}</span>
-            <span className="text-slate-400">·</span><span>{statusLabel(selected)}</span>
-            <span className="ml-auto text-xs text-slate-500">{date(selected.created_at)}</span>
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-4">
+            <Stepper steps={getWorkflowSteps(selected)} tone="brand" />
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3">
+              <Badge variant="outline" shape="pill">{typeLabel(selected.deal_type)}</Badge>
+              <Badge variant={statusBadgeVariant(selected.status)} shape="pill">{statusLabel(selected)}</Badge>
+              <span className="ml-auto text-xs text-slate-500">{date(selected.created_at)}</span>
+            </div>
           </div>
           <dl className="grid gap-3 sm:grid-cols-2">
             <Detail label="Quản lý được chọn" value={selected.manager_name || selected.submitter_name} />
@@ -218,18 +263,25 @@ export default function SalaryManagementPage() {
               <Detail label="Mức bonus đề xuất" value={money(selected.bonus_amount)} />
               <Detail label="Lý do xin Bonus" value={selected.bonus_reason} />
             </>}
+            {selected.tegl_note && <Detail label="Ghi chú TEGL" value={selected.tegl_note} />}
+            {selected.tegl_plus_note && <Detail label="Ghi chú TEGL+" value={selected.tegl_plus_note} />}
+            {selected.admin_note && <Detail label="Ghi chú Admin" value={selected.admin_note} />}
           </dl>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 p-4"><div className="flex items-center gap-2"><ReviewMark state={reviewState(selected, 'tegl')} label="TEGL" /><strong className="text-sm">TEGL khu vực</strong></div><p className="mt-2 text-xs text-slate-500">{selected.tegl_name || 'Chưa duyệt'} · {date(selected.tegl_decided_at)}</p>{selected.tegl_note && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{selected.tegl_note}</p>}</div>
-            <div className="rounded-lg border border-slate-200 p-4"><div className="flex items-center gap-2"><ReviewMark state={reviewState(selected, 'tegl_plus')} label="TEGL+" /><strong className="text-sm">TEGL+ duyệt cuối</strong></div><p className="mt-2 text-xs text-slate-500">{selected.tegl_plus_name || 'Chưa duyệt'} · {date(selected.tegl_plus_decided_at)}</p>{selected.tegl_plus_note && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{selected.tegl_plus_note}</p>}</div>
-          </div>
           {canReview(selected) && <div className="space-y-3 rounded-lg border border-[#a1001f]/20 bg-rose-50/40 p-4">
-            <h3 className="text-sm font-bold text-slate-900">{selected.assigned_tegl_email ? 'TEGL duyệt đơn' : selected.status === 'tegl_approved' ? 'Duyệt cuối theo luồng cũ' : 'TEGL duyệt đơn'}</h3>
-            <p className="text-xs text-slate-600">{selected.assigned_tegl_email ? 'Kiểm tra thông tin phiếu trước khi chuyển đến TEGL+.' : 'Kiểm tra thông tin phiếu theo quy trình trước đây.'}</p>
+            <h3 className="text-sm font-bold text-slate-900">
+              {selected.status === 'tegl_approved'
+                ? (selected.assigned_tegl_email ? 'TEGL+ xác nhận phiếu' : 'Xác nhận cuối theo luồng cũ')
+                : 'TEGL xác nhận phiếu'}
+            </h3>
+            <p className="text-xs text-slate-600">
+              {selected.status === 'tegl_approved'
+                ? (selected.assigned_tegl_email ? 'Kiểm tra thông tin phiếu trước khi xác nhận hoàn tất.' : 'Kiểm tra thông tin phiếu theo quy trình trước đây.')
+                : 'Kiểm tra thông tin phiếu trước khi chuyển đến TEGL+.'}
+            </p>
             <label className="block text-sm font-semibold text-slate-700">Ghi chú / lý do từ chối
               <textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/10" placeholder="Bắt buộc khi từ chối" />
             </label>
-            <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={reviewing} onClick={() => review('reject')} className="gap-2 text-rose-700"><X className="h-4 w-4" />Từ chối</Button><Button type="button" disabled={reviewing} onClick={() => review('approve')} className="gap-2"><Check className="h-4 w-4" />{reviewing ? 'Đang xử lý...' : selected.status === 'tegl_approved' ? 'Duyệt theo luồng cũ' : 'Duyệt và chuyển TEGL+'}</Button></div>
+            <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={reviewing} onClick={() => review('reject')} className="gap-2 text-rose-700"><X className="h-4 w-4" />Từ chối</Button><Button type="button" disabled={reviewing} onClick={() => review('approve')} className="gap-2"><Check className="h-4 w-4" />{reviewing ? 'Đang xử lý...' : 'Xác nhận'}</Button></div>
           </div>}
         </div>}
       </Modal>

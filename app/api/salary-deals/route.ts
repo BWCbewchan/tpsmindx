@@ -176,7 +176,7 @@ async function resolveTeglRoute(
     : teacherCenterLabel
       ? `cơ sở ${teacherCenterLabel} (khu vực ${areaCandidates[0]})`
       : `khu vực ${areaCandidates[0]}`;
-  return { ok: false, error: `Chưa có TEGL được gán ${where} để duyệt phiếu.` };
+  return { ok: false, error: `Chưa có TEGL được gán ${where} để xác nhận phiếu.` };
 }
 
 // GET: Lấy danh sách salary deals
@@ -437,7 +437,7 @@ export async function POST(request: NextRequest) {
     const requestLabel = deal_type === 'salary_reduction' ? 'Hạ lương' : deal_type === 'salary_deal' ? 'Deal lương' : 'Bonus';
     await createNotification({
       recipientEmail: assignedTeglEmail,
-      title: `Phiếu ${requestLabel} mới cần duyệt`,
+      title: `Phiếu ${requestLabel} mới cần xác nhận`,
       content: `${resolvedManager.full_name} đã đăng ký phiếu cho ${resolvedTeacherName}.`,
       type: 'salary_deal',
       link: `/admin/deal-luong?type=${deal_type}`,
@@ -476,7 +476,7 @@ export async function PATCH(request: NextRequest) {
     if (!auth.ok) return auth.response;
 
     if (!canReviewSalaryRequests(auth.resolvedAccess)) {
-      return NextResponse.json({ success: false, error: 'Bạn chưa được cấp quyền duyệt thỏa thuận lương.' }, { status: 403 });
+      return NextResponse.json({ success: false, error: 'Bạn chưa được cấp quyền xác nhận thỏa thuận lương.' }, { status: 403 });
     }
     const body = await request.json();
     const { id, action, note } = body;
@@ -520,26 +520,26 @@ export async function PATCH(request: NextRequest) {
     const isNewRequest = Boolean(deal.assigned_tegl_email);
     if (deal.status === 'pending' && isNewRequest &&
       (!roleCodes.has('TEGL') || deal.assigned_tegl_email.trim().toLowerCase() !== reviewer_email.trim().toLowerCase())) {
-      return NextResponse.json({ success: false, error: 'Chỉ TEGL khu vực nhận phiếu mới có thể duyệt.' }, { status: 403 });
+      return NextResponse.json({ success: false, error: 'Chỉ TEGL khu vực nhận phiếu mới có thể xác nhận.' }, { status: 403 });
     }
     if (deal.status === 'pending' && !isNewRequest && reviewerRole !== 'manager') {
       return NextResponse.json(
         {
           success: false,
-          error: 'Chỉ TEGL (Manager) mới có thể duyệt bước này',
+          error: 'Chỉ TEGL (Manager) mới có thể xác nhận bước này',
         },
         { status: 403 },
       );
     }
 
-    if (deal.status === 'tegl_approved' && isNewRequest) {
-      return NextResponse.json({ success: false, error: 'Bước TEGL+ và cập nhật rate sẽ được mở ở giai đoạn tiếp theo.' }, { status: 409 });
+    if (deal.status === 'tegl_approved' && isNewRequest && !roleCodes.has('TEGL+') && !auth.privileged) {
+      return NextResponse.json({ success: false, error: 'Chỉ TEGL+ mới có thể xác nhận bước này.' }, { status: 403 });
     }
-    if (deal.status === 'tegl_approved' && reviewerRole !== 'super_admin') {
+    if (deal.status === 'tegl_approved' && !isNewRequest && reviewerRole !== 'super_admin') {
       return NextResponse.json(
         {
           success: false,
-          error: 'Chỉ Super Admin mới có thể phê duyệt cuối cùng',
+          error: 'Chỉ Super Admin mới có thể xác nhận bước cuối',
         },
         { status: 403 },
       );
@@ -562,6 +562,13 @@ export async function PATCH(request: NextRequest) {
         tegl_decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       `;
       updateValues = [newStatus, note || null, reviewer_email, reviewer_name, id];
+    } else if (deal.status === 'tegl_approved' && isNewRequest) {
+      newStatus = action === 'approve' ? 'tegl_plus_approved' : 'tegl_plus_rejected';
+      updateFields = `
+        status = $1, tegl_plus_note = $2, tegl_plus_email = $3, tegl_plus_name = $4,
+        tegl_plus_decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      `;
+      updateValues = [newStatus, note || null, reviewer_email, reviewer_name, id];
     } else if (deal.status === 'tegl_approved') {
       newStatus = action === 'approve' ? 'admin_approved' : 'admin_rejected';
       updateFields = `
@@ -573,7 +580,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Yêu cầu này không thể duyệt ở trạng thái hiện tại',
+          error: 'Yêu cầu này không thể xác nhận ở trạng thái hiện tại',
         },
         { status: 400 },
       );
@@ -588,18 +595,22 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updatedDeal = result.rows[0];
-    const statusLabel = action === 'approve' ? 'duyệt' : 'từ chối';
+    const statusLabel = action === 'approve' ? 'xác nhận' : 'từ chối';
 
     // Xác định nội dung thông báo dựa trên trạng thái mới
     let notificationContent = '';
     if (newStatus === 'tegl_approved') {
-      notificationContent = `Phiếu cho ${updatedDeal.teacher_name} đã được TEGL duyệt. Đang chờ TEGL+ duyệt cuối.`;
+      notificationContent = `Phiếu cho ${updatedDeal.teacher_name} đã được TEGL xác nhận. Đang chờ TEGL+ xác nhận.`;
     } else if (newStatus === 'tegl_rejected') {
       notificationContent = `Yêu cầu thỏa thuận lương cho ${updatedDeal.teacher_name} đã bị TEGL từ chối.`;
+    } else if (newStatus === 'tegl_plus_approved') {
+      notificationContent = `Phiếu cho ${updatedDeal.teacher_name} đã được TEGL+ xác nhận hoàn tất.`;
+    } else if (newStatus === 'tegl_plus_rejected') {
+      notificationContent = `Phiếu cho ${updatedDeal.teacher_name} đã bị TEGL+ từ chối.`;
     } else if (newStatus === 'admin_approved') {
-      notificationContent = `Yêu cầu thỏa thuận lương cho ${updatedDeal.teacher_name} đã được phê duyệt thành công.`;
+      notificationContent = `Yêu cầu thỏa thuận lương cho ${updatedDeal.teacher_name} đã được xác nhận thành công.`;
     } else if (newStatus === 'admin_rejected') {
-      notificationContent = `Yêu cầu thỏa thuận lương cho ${updatedDeal.teacher_name} đã bị từ chối phê duyệt.`;
+      notificationContent = `Yêu cầu thỏa thuận lương cho ${updatedDeal.teacher_name} đã bị từ chối.`;
     }
 
     // 1. Gửi thông báo cho người tạo yêu cầu (submitter)
@@ -611,6 +622,18 @@ export async function PATCH(request: NextRequest) {
       link: `/admin/deal-luong?type=${updatedDeal.deal_type}`,
     }).catch(err => console.error('Notification error:', err));
 
+    if ((newStatus === 'tegl_plus_approved' || newStatus === 'tegl_plus_rejected') &&
+      updatedDeal.assigned_tegl_email &&
+      updatedDeal.assigned_tegl_email.trim().toLowerCase() !== updatedDeal.submitter_email?.trim().toLowerCase()) {
+      await createNotification({
+        recipientEmail: updatedDeal.assigned_tegl_email,
+        title: `Cập nhật phiếu lương & thưởng #${updatedDeal.id}`,
+        content: notificationContent,
+        type: 'salary_deal',
+        link: `/admin/deal-luong?type=${updatedDeal.deal_type}`,
+      }).catch(err => console.error('Notification error:', err));
+    }
+
     if (newStatus === 'tegl_approved' && isNewRequest) {
       const finalReviewers = await client.query<{ email: string }>(
         `SELECT DISTINCT u.email FROM app_users u JOIN user_roles ur ON ur.user_id = u.id
@@ -618,7 +641,7 @@ export async function PATCH(request: NextRequest) {
       );
       await Promise.allSettled(finalReviewers.rows.map((reviewer) => createNotification({
         recipientEmail: reviewer.email,
-        title: 'Phiếu lương và thưởng chờ TEGL+ duyệt',
+        title: 'Phiếu lương và thưởng chờ TEGL+ xác nhận',
         content: notificationContent,
         type: 'salary_deal',
         link: `/admin/deal-luong?type=${updatedDeal.deal_type}`,

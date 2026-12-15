@@ -1,4 +1,5 @@
 import { Pool } from 'pg'
+import { NEW_CANDIDATES_SCHEMA } from './new-candidates-schema'
 import { DEFAULT_SCREEN_CATALOG_JSON } from './default-screen-catalog'
 import { TRAFFIC_MONITOR_SCHEMA } from './traffic-monitor.mjs'
 import { onboardingTheorySeedQuestions } from './onboarding-theory-questions'
@@ -4457,7 +4458,448 @@ const migrations: Migration[] = [
         ADD COLUMN IF NOT EXISTS applied_course_lines TEXT[] NOT NULL DEFAULT '{}'::text[];
     `,
   },
+  {
+    name: 'V151_salary_deals_tegl_plus_status',
+    version: 151,
+    sql: `
+      ALTER TABLE salary_deals
+        DROP CONSTRAINT IF EXISTS salary_deals_status_check;
+      ALTER TABLE salary_deals
+        ADD CONSTRAINT salary_deals_status_check CHECK (
+          status IN (
+            'pending',
+            'tegl_approved',
+            'tegl_rejected',
+            'tegl_plus_approved',
+            'tegl_plus_rejected',
+            'admin_approved',
+            'admin_rejected'
+          )
+        );
+    `,
+  },
+  {
+    name: 'V152_centers_tag_and_management',
+    version: 152,
+    sql: `
+      -- Tái sử dụng bảng centers hiện có: chỉ thêm cột tag khu vực
+      ALTER TABLE centers
+        ADD COLUMN IF NOT EXISTS tag VARCHAR(100);
+
+      CREATE INDEX IF NOT EXISTS idx_centers_tag
+        ON centers (tag);
+
+      -- Tự động gán tag khu vực cho các cơ sở hiện có theo danh sách chuẩn
+      WITH tag_map(short_code, tag) AS (
+        VALUES
+          -- HCM1
+          ('672A28PVT', 'HCM1'),
+          ('261-263PXL', 'HCM1'),
+          ('01TK', 'HCM1'),
+          ('01QT', 'HCM1'),
+          -- HCM2
+          ('223NX', 'HCM2'),
+          ('02SH', 'HCM2'),
+          ('99LVV', 'HCM2'),
+          ('120-122PVĐ', 'HCM2'),
+          ('HCM-NDT', 'HCM2'),
+          -- HCM3
+          ('165-167NTT', 'HCM3'),
+          ('490 PTB', 'HCM3'),
+          ('343PNL', 'HCM3'),
+          ('6183/2', 'HCM3'),
+          ('39HTLO', 'HCM3'),
+          ('1564367', 'HCM3'),
+          -- HCM4
+          ('322TT', 'HCM4'),
+          ('414LBB', 'HCM4'),
+          ('174TL', 'HCM4'),
+          ('01TC', 'HCM4'),
+          -- ONLINE
+          ('DArt', 'ONLINE'),
+          ('HCM-Online', 'ONLINE'),
+          ('HN-ONLINE', 'ONLINE'),
+          -- Tỉnh phía Nam
+          ('153QTHD', 'Tỉnh phía Nam'),
+          ('76NAN', 'Tỉnh phía Nam'),
+          ('230ĐLBD', 'Tỉnh phía Nam'),
+          ('205ALHP', 'Tỉnh phía Nam'),
+          ('253PVT', 'Tỉnh phía Nam'),
+          ('BD-TA', 'Tỉnh phía Nam'),
+          -- Tỉnh Bắc
+          ('299LTT', 'Tỉnh Bắc'),
+          ('268TNH', 'Tỉnh Bắc'),
+          ('70NVC', 'Tỉnh Bắc'),
+          ('04HVT', 'Tỉnh Bắc'),
+          ('01TP', 'Tỉnh Bắc'),
+          ('1606AHV', 'Tỉnh Bắc'),
+          ('01NVT', 'Tỉnh Bắc'),
+          -- Tỉnh Trung
+          ('67ĐLLN', 'Tỉnh Trung'),
+          ('255-257HV', 'Tỉnh Trung'),
+          ('DLLL', 'Tỉnh Trung'),
+          -- HN1
+          ('505MK', 'HN1'),
+          ('KĐT VP', 'HN1'),
+          ('10TP', 'HN1'),
+          ('98NVC', 'HN1'),
+          ('06NHT', 'HN1'),
+          ('HN-VHRS', 'HN1'),
+          ('176DC', 'HN1'),
+          ('Oceanpark1', 'HN1'),
+          ('102TP', 'HN1'),
+          ('25LB', 'HN1'),
+          -- HN2
+          ('VHHN', 'HN2'),
+          ('71NCT', 'HN2'),
+          ('107NPS', 'HN2'),
+          ('29T1HDT', 'HN2'),
+          ('HN-VHSC', 'HN2'),
+          ('HN-CL', 'HN2'),
+          ('HN-NGĐ', 'HN2'),
+          ('22CTC', 'HN2'),
+          -- Mini Hub Bắc
+          ('HN-GL', 'Mini Hub Bắc'),
+          ('HN-DM', 'Mini Hub Bắc'),
+          ('HN-ECP', 'Mini Hub Bắc'),
+          ('169BĐ', 'Mini Hub Bắc'),
+          ('309LTK', 'Mini Hub Bắc'),
+          ('182NTMK', 'Mini Hub Bắc'),
+          ('162VNG', 'Mini Hub Bắc'),
+          -- Mini Hub Nam
+          ('HCM-VHCP', 'Mini Hub Nam'),
+          ('HCM-VHGP', 'Mini Hub Nam'),
+          ('106LD', 'Mini Hub Nam'),
+          ('40LT1', 'Mini Hub Nam'),
+          ('45QL62', 'Mini Hub Nam'),
+          ('HCM-MIZUKI', 'Mini Hub Nam'),
+          ('MN-HCM-NDT-01', 'Mini Hub Nam'),
+          ('MN-HCM-CTLGV', 'Mini Hub Nam')
+      )
+      UPDATE centers c
+      SET tag = m.tag,
+          updated_at = CURRENT_TIMESTAMP
+      FROM tag_map m
+      WHERE LOWER(BTRIM(c.short_code)) = LOWER(BTRIM(m.short_code))
+        AND (c.tag IS NULL OR BTRIM(c.tag) = '');
+
+      -- Fallback theo region cho các cơ sở khác (trừ testmail) nếu chưa có tag
+      UPDATE centers
+      SET tag = CASE UPPER(BTRIM(region))
+          WHEN 'HCM 1' THEN 'HCM1'
+          WHEN 'HCM 2' THEN 'HCM2'
+          WHEN 'HCM 3' THEN 'HCM3'
+          WHEN 'HCM 4' THEN 'HCM4'
+          WHEN 'HN 1' THEN 'HN1'
+          WHEN 'HN 2' THEN 'HN2'
+          WHEN 'ONLINE' THEN 'ONLINE'
+          WHEN 'TỈNH NAM' THEN 'Tỉnh phía Nam'
+          WHEN 'TỈNH BẮC' THEN 'Tỉnh Bắc'
+          WHEN 'TỈNH TRUNG' THEN 'Tỉnh Trung'
+          ELSE tag
+        END,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE (tag IS NULL OR BTRIM(tag) = '')
+        AND LOWER(BTRIM(COALESCE(short_code, ''))) <> 'testmail'
+        AND region IS NOT NULL;
+
+      -- Đăng ký màn hình Quản lý cơ sở (chỉ Super Admin được truy cập)
+      INSERT INTO app_screens (route_path, label, group_name, sort_order, description, is_active)
+      VALUES (
+        '/admin/quan-ly-co-so',
+        'Quản lý cơ sở (chỉ quản trị viên cấp cao)',
+        'Hệ thống',
+        27,
+        'Quản lý danh sách cơ sở, tag khu vực và trạng thái hoạt động. Chỉ quản trị viên cấp cao được truy cập.',
+        true
+      )
+      ON CONFLICT (route_path) DO NOTHING;
+    `,
+  },
+  {
+    name: 'V153_sync_leader_tegl_centers',
+    version: 153,
+    sql: `
+      -- 1. Sửa các tài khoản gán SAI cơ sở (thay thế hoàn toàn manager_centers cũ)
+      -- 1a. Nguyễn Trường Vũ (vunt1@mindx.net.vn - CL): HCM4 gồm Tên Lửa, Tây Thạnh, Lũy Bán Bích (không gồm Trường Chinh)
+      DELETE FROM manager_centers
+      WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'vunt1@mindx.net.vn' LIMIT 1);
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('322TT', '414LBB', '174TL')
+      WHERE LOWER(BTRIM(u.email)) = 'vunt1@mindx.net.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 1b. Huỳnh Hải Bằng (banghh@mindx.com.vn - CL): HCM1 (Phan Văn Trị, Tô Ký, Phan Xích Long) + Trường Chinh (HCM4)
+      DELETE FROM manager_centers
+      WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'banghh@mindx.com.vn' LIMIT 1);
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('672A28PVT', '261-263PXL', '01TK', '01TC')
+      WHERE LOWER(BTRIM(u.email)) = 'banghh@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      UPDATE teaching_leaders
+      SET area = 'HCM 1',
+          areas = '["HCM 1"]'::jsonb,
+          center = 'HCM - Phan Văn Trị, HCM - 261-263 Phan Xích Long, HCM - 01 Tô Ký, HCM - 01 Trường Chinh',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'banghh@mindx.com.vn';
+
+      -- 1c. Lê Hồng Quân (quanlh@mindx.com.vn - RL): chỉ còn HCM2 (gồm cả Nguyễn Duy Trinh), bỏ HCM3
+      DELETE FROM manager_centers
+      WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'quanlh@mindx.com.vn' LIMIT 1);
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('223NX', '02SH', '99LVV', '120-122PVĐ', 'HCM-NDT')
+      WHERE LOWER(BTRIM(u.email)) = 'quanlh@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      UPDATE teaching_leaders
+      SET area = 'HCM 2',
+          areas = '["HCM 2"]'::jsonb,
+          center = 'HCM - 02 Song Hành, Nguyễn Duy Trinh, HCM - 223 Nguyễn Xí, Thủ Đức - 120-122 Phạm Văn Đồng, Thủ Đức - 99 Lê Văn Việt',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'quanlh@mindx.com.vn';
+
+      -- 2. Gán cơ sở + thêm teaching_leaders cho các tài khoản CHƯA GÁN CƠ SỞ NÀO
+      -- 2a. Huỳnh Minh Nhựt (nhuthm01@mindx.com.vn - RL): HCM3
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('165-167NTT', '490 PTB', '343PNL', '6183/2', '39HTLO', '1564367')
+      WHERE LOWER(BTRIM(u.email)) = 'nhuthm01@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      INSERT INTO teaching_leaders (code, full_name, email, role_code, role_name, center, courses, area, areas, status)
+      VALUES ('nhuthm01', 'Huỳnh Minh Nhựt', 'nhuthm01@mindx.com.vn', 'RL', 'Robotic Leader', '', 'Robotics', 'HCM 3', '["HCM 3"]'::jsonb, 'Active')
+      ON CONFLICT (code) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        email = EXCLUDED.email,
+        role_code = EXCLUDED.role_code,
+        role_name = EXCLUDED.role_name,
+        courses = EXCLUDED.courses,
+        area = EXCLUDED.area,
+        areas = EXCLUDED.areas,
+        status = 'Active',
+        updated_at = CURRENT_TIMESTAMP;
+
+      -- 2b. Vũ Trung Đức (ducvt01@mindx.com.vn - CL): HN1 (gồm Vinhomes Riverside)
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB')
+      WHERE LOWER(BTRIM(u.email)) = 'ducvt01@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      INSERT INTO teaching_leaders (code, full_name, email, role_code, role_name, center, courses, area, areas, status)
+      VALUES ('ducvt01', 'Vũ Trung Đức', 'ducvt01@mindx.com.vn', 'CL', 'Coding Leader', '', 'Coding', 'HN 1', '["HN 1"]'::jsonb, 'Active')
+      ON CONFLICT (code) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        email = EXCLUDED.email,
+        role_code = EXCLUDED.role_code,
+        role_name = EXCLUDED.role_name,
+        courses = EXCLUDED.courses,
+        area = EXCLUDED.area,
+        areas = EXCLUDED.areas,
+        status = 'Active',
+        updated_at = CURRENT_TIMESTAMP;
+
+      -- 2c. Vũ Vân Phương (phuongvv@mindx.com.vn - CL): HN2 (gồm Vinhomes Smart City, Ngoại Giao Đoàn, Đông Anh)
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('VHHN', '71NCT', '107NPS', '29T1HDT', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', '22CTC')
+      WHERE LOWER(BTRIM(u.email)) = 'phuongvv@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      INSERT INTO teaching_leaders (code, full_name, email, role_code, role_name, center, courses, area, areas, status)
+      VALUES ('phuongvv', 'Vũ Vân Phương', 'phuongvv@mindx.com.vn', 'CL', 'Coding Leader', '', 'Coding', 'HN 2', '["HN 2"]'::jsonb, 'Active')
+      ON CONFLICT (code) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        email = EXCLUDED.email,
+        role_code = EXCLUDED.role_code,
+        role_name = EXCLUDED.role_name,
+        courses = EXCLUDED.courses,
+        area = EXCLUDED.area,
+        areas = EXCLUDED.areas,
+        status = 'Active',
+        updated_at = CURRENT_TIMESTAMP;
+
+      -- 2d. Trần Thị Minh Anh (anhttm01@mindx.com.vn - TC): bổ sung teaching_leaders HN2
+      INSERT INTO teaching_leaders (code, full_name, email, role_code, role_name, center, courses, area, areas, status)
+      VALUES ('anhttm01', 'Trần Thị Minh Anh', 'anhttm01@mindx.com.vn', 'TC', 'Teacher Coordinator', '', NULL, 'HN 2', '["HN 2"]'::jsonb, 'Active')
+      ON CONFLICT (code) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        email = EXCLUDED.email,
+        role_code = EXCLUDED.role_code,
+        role_name = EXCLUDED.role_name,
+        area = EXCLUDED.area,
+        areas = EXCLUDED.areas,
+        status = 'Active',
+        updated_at = CURRENT_TIMESTAMP;
+
+      -- 3. Bổ sung các cơ sở / khu vực / role còn THIẾU cho TEGL+, TEGL và Leader
+      -- 3a. Hoàng Việt Hùng (hunghv@mindx.com.vn): thêm role TEGL+ và các cơ sở HN1/HN2 còn thiếu trong manager_centers
+      INSERT INTO user_roles (user_id, role_code)
+      SELECT u.id, 'TEGL+'
+      FROM app_users u
+      WHERE LOWER(BTRIM(u.email)) = 'hunghv@mindx.com.vn'
+        AND EXISTS (SELECT 1 FROM roles WHERE role_code = 'TEGL+')
+      ON CONFLICT (user_id, role_code) DO NOTHING;
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('Oceanpark1', '102TP', '22CTC', '25LB')
+      WHERE LOWER(BTRIM(u.email)) = 'hunghv@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3b. Phạm Tiến Thịnh (thinhpt@mindx.com.vn): thêm TỈNH TRUNG vào teaching_leaders và đồng bộ manager_centers
+      UPDATE teaching_leaders
+      SET areas = '["TỈNH BẮC", "TỈNH TRUNG"]'::jsonb,
+          center = 'Hải Phòng - 268 Trần Nguyên Hãn, Từ Sơn - Số 01 Nguyễn Văn Trỗi',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'thinhpt@mindx.com.vn';
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.region IN ('TỈNH BẮC', 'TỈNH TRUNG') AND c.status = 'Active'
+      WHERE LOWER(BTRIM(u.email)) = 'thinhpt@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3c. Trần Huy Vũ (vuth@mindx.com.vn - TEGL+ HCM, Online, Tỉnh Nam, Mini Hub Nam): thêm Mini Hub Nam + Thuận An + 1564367 + 01QT, bỏ HN-ONLINE
+      DELETE FROM manager_centers
+      WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'vuth@mindx.com.vn' LIMIT 1)
+        AND center_id = (SELECT id FROM centers WHERE short_code = 'HN-ONLINE' LIMIT 1);
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN (
+        'HCM-VHCP', 'HCM-VHGP', 'BD-TA', '106LD', '40LT1', '45QL62',
+        'HCM-NDT', 'HCM-MIZUKI', 'MN-HCM-NDT-01', 'MN-HCM-CTLGV', '1564367', '01QT'
+      )
+      WHERE LOWER(BTRIM(u.email)) = 'vuth@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3d. Cao Quang Sơn (soncq@mindx.com.vn - TEGL HCM2, HCM3 + 4 Mini Hub Nam): thêm Nguyễn Duy Trinh, Mizuki, 1564367
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('HCM-NDT', 'HCM-MIZUKI', '1564367')
+      WHERE LOWER(BTRIM(u.email)) = 'soncq@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3e. Trần Văn Nghĩa (nghiatv@mindx.com.vn - TEGL ONLINE, Tỉnh phía Nam + 3 Mini Hub Nam)
+      UPDATE teaching_leaders
+      SET center = 'ONLINE, Tỉnh phía Nam',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'nghiatv@mindx.com.vn';
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN (
+        'DArt', 'HCM-Online',
+        '153QTHD', '76NAN', '230ĐLBD', '205ALHP', '253PVT', 'BD-TA',
+        '106LD', '40LT1', '45QL62'
+      )
+      WHERE LOWER(BTRIM(u.email)) = 'nghiatv@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3f. Nguyễn Hồng Hà (hanh@mindx.com.vn - TEGL+ Tỉnh Bắc + Trung)
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.region IN ('TỈNH BẮC', 'TỈNH TRUNG') AND c.status = 'Active'
+      WHERE LOWER(BTRIM(u.email)) = 'hanh@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3g. Nguyễn Hà Thanh (thanhnh@mindx.com.vn - AL HN1 & HN2): bổ sung HN 2 + các cơ sở MiniBU thuộc HN1/HN2
+      UPDATE teaching_leaders
+      SET areas = '["HN 1", "HN 2"]'::jsonb,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'thanhnh@mindx.com.vn';
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN (
+        '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB',
+        'VHHN', '71NCT', '107NPS', '29T1HDT', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', '22CTC'
+      )
+      WHERE LOWER(BTRIM(u.email)) = 'thanhnh@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3h. Phùng Tiến Thưởng (thuongpt01@mindx.com.vn - RL HN1 & HN2): đồng bộ manager_centers gồm cả MiniBU HN1/HN2
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN (
+        '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB',
+        'VHHN', '71NCT', '107NPS', '29T1HDT', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', '22CTC'
+      )
+      WHERE LOWER(BTRIM(u.email)) = 'thuongpt01@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3i. Hồ Anh Đức (ducha01@mindx.com.vn - TC HN1): đồng bộ manager_centers gồm cả Vinhomes Riverside
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN (
+        '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB'
+      )
+      WHERE LOWER(BTRIM(u.email)) = 'ducha01@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3j. Nguyễn Gia Thịnh (thinhng@mindx.com.vn - CL HCM2): thêm Nguyễn Duy Trinh, sửa center bị ghi nhầm
+      UPDATE teaching_leaders
+      SET center = 'HCM - 02 Song Hành, Nguyễn Duy Trinh, HCM - 223 Nguyễn Xí, Thủ Đức - 120-122 Phạm Văn Đồng, Thủ Đức - 99 Lê Văn Việt',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE LOWER(BTRIM(email)) = 'thinhng@mindx.com.vn';
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code = 'HCM-NDT'
+      WHERE LOWER(BTRIM(u.email)) = 'thinhng@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3k. Thái Thị Hồng Đào (daotth@mindx.com.vn - AL HCM2 & HCM3): thêm Nguyễn Duy Trinh, 1564367
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('HCM-NDT', '1564367')
+      WHERE LOWER(BTRIM(u.email)) = 'daotth@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      -- 3l. Đồng bộ tường minh manager_centers cho các leader HCM1/HCM4/HCM3 khác
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('672A28PVT', '261-263PXL', '01TK', '01QT', '322TT', '414LBB', '174TL', '01TC')
+      WHERE LOWER(BTRIM(u.email)) IN ('baotc@mindx.com.vn', 'mydtt01@mindx.com.vn', 'binhttt@mindx.com.vn')
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+
+      INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
+      FROM app_users u
+      JOIN centers c ON c.short_code IN ('165-167NTT', '490 PTB', '343PNL', '6183/2', '39HTLO', '1564367')
+      WHERE LOWER(BTRIM(u.email)) = 'hoangnh03@mindx.com.vn'
+      ON CONFLICT (user_id, center_id) DO NOTHING;
+    `,
+  },
 ]
+
+migrations.push({ name: 'hr_new_candidates_v154', version: 154, sql: NEW_CANDIDATES_SCHEMA })
 
 // ========== HÀM CHẠY MIGRATIONS ==========
 

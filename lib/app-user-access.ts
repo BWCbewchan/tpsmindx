@@ -1,7 +1,7 @@
 import { getAccessibleCenters } from '@/lib/center-access'
 import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import pool from '@/lib/db'
-import { hasSpckManagementRole } from '@/lib/menu-permissions'
+import { hasSpckManagementRole, newCandidatePermissions } from '@/lib/menu-permissions'
 import { getOrSetRequestCache } from '@/lib/request-cache'
 import { TEACHING_SCHEDULE_ALLOWED_ROLE_CODES } from '@/lib/teaching-schedule'
 import {
@@ -207,6 +207,8 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
       allPerms.add(r.route_path)
     })
 
+    const recruitmentAccess = newCandidatePermissions({ role: appUser.role, userRoles: roleCodes, isActive: appUser.is_active })
+    if (recruitmentAccess.allowed) allPerms.add('/admin/hr-new-candidates')
     const permissions = filterManagementPermissions(Array.from(allPerms))
     const hasTrainingInputRole = roleCodes.some(
       (code) => code === 'HR' || code === 'TE' || code === 'TF',
@@ -260,7 +262,10 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
       role: effectiveRole,
       isAdmin,
       permissions,
-      userRoles: userRoles.rows.map((r: { role_code: string }) => r.role_code),
+      userRoles: [...new Set([
+        ...userRoles.rows.map((r: { role_code: string }) => r.role_code),
+        ...(recruitmentAccess.allowed ? [appUser.role] : []),
+      ])],
       isAppUser: appUser.auth_type === 'app',
       isActive: Boolean(appUser.is_active),
       canReviewCheckCong,

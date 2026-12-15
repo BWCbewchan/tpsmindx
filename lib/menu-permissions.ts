@@ -76,6 +76,15 @@ function getUserRoleTokens(user: any): Set<string> {
   return tokens
 }
 
+/** Shared by navigation, search, page controls and the recruitment API. */
+export function newCandidatePermissions(user: any): { allowed: boolean; canManage: boolean } {
+  if (!user || user.isActive === false || isCandidateIdentity(user)) return { allowed: false, canManage: false }
+  const roles = getUserRoleTokens(user)
+  const canManage = roles.has('super_admin') || roles.has('hr')
+  const leader = ['te', 'cl', 'al', 'rl', 'leader', 'tegl', 'tegl+'].some(role => roles.has(role))
+  return { allowed: canManage || leader, canManage }
+}
+
 export function hasSpckManagementRole(user: any): boolean {
   if (!user || user.isActive === false) return false
   if (normalizeRoleToken(user.role) === 'super_admin') return true
@@ -227,6 +236,9 @@ export function canReviewSalaryRequests(user: any): boolean {
 export function checkHrefPermission(href: string, user: any): boolean {
   if (!user || user.isActive === false) return false
   const path = normalizeRoutePath(href.split('#')[0])
+  if (path === '/admin/hr-new-candidates' || path.startsWith('/admin/hr-new-candidates/')) {
+    return newCandidatePermissions(user).allowed
+  }
   if (isLectureReviewCalendarPath(path)) {
     return canAccessLectureReviewCalendar(user.email)
   }
@@ -254,6 +266,7 @@ export function checkHrefPermission(href: string, user: any): boolean {
     return user.canReviewCheckCong === true
   }
   if (path === '/admin/system-metrics' || path.startsWith('/admin/system-metrics/')) return false
+  if (path === '/admin/quan-ly-co-so' || path.startsWith('/admin/quan-ly-co-so/')) return false
   if (path === '/admin/profile') return Boolean(user.isAdmin)
   if (path === '/admin/hr-onboarding/exams') {
     return hasExplicitGrant(user, path) || hasExplicitGrant(user, '/admin/hr-candidates/input-training-tests')

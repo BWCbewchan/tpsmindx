@@ -23,6 +23,7 @@ import {
   formatEvaluationScore10,
   formatTheoryScore10,
   formatScoreDisplay,
+  hasRubricEvaluationDetails,
   computeFinalScore,
   computeTrainingStatus,
 } from '@/lib/lecture-review-export'
@@ -672,11 +673,20 @@ export function LectureReviewManagementClient() {
                       {/* Điểm duyệt giảng: Thang 10, hiển thị thuần túy số điểm */}
                       <td className="whitespace-nowrap px-4 py-4 text-center">
                         {(() => {
-                          const score10 = formatScoreDisplay(formatEvaluationScore10(row.evaluation_score))
+                          const score10 = formatScoreDisplay(
+                            formatEvaluationScore10(row.evaluation_score, row.evaluation_details),
+                          )
+                          const isRubric =
+                            hasRubricEvaluationDetails(row.evaluation_details) ||
+                            Number(row.evaluation_score) > 10
                           return score10 !== null ? (
                             <span
                               className="font-mono font-bold text-slate-900"
-                              title={`Điểm chấm gốc: ${row.evaluation_score}/125`}
+                              title={
+                                isRubric
+                                  ? `Điểm chấm gốc: ${row.evaluation_score}/125`
+                                  : `Điểm duyệt giảng: ${score10}/10`
+                              }
                             >
                               {score10}
                             </span>

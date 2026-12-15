@@ -12,17 +12,38 @@ export interface LectureReviewExportItem {
   review_date?: string | null
   review_time?: string | null
   evaluation_score?: number | string | null
+  evaluation_details?: unknown
   theory_score?: number | string | null
   final_score?: number | string | null
   total_lesson?: number | string | null
   training_status?: string | null
 }
 
-export function formatEvaluationScore10(score: unknown): number | null {
+export function hasRubricEvaluationDetails(details: unknown): boolean {
+  if (!details || typeof details !== 'object') return false
+  const record = details as Record<string, unknown>
+  if (typeof record.totalScore === 'number' && Number.isFinite(record.totalScore)) {
+    return true
+  }
+  if (
+    record.scores &&
+    typeof record.scores === 'object' &&
+    Object.keys(record.scores as Record<string, unknown>).length > 0
+  ) {
+    return true
+  }
+  return false
+}
+
+export function formatEvaluationScore10(
+  score: unknown,
+  evaluationDetails?: unknown,
+): number | null {
   if (score === null || score === undefined || score === '') return null
   const num = Number(score)
   if (isNaN(num) || num <= 0) return null
-  const val = num > 10 ? (num / 125) * 10 : num
+  const isRubricScale125 = num > 10 || hasRubricEvaluationDetails(evaluationDetails)
+  const val = isRubricScale125 ? (num / 125) * 10 : num
   return Math.round(val * 10) / 10
 }
 
@@ -41,10 +62,11 @@ export function formatScoreDisplay(val: number | null): string | null {
 
 export function computeFinalScore(row: {
   evaluation_score?: number | string | null
+  evaluation_details?: unknown
   theory_score?: number | string | null
   final_score?: number | string | null
 }): string | null {
-  const dg = formatEvaluationScore10(row.evaluation_score)
+  const dg = formatEvaluationScore10(row.evaluation_score, row.evaluation_details)
   const lt = formatTheoryScore10(row.theory_score)
 
   if (dg !== null && lt !== null) {
@@ -65,11 +87,12 @@ export function computeFinalScore(row: {
 export function computeTrainingStatus(row: {
   theory_score?: number | string | null
   evaluation_score?: number | string | null
+  evaluation_details?: unknown
   final_score?: number | string | null
   total_lesson?: number | string | null
 }) {
   const hasLT = formatTheoryScore10(row.theory_score) !== null
-  const hasDG = formatEvaluationScore10(row.evaluation_score) !== null
+  const hasDG = formatEvaluationScore10(row.evaluation_score, row.evaluation_details) !== null
   const hasTotal = computeFinalScore(row) !== null
   const hasLessons =
     row.total_lesson !== null &&
@@ -126,7 +149,9 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
   ]
 
   for (const row of rows) {
-    const dgScore = formatScoreDisplay(formatEvaluationScore10(row.evaluation_score))
+    const dgScore = formatScoreDisplay(
+      formatEvaluationScore10(row.evaluation_score, row.evaluation_details),
+    )
     const ltScore = formatScoreDisplay(formatTheoryScore10(row.theory_score))
     const finalScore = computeFinalScore(row)
     const totalLesson =

@@ -7,12 +7,15 @@ export const MINDX_EMAIL_LOGO_URL =
 
 /** CID inline — Outlook/Gmail hiển thị ổn định (không bị strip src URL ngoài). */
 export const MINDX_EMAIL_LOGO_CID = 'mindxlogo';
+export const MINDX_AI_EMAIL_LOGO_PUBLIC_PATH = '/email/mindx-logo-ai-transparent.png';
+export type EmailLogoVariant = 'default' | 'tech-ai';
 
 const LOGO_WIDTH = 160;
 const LOGO_HEIGHT = 54;
 const LOGO_FILENAME = 'mindx-logo-google.png';
 
-export function getMindxEmailLogoPath(): string {
+export function getMindxEmailLogoPath(variant: EmailLogoVariant = 'default'): string {
+  if (variant === 'tech-ai') return path.join(process.cwd(), 'public', MINDX_AI_EMAIL_LOGO_PUBLIC_PATH);
   const preferred = path.join(process.cwd(), 'public', 'email', LOGO_FILENAME);
   if (fs.existsSync(preferred)) return preferred;
   return path.join(process.cwd(), 'public', 'email', 'mindx-logo-email.png');
@@ -47,8 +50,8 @@ export type InlineLogoAttachment = {
   contentType: string;
 };
 
-export function getMindxLogoAttachment(): InlineLogoAttachment | null {
-  const logoPath = getMindxEmailLogoPath();
+export function getMindxLogoAttachment(variant: EmailLogoVariant = 'default'): InlineLogoAttachment | null {
+  const logoPath = getMindxEmailLogoPath(variant);
   if (!fs.existsSync(logoPath)) return null;
   return {
     filename: 'mindx-logo.png',
@@ -68,14 +71,14 @@ function htmlNeedsInlineLogo(html: string): boolean {
 }
 
 /** Đính kèm logo inline khi HTML có thẻ logo. */
-export function prepareEmailForSend(html: string): {
+export function prepareEmailForSend(html: string, variant: EmailLogoVariant = 'default'): {
   html: string;
   attachments: InlineLogoAttachment[];
 } {
   if (!htmlNeedsInlineLogo(html)) {
     return { html, attachments: [] };
   }
-  const attachment = getMindxLogoAttachment();
+  const attachment = getMindxLogoAttachment(variant);
   if (!attachment) {
     return { html, attachments: [] };
   }

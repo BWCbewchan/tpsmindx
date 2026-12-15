@@ -32,6 +32,14 @@
     "is_active": true
   },
   {
+    "route_path": "/admin/hr-new-candidates",
+    "label": "Thông tin ứng viên mới",
+    "group_name": "Đào tạo đầu vào",
+    "sort_order": 5,
+    "description": "HR/Super Admin quản lý tuyển dụng; Leader cập nhật tiến trình và ghi chú trong phạm vi phụ trách.",
+    "is_active": true
+  },
+  {
     "route_path": "/admin/hr-candidates",
     "label": "Đào tạo đầu vào (module)",
     "group_name": "Đào tạo đầu vào",
@@ -285,6 +293,14 @@
     "group_name": "Hệ thống",
     "sort_order": 27,
     "description": "",
+    "is_active": true
+  },
+  {
+    "route_path": "/admin/quan-ly-co-so",
+    "label": "Quản lý cơ sở (chỉ quản trị viên cấp cao)",
+    "group_name": "Hệ thống",
+    "sort_order": 27,
+    "description": "Quản lý danh sách cơ sở, tag khu vực và trạng thái hoạt động. Chỉ quản trị viên cấp cao được truy cập.",
     "is_active": true
   },
   {

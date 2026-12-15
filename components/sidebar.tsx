@@ -31,6 +31,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Building2,
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
@@ -253,6 +254,10 @@ export function Sidebar() {
       icon: Users,
       submenu: [
         {
+          href: '/admin/hr-new-candidates',
+          label: 'Thông tin ứng viên mới',
+        },
+        {
           href: '/admin/hr-candidates',
           label: 'Thông tin ứng viên sau phỏng vấn',
         },
@@ -276,7 +281,11 @@ export function Sidebar() {
         {
           label: 'Quản lý đào tạo',
           submenu: [
-            { label: 'Thư viện video', submenu: ONBOARDING_VIDEO_STAGE_TABS.map(({ label, href }) => ({ label, href })) },
+            {
+              href: '/admin/hr-onboarding/videos',
+              label: 'Thư viện video',
+              searchChildren: ONBOARDING_VIDEO_STAGE_TABS.map(({ label, href }) => ({ label, href })),
+            },
             { href: '/admin/hr-onboarding/exams', label: 'Thư viện đề' },
           ],
         },
@@ -458,6 +467,7 @@ export function Sidebar() {
       icon: Settings,
       submenu: [
         { href: '/admin/user-management', label: 'Quản lý tài khoản' },
+        { href: '/admin/quan-ly-co-so', label: 'Quản lý cơ sở', icon: Building2 },
         // Tạm ẩn menu Quản lý Popup Quảng bá (chưa hoàn thiện)
         ...(false
           ? [{ href: '/admin/promotional-popups', label: 'Quản lý Popup Quảng bá' }]

@@ -4,6 +4,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { Button } from '@/components/ui/button'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
+import { ONBOARDING_TA_PROGRESS_UPDATED_EVENT } from '@/lib/onboarding-ta-banner'
 import { sanitizeHtml } from '@/lib/sanitize-html'
 import { setVideo } from '@/lib/redux/features/trainingSlice'
 import { useAppDispatch } from '@/lib/redux/hooks'
@@ -117,6 +118,7 @@ export default function TeacherOnboardingPage() {
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.error || 'Không thể mở bài kiểm tra.')
       await load()
+      window.dispatchEvent(new Event(ONBOARDING_TA_PROGRESS_UPDATED_EVENT))
       if (data.attempt?.status === 'in_progress') setExamOpen(true)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Không thể mở bài kiểm tra.')
@@ -137,6 +139,7 @@ export default function TeacherOnboardingPage() {
         if (data.attempt?.status === 'graded') {
           setState((current) => current ? { ...current, attempt: data.attempt } : current)
           setExamOpen(false)
+          window.dispatchEvent(new Event(ONBOARDING_TA_PROGRESS_UPDATED_EVENT))
         }
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Không thể lưu câu trả lời.')
@@ -156,6 +159,7 @@ export default function TeacherOnboardingPage() {
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.error || 'Không thể nộp bài.')
       await load()
+      window.dispatchEvent(new Event(ONBOARDING_TA_PROGRESS_UPDATED_EVENT))
       setExamOpen(false)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Không thể nộp bài.')

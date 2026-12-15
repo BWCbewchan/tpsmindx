@@ -104,11 +104,13 @@ function RadioTile({
   checked,
   label,
   description,
+  disabled,
   onSelect,
 }: {
   checked: boolean
   label: string
   description?: string
+  disabled?: boolean
   onSelect: () => void
 }) {
   return (
@@ -116,12 +118,16 @@ function RadioTile({
       type="button"
       role="radio"
       aria-checked={checked}
-      onClick={onSelect}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onSelect()
+      }}
       className={cn(
         'flex min-h-14 w-full items-center gap-3 rounded-lg border bg-white px-3 py-3 text-left transition-colors',
         checked
           ? 'border-[#b00020] bg-[#fff7f8] shadow-sm'
           : 'border-gray-200 hover:border-[#f0a8b3] hover:bg-[#fffafb]',
+        disabled && 'cursor-not-allowed opacity-60',
       )}
     >
       <span
@@ -148,6 +154,7 @@ export function LectureReviewRegistrationClient() {
   const [centers, setCenters] = useState<Center[]>([])
   const [loadingOptions, setLoadingOptions] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [submitStep, setSubmitStep] = useState<'uploading' | 'saving' | null>(null)
   const [leaderCode, setLeaderCode] = useState('')
   const [centerId, setCenterId] = useState('')
   const [roomName, setRoomName] = useState('')
@@ -166,6 +173,11 @@ export function LectureReviewRegistrationClient() {
   } | null>(null)
   const [searchingCandidates, setSearchingCandidates] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!submitting) return
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+  }, [submitting])
 
   useEffect(() => {
     if (!material || !IMAGE_EXTENSIONS.test(material.name)) {
@@ -343,6 +355,7 @@ export function LectureReviewRegistrationClient() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (submitting) return
     if (
       !leaderCode ||
       !centerId ||
@@ -359,7 +372,10 @@ export function LectureReviewRegistrationClient() {
       return
     }
 
+    setCandidateSearch(null)
+    setCandidateResults([])
     setSubmitting(true)
+    setSubmitStep('uploading')
     try {
       const contentType = material.type || 'application/octet-stream'
       const uploadInitResponse = await fetch(
@@ -400,6 +416,7 @@ export function LectureReviewRegistrationClient() {
         throw new Error('Không thể tải tài liệu lên hệ thống')
       }
 
+      setSubmitStep('saving')
       const response = await fetch('/api/lecture-review-applications', {
         method: 'POST',
         headers: {
@@ -439,6 +456,7 @@ export function LectureReviewRegistrationClient() {
       toast.error(error instanceof Error ? error.message : 'Không thể gửi phiếu đăng ký')
     } finally {
       setSubmitting(false)
+      setSubmitStep(null)
     }
   }
 
@@ -458,9 +476,18 @@ export function LectureReviewRegistrationClient() {
           description="Hoàn thiện thông tin ứng viên và gửi tài liệu duyệt giảng trong một bước."
         />
 
-        <LectureReviewTabNav activeTab="register" />
+        <div
+          className={cn(submitting && 'pointer-events-none opacity-60 select-none')}
+          aria-disabled={submitting}
+        >
+          <LectureReviewTabNav activeTab="register" />
+        </div>
 
-        <form onSubmit={handleSubmit} className="w-full space-y-5">
+        <form onSubmit={handleSubmit} aria-busy={submitting} className="w-full space-y-5">
+          <fieldset
+            disabled={submitting}
+            className="space-y-5 transition-opacity disabled:opacity-70 disabled:pointer-events-none"
+          >
             <section className="overflow-visible rounded-3xl border border-slate-200 bg-white shadow-[0_18px_60px_-42px_rgba(15,23,42,0.45)]">
               <div className="border-b border-slate-100 px-5 py-5 sm:px-7">
                 <div className="flex items-start gap-3 sm:items-center">
@@ -545,7 +572,7 @@ export function LectureReviewRegistrationClient() {
                     options={leaderOptions}
                     placeholder={loadingOptions ? 'Đang tải...' : 'Tự điền theo mã LMS'}
                     searchPlaceholder="Tìm theo tên..."
-                    disabled={loadingOptions}
+                    disabled={loadingOptions || submitting}
                   />
                 </div>
                 <div>
@@ -556,7 +583,7 @@ export function LectureReviewRegistrationClient() {
                     options={centerOptions}
                     placeholder={loadingOptions ? 'Đang tải...' : 'Tự điền theo mã LMS'}
                     searchPlaceholder="Tìm kiếm cơ sở..."
-                    disabled={loadingOptions}
+                    disabled={loadingOptions || submitting}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -622,6 +649,7 @@ export function LectureReviewRegistrationClient() {
                           key={reviewer}
                           checked={checked}
                           label={reviewer}
+                          disabled={submitting}
                           onSelect={() => setReviewerName(reviewer)}
                         />
                       )
@@ -647,6 +675,7 @@ export function LectureReviewRegistrationClient() {
               <input
                 ref={fileRef}
                 type="file"
+                disabled={submitting}
                 accept=".pdf,.ppt,.pptx,.odp,.jpg,.jpeg,.png,.webp,.gif,image/*"
                 className="sr-only"
                 onChange={(event) => chooseFile(event.target.files?.[0] || null)}
@@ -670,12 +699,13 @@ export function LectureReviewRegistrationClient() {
                   </div>
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => {
                       setMaterial(null)
                       if (fileRef.current) fileRef.current.value = ''
                     }}
                     aria-label="Bỏ tệp đã chọn"
-                    className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-rose-600"
+                    className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -683,8 +713,9 @@ export function LectureReviewRegistrationClient() {
               ) : (
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => fileRef.current?.click()}
-                  className="mb-7 flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-6 py-8 text-center transition hover:border-[#b00020]/50 hover:bg-[#fff8f9]"
+                  className="mb-7 flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-6 py-8 text-center transition hover:border-[#b00020]/50 hover:bg-[#fff8f9] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-[#b00020] shadow-sm">
                     <UploadCloud className="h-5 w-5" />
@@ -704,12 +735,14 @@ export function LectureReviewRegistrationClient() {
                       checked={checked}
                       label={block.label}
                       description={block.detail}
+                      disabled={submitting}
                       onSelect={() => setTeachingBlock(block.value)}
                     />
                   )
                 })}
               </div>
             </section>
+          </fieldset>
 
             <div className="flex justify-end">
               <button
@@ -723,6 +756,36 @@ export function LectureReviewRegistrationClient() {
             </div>
         </form>
       </PageLayoutContent>
+
+      {submitting ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-neutral-900/35 backdrop-blur-[2px] cursor-wait"
+          role="alertdialog"
+          aria-modal="true"
+          aria-busy="true"
+          aria-labelledby="lecture-review-submitting-title"
+        >
+          <div className="w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-neutral-200 bg-white px-6 py-5 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            </div>
+            <h3
+              id="lecture-review-submitting-title"
+              className="text-base font-bold text-neutral-900"
+            >
+              Đang gửi phiếu đăng ký
+            </h3>
+            <p className="mt-1.5 text-sm font-medium text-neutral-700">
+              {submitStep === 'uploading'
+                ? 'Đang tải tài liệu duyệt giảng lên hệ thống...'
+                : 'Đang lưu phiếu đăng ký vào cơ sở dữ liệu...'}
+            </p>
+            <p className="mt-1 text-xs text-neutral-500">
+              Vui lòng đợi trong giây lát, không thao tác hoặc rời khỏi trang.
+            </p>
+          </div>
+        </div>
+      ) : null}
     </PageLayout>
   )
 }

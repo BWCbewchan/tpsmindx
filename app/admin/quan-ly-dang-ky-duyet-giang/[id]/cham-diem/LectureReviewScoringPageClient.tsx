@@ -1,6 +1,15 @@
 'use client'
 
 import { PageHeader } from '@/components/PageHeader'
+import { Button } from '@/components/ui/button'
+import {
+  Modal,
+  ModalBody,
+  ModalClose,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+} from '@/components/ui/modal'
 import { PageLayout, PageLayoutContent } from '@/components/ui/page-layout'
 import { toast } from '@/lib/app-toast'
 import { authHeaders } from '@/lib/auth-headers'
@@ -133,6 +142,8 @@ export function LectureReviewScoringPageClient({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [showValidationErrors, setShowValidationErrors] = useState(false)
+  const [missingScoreModalOpen, setMissingScoreModalOpen] = useState(false)
 
   // Fetch scoring application details
   useEffect(() => {
@@ -184,11 +195,16 @@ export function LectureReviewScoringPageClient({
     [answers],
   )
   const isPass = isLectureReviewPassed(totalScore)
-  const selectedCount = useMemo(
-    () => Object.values(answers).filter((a) => (Number(a?.score) || 0) > 0).length,
+  const missingCriteria = useMemo(
+    () =>
+      LECTURE_REVIEW_CRITERIA.filter((c) => {
+        const sc = Number(answers[c.id]?.score)
+        return !Number.isFinite(sc) || sc < 1 || sc > 5
+      }),
     [answers],
   )
-  const missingCount = LECTURE_REVIEW_CRITERIA.length - selectedCount
+  const selectedCount = LECTURE_REVIEW_CRITERIA.length - missingCriteria.length
+  const missingCount = missingCriteria.length
 
   // Handle select level
   const handleSelectLevel = (criterionId: number, score: 1 | 2 | 3 | 4 | 5) => {
@@ -214,6 +230,16 @@ export function LectureReviewScoringPageClient({
     }))
   }
 
+  const scrollToCriterion = (criterionId: number) => {
+    setMissingScoreModalOpen(false)
+    if (typeof document === 'undefined') return
+    setTimeout(() => {
+      document
+        .getElementById(`criterion-${criterionId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+  }
+
   // Handle Save
   const handleSave = async () => {
     if (!appData) return
@@ -225,11 +251,10 @@ export function LectureReviewScoringPageClient({
       return
     }
 
-    if (missingCount > 0) {
-      const confirmSave = window.confirm(
-        `Hiện tại còn ${missingCount} tiêu chí chưa được chọn điểm. Bạn có chắc chắn muốn lưu bảng điểm này không?`,
-      )
-      if (!confirmSave) return
+    if (missingCriteria.length > 0) {
+      setShowValidationErrors(true)
+      setMissingScoreModalOpen(true)
+      return
     }
 
     setIsSaving(true)
@@ -500,11 +525,19 @@ export function LectureReviewScoringPageClient({
                         <div>
                           <h3 className="text-sm font-bold uppercase tracking-wide text-gray-900">
                             {section.title}
+                            <span className="ml-1 text-[#b00020]" title="Bắt buộc chấm đủ tất cả tiêu chí trong phần này">*</span>
                           </h3>
                           <p className="mt-0.5 text-xs text-gray-500">{section.description}</p>
                         </div>
                       </div>
-                      <span className="inline-flex shrink-0 items-center self-start sm:self-center rounded-full bg-white border border-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center self-start sm:self-center rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                          showValidationErrors && sectionCompletedCount < criteriaInSection.length
+                            ? 'bg-rose-50 border-rose-300 text-rose-700'
+                            : 'bg-white border-gray-200 text-gray-700',
+                        )}
+                      >
                         {sectionCompletedCount}/{criteriaInSection.length} tiêu chí đã chấm
                       </span>
                     </div>
@@ -513,14 +546,21 @@ export function LectureReviewScoringPageClient({
                     <div className="divide-y divide-gray-100">
                       {criteriaInSection.map((criterion) => {
                         const selectedScore = answers[criterion.id]?.score
+                        const isMissingScore =
+                          !selectedScore || selectedScore < 1 || selectedScore > 5
+                        const hasMissingError = showValidationErrors && isMissingScore
                         const selectedLevel = criterion.levels.find(
                           (lvl) => lvl.score === selectedScore,
                         )
 
                         return (
                           <div
+                            id={`criterion-${criterion.id}`}
                             key={criterion.id}
-                            className="p-4 sm:p-5 space-y-3"
+                            className={cn(
+                              'p-4 sm:p-5 space-y-3 transition-colors',
+                              hasMissingError && 'bg-rose-50/40 ring-1 ring-inset ring-rose-300',
+                            )}
                           >
                             {/* CRITERION HEADER */}
                             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
@@ -530,6 +570,7 @@ export function LectureReviewScoringPageClient({
                                 </span>
                                 <h4 className="text-sm sm:text-base font-bold text-gray-900">
                                   {criterion.name}
+                                  <span className="ml-1 text-[#b00020]">*</span>
                                 </h4>
                               </div>
 
@@ -545,8 +586,15 @@ export function LectureReviewScoringPageClient({
                                     Mức {selectedScore} ({selectedScore}đ) · {selectedLevel?.label}
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">
-                                    Chưa chấm
+                                  <span
+                                    className={cn(
+                                      'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                      hasMissingError
+                                        ? 'bg-rose-100 text-rose-700 border border-rose-300 font-bold'
+                                        : 'bg-gray-100 text-gray-500',
+                                    )}
+                                  >
+                                    {hasMissingError ? 'Bắt buộc chọn điểm' : 'Chưa chấm'}
                                   </span>
                                 )}
                               </div>
@@ -737,6 +785,66 @@ export function LectureReviewScoringPageClient({
             </div>
           </div>
         </section>
+
+        <Modal
+          open={missingScoreModalOpen}
+          onClose={() => setMissingScoreModalOpen(false)}
+          size="md"
+        >
+          <ModalHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                <AlertCircle className="h-5 w-5" />
+              </div>
+              <ModalTitle>Chưa chấm đủ điểm các tiêu chí</ModalTitle>
+            </div>
+            <ModalClose onClick={() => setMissingScoreModalOpen(false)} />
+          </ModalHeader>
+          <ModalBody className="space-y-3">
+            <p className="text-sm text-gray-700 leading-relaxed">
+              Hiện tại còn{' '}
+              <strong className="text-rose-700">
+                {missingCriteria.length}/{LECTURE_REVIEW_CRITERIA.length} tiêu chí
+              </strong>{' '}
+              chưa được chọn điểm. Vui lòng hoàn tất chấm điểm cho tất cả các phần trước khi lưu bảng điểm.
+            </p>
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-2.5 space-y-1.5">
+              {missingCriteria.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => scrollToCriterion(c.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-left text-xs transition hover:border-rose-300 hover:bg-rose-50/40"
+                >
+                  <span className="font-semibold text-gray-900 truncate">
+                    <span className="mr-1.5 font-mono text-rose-700">#{c.id}</span>
+                    {c.name}
+                  </span>
+                  <span className="shrink-0 text-[11px] font-semibold text-rose-600">
+                    Phần {c.sectionNumber} · Đi tới
+                  </span>
+                </button>
+              ))}
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMissingScoreModalOpen(false)}
+            >
+              Đóng
+            </Button>
+            {missingCriteria[0] && (
+              <Button
+                type="button"
+                onClick={() => scrollToCriterion(missingCriteria[0].id)}
+              >
+                Đi tới tiêu chí #{missingCriteria[0].id}
+              </Button>
+            )}
+          </ModalFooter>
+        </Modal>
       </PageLayoutContent>
     </PageLayout>
   )

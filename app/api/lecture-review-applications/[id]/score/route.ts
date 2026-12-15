@@ -5,6 +5,7 @@ import {
   resolveLectureReviewAccess,
 } from '@/lib/lecture-review-applications'
 import {
+  LECTURE_REVIEW_CRITERIA,
   calculateLectureReviewTotalScore,
   isLectureReviewPassed,
   type LectureReviewAnswer,
@@ -181,17 +182,32 @@ export async function POST(
     >
     const generalFeedback = String(body.generalFeedback || '').trim()
 
-    // Normalize scores
+    // Validate & normalize scores: bắt buộc tất cả tiêu chí đều phải có điểm hợp lệ (1..5)
     const scores: Record<number, LectureReviewAnswer> = {}
-    for (const [key, val] of Object.entries(rawScores)) {
-      const criterionId = Number(key)
-      if (Number.isFinite(criterionId) && criterionId >= 1 && criterionId <= 25) {
-        const sc = Math.max(1, Math.min(5, Number(val?.score) || 0))
-        scores[criterionId] = {
-          score: sc,
-          note: val?.note ? String(val.note).trim().slice(0, 1000) : undefined,
-        }
+    const missingCriterionIds: number[] = []
+
+    for (const criterion of LECTURE_REVIEW_CRITERIA) {
+      const val = rawScores[criterion.id] ?? rawScores[String(criterion.id)]
+      const parsedScore = Number(val?.score)
+      if (!Number.isFinite(parsedScore) || parsedScore < 1 || parsedScore > 5) {
+        missingCriterionIds.push(criterion.id)
+        continue
       }
+      scores[criterion.id] = {
+        score: Math.round(parsedScore),
+        note: val?.note ? String(val.note).trim().slice(0, 1000) : undefined,
+      }
+    }
+
+    if (missingCriterionIds.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Vui lòng chấm đầy đủ điểm cho tất cả ${LECTURE_REVIEW_CRITERIA.length} tiêu chí trước khi lưu (còn thiếu: ${missingCriterionIds.map((cId) => `#${cId}`).join(', ')}).`,
+          missingCriterionIds,
+        },
+        { status: 400 },
+      )
     }
 
     const totalScore = calculateLectureReviewTotalScore(scores)

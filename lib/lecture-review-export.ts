@@ -114,13 +114,14 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
     'Điểm duyệt giảng',
     'Điểm lý thuyết',
     'Điểm tổng kết',
+    'Tổng số bài học',
     'Trạng thái',
   ]
 
   const wsData: (string | number)[][] = [
-    ['DANH SÁCH ĐĂNG KÝ DUYỆT GIẢNG', '', '', '', '', '', '', '', '', ''],
-    [`Thời gian xuất: ${dateStr} | Tổng cộng: ${rows.length} phiếu`, '', '', '', '', '', '', '', '', ''],
-    ['', '', '', '', '', '', '', '', '', ''],
+    ['DANH SÁCH ĐĂNG KÝ DUYỆT GIẢNG', '', '', '', '', '', '', '', '', '', ''],
+    [`Thời gian xuất: ${dateStr} | Tổng cộng: ${rows.length} phiếu`, '', '', '', '', '', '', '', '', '', ''],
+    ['', '', '', '', '', '', '', '', '', '', ''],
     headers,
   ]
 
@@ -128,6 +129,14 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
     const dgScore = formatScoreDisplay(formatEvaluationScore10(row.evaluation_score))
     const ltScore = formatScoreDisplay(formatTheoryScore10(row.theory_score))
     const finalScore = computeFinalScore(row)
+    const totalLesson =
+      row.total_lesson !== null &&
+      row.total_lesson !== undefined &&
+      String(row.total_lesson).trim() !== ''
+        ? Number.isFinite(Number(row.total_lesson))
+          ? Number(row.total_lesson)
+          : String(row.total_lesson).trim()
+        : '-'
     const status = computeTrainingStatus(row)
     const reviewDate = formatReviewDateTime(row.review_date, row.review_time)
 
@@ -141,6 +150,7 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
       dgScore ?? '-',
       ltScore ?? '-',
       finalScore ?? '-',
+      totalLesson,
       status.label,
     ])
   }
@@ -149,8 +159,8 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
   const ws = XLSX.utils.aoa_to_sheet(wsData)
 
   ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 9 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 9 } },
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 10 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 10 } },
   ]
 
   ws['!cols'] = [
@@ -163,6 +173,7 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
     { wch: 16 }, // Điểm duyệt giảng
     { wch: 16 }, // Điểm lý thuyết
     { wch: 16 }, // Điểm tổng kết
+    { wch: 16 }, // Tổng số bài học
     { wch: 28 }, // Trạng thái
   ]
 
@@ -246,7 +257,7 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
     })
 
     // Data rows (Row 5+)
-    const centerCols = ['D', 'F', 'G', 'H', 'I', 'J']
+    const centerCols = ['D', 'F', 'G', 'H', 'I', 'J', 'K']
     const lastRow = 4 + rows.length
 
     sheetXml = sheetXml.replace(/<row r="(\d+)"(.*?)>/g, (match, rNum, rest) => {
@@ -278,9 +289,9 @@ export async function exportLectureReviewsToExcel(rows: LectureReviewExportItem[
     // Add autoFilter right before <mergeCells in OpenXML sequence
     if (rows.length > 0 && !sheetXml.includes('<autoFilter')) {
       if (sheetXml.includes('<mergeCells')) {
-        sheetXml = sheetXml.replace('<mergeCells', `<autoFilter ref="A4:J${lastRow}"/><mergeCells`)
+        sheetXml = sheetXml.replace('<mergeCells', `<autoFilter ref="A4:K${lastRow}"/><mergeCells`)
       } else {
-        sheetXml = sheetXml.replace('</sheetData>', `</sheetData><autoFilter ref="A4:J${lastRow}"/>`)
+        sheetXml = sheetXml.replace('</sheetData>', `</sheetData><autoFilter ref="A4:K${lastRow}"/>`)
       }
     }
 

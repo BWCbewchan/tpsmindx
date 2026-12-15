@@ -75,6 +75,7 @@ export async function GET(
         type: rubric.type,
         description: rubric.description || '',
         applyToAllCourses: Boolean(rubric.apply_to_all_courses),
+        appliedCourseLines: Array.isArray(rubric.applied_course_lines) ? rubric.applied_course_lines : [],
         createdBy: rubric.created_by,
         createdAt: rubric.created_at,
         updatedAt: rubric.updated_at,
@@ -116,24 +117,41 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    const { courses, name, description, applyToAllCourses } = body;
+    const { courses, name, description, applyToAllCourses, appliedCourseLines } = body;
+
+    const normalizedCourseLines: string[] | null = Array.isArray(appliedCourseLines)
+      ? Array.from(
+          new Set(
+            appliedCourseLines
+              .map((line: unknown) => String(line || '').trim())
+              .filter(Boolean)
+          )
+        )
+      : null;
 
     await client.query('BEGIN');
 
     // Cập nhật thông tin cơ bản nếu có
-    if (name !== undefined || description !== undefined || applyToAllCourses !== undefined) {
+    if (
+      name !== undefined ||
+      description !== undefined ||
+      applyToAllCourses !== undefined ||
+      normalizedCourseLines !== null
+    ) {
       await client.query(
         `UPDATE grading_rubrics 
          SET 
            name = COALESCE($1, name),
            description = COALESCE($2, description),
            apply_to_all_courses = COALESCE($3, apply_to_all_courses),
+           applied_course_lines = COALESCE($4::text[], applied_course_lines),
            updated_at = CURRENT_TIMESTAMP
-         WHERE id = $4`,
+         WHERE id = $5`,
         [
           name !== undefined ? name.trim() : null,
           description !== undefined ? description : null,
           applyToAllCourses !== undefined ? Boolean(applyToAllCourses) : null,
+          normalizedCourseLines,
           rubricId,
         ]
       );

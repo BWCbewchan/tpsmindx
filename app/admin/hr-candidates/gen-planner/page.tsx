@@ -4,6 +4,7 @@ import { useQueryState, isQueryUserEdit, resetQueryPage } from '@/lib/use-query-
 
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { toast } from '@/lib/app-toast'
@@ -12,6 +13,7 @@ import GenTrackingTab from '../components/GenTrackingTab'
 import GenSchedulingTab from '../components/GenSchedulingTab'
 import GenOverviewTab from '../components/GenOverviewTab'
 import GenSidebar from '../components/GenSidebar'
+import DeleteGenModal from '../components/DeleteGenModal'
 import {
   ArrowLeft,
   ClipboardList,
@@ -27,8 +29,19 @@ import {
 } from 'lucide-react'
 
 import { PageContainer } from '@/components/PageContainer'
+import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select'
 import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
+import {
+  buildGenName,
+  formatDesiredCampusDisplay,
+  formatGenDisplayLabel,
+  getGenDedupeKey,
+  hasHrOrSuperAdminRole,
+  normalizeGenNumberInput,
+  suggestNextGenNumber,
+  type GenType,
+} from '@/lib/hr-gen-utils'
 import { HrCandidateRow, HrPagination, GenEntry } from '../types'
 
 const PAGE_SIZE = 50
@@ -53,7 +66,7 @@ function sortGenEntries(a: GenEntry, b: GenEntry, order: 'asc' | 'desc') {
 }
 
 function normalizeGenCountKey(genName: string) {
-  return genName.trim().toUpperCase().replace(/^GEN\s+/, '').replace(/\s+/g, ' ')
+  return getGenDedupeKey(genName)
 }
 
 type TrainingScheduleSummaryRow = {
@@ -182,18 +195,27 @@ function PlannerTableSkeletonRows() {
 // --- Sub-component: Candidate hover popup cell ---
 function CandidatePopupCell({
   row,
-  rowIndex,
-  formatDateTime,
 }: {
   row: HrCandidateRow
-  rowIndex: number
-  formatDateTime: (v: string | null) => string
 }) {
   const [visible, setVisible] = useState(false)
+  const [popupPos, setPopupPos] = useState<{ top: number; left: number; openAbove: boolean } | null>(null)
+  const triggerRef = useRef<HTMLDivElement | null>(null)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const showPopup = () => {
     if (hideTimer.current) clearTimeout(hideTimer.current)
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (rect) {
+      const estimatedHeight = 250
+      const openAbove = window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight
+      const left = Math.min(Math.max(12, rect.left), window.innerWidth - 396)
+      setPopupPos({
+        top: openAbove ? rect.top - 8 : rect.bottom + 8,
+        left,
+        openAbove,
+      })
+    }
     setVisible(true)
   }
 
@@ -210,68 +232,78 @@ function CandidatePopupCell({
 
   return (
     <div
-      className="relative cursor-pointer"
+      ref={triggerRef}
+      className="relative max-w-[200px] cursor-pointer"
       onMouseEnter={showPopup}
       onMouseLeave={scheduleHide}
     >
-      <p className="text-sm font-semibold text-gray-900">
+      <p className="truncate text-sm font-semibold text-gray-900" title={row.full_name || 'Chưa có tên'}>
         {row.full_name || 'Chưa có tên'}
       </p>
 
-      {/* Popup card */}
-      <AnimatePresence>
-        {visible && (
-          <motion.div
-            initial={{ opacity: 0, y: rowIndex < 3 ? -10 : 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: rowIndex < 3 ? -10 : 10 }}
-            onMouseEnter={showPopup}
-            onMouseLeave={scheduleHide}
-            className={`absolute left-0 z-popup-custom w-[380px] max-w-[calc(100vw-2rem)] rounded-xl border border-gray-200 bg-white p-3 shadow-2xl ring-1 ring-black/5 ${
-              rowIndex < 3 ? 'top-full mt-1' : 'bottom-full mb-1'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-sm font-bold text-gray-900">{row.full_name || 'Chưa có tên'}</p>
-              <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                row.gen_name ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'
-              }`}>
-                {row.gen_name || 'Chưa xếp GEN'}
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Mã ứng viên</p>
-                <p className="mt-1 font-bold text-[#a1001f]">{row.candidate_code || 'Chưa có'}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Email</p>
-                <p className="mt-1 font-medium text-gray-800 break-all">{row.email || 'Không có'}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">SĐT</p>
-                <p className="mt-1 font-medium text-gray-800">{row.phone || 'Không có'}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Khu vực</p>
-                <p className="mt-1 font-medium text-gray-800">KV {row.region_code || 'N/A'}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Cơ sở</p>
-                <p className="mt-1 font-medium text-gray-800">{row.desired_campus || 'Không có'}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Trạng thái</p>
-                <p className="mt-1 font-medium text-gray-800">{row.status}</p>
-              </div>
-              <div className="rounded-lg bg-gray-50 p-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Nguồn</p>
-                <p className="mt-1 font-medium text-gray-800">{row.source === 'csv' ? 'CSV' : 'Thủ công'}</p>
-              </div>
-            </div>
-          </motion.div>
+      {/* Portal popup card so hovering never triggers table scrollbars */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {visible && popupPos && (
+              <motion.div
+                initial={{ opacity: 0, y: popupPos.openAbove ? 6 : -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: popupPos.openAbove ? 6 : -6 }}
+                transition={{ duration: 0.15 }}
+                style={{
+                  position: 'fixed',
+                  top: popupPos.top,
+                  left: popupPos.left,
+                  transform: popupPos.openAbove ? 'translateY(-100%)' : undefined,
+                }}
+                onMouseEnter={showPopup}
+                onMouseLeave={scheduleHide}
+                className="z-[1500] w-[380px] max-w-[calc(100vw-2rem)] rounded-xl border border-gray-200 bg-white p-3 shadow-2xl ring-1 ring-black/5"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-sm font-bold text-gray-900">{row.full_name || 'Chưa có tên'}</p>
+                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    row.gen_name ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'
+                  }`}>
+                    {row.gen_name ? formatGenDisplayLabel(row.gen_name) : 'Chưa xếp GEN'}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Mã ứng viên</p>
+                    <p className="mt-1 font-bold text-[#a1001f]">{row.candidate_code || 'Chưa có'}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Email</p>
+                    <p className="mt-1 font-medium text-gray-800 break-all">{row.email || 'Không có'}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">SĐT</p>
+                    <p className="mt-1 font-medium text-gray-800">{row.phone || 'Không có'}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Khu vực</p>
+                    <p className="mt-1 font-medium text-gray-800">KV {row.region_code || 'N/A'}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Cơ sở</p>
+                    <p className="mt-1 font-medium text-gray-800">{row.desired_campus || 'Không có'}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Trạng thái</p>
+                    <p className="mt-1 font-medium text-gray-800">{row.status}</p>
+                  </div>
+                  <div className="rounded-lg bg-gray-50 p-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Nguồn</p>
+                    <p className="mt-1 font-medium text-gray-800">{row.source === 'csv' ? 'CSV' : 'Thủ công'}</p>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
         )}
-      </AnimatePresence>
     </div>
   )
 }
@@ -279,6 +311,7 @@ type ActiveTab = 'planner' | 'tracking' | 'scheduling' | 'overview'
 
 export default function HrGenPlannerPage() {
   const { user, token } = useAuth()
+  const canDeleteGen = hasHrOrSuperAdminRole(user)
   const searchParams = useSearchParams()
 
   const [activeTab, setActiveTab] = useQueryState<ActiveTab>('tab', 'planner', { values: ["planner","tracking","scheduling","overview"], history: 'push' })
@@ -303,8 +336,10 @@ export default function HrGenPlannerPage() {
   const [availableGenEntries, setAvailableGenEntries] = useState<GenEntry[]>([])
   const [targetGen, setTargetGen] = useState('')
   const [targetGenId, setTargetGenId] = useState<number | null>(null)
-  const [newGenName, setNewGenName] = useState('')
+  const [newGenType, setNewGenType] = useState<GenType>('GEN')
+  const [newGenNumber, setNewGenNumber] = useState('')
   const [isCreatingTargetGen, setIsCreatingTargetGen] = useState(false)
+  const [deletingGen, setDeletingGen] = useState<GenEntry | null>(null)
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const [activeGenKey, setActiveGenKey] = useQueryState<string>('activeGen', '')
@@ -373,9 +408,9 @@ export default function HrGenPlannerPage() {
           .catch(() => ({ schedules: [] }))
 
         const [candidateRes, genCountRes, genRes, scheduleData] = await Promise.all([
-          fetch(`/api/hr/candidates?${candidateParams.toString()}`, { cache: 'no-store' }),
-          fetch(`/api/hr/candidates?${genCountParams.toString()}`, { cache: 'no-store' }),
-          fetch('/api/hr/gens', { cache: 'no-store' }),
+          fetch(`/api/hr/candidates?${candidateParams.toString()}`, { cache: 'no-store', headers: authHeaders(token) }),
+          fetch(`/api/hr/candidates?${genCountParams.toString()}`, { cache: 'no-store', headers: authHeaders(token) }),
+          fetch('/api/hr/gens', { cache: 'no-store', headers: authHeaders(token) }),
           scheduleRequest,
         ])
 
@@ -424,7 +459,12 @@ export default function HrGenPlannerPage() {
           }
         }
 
-        const catalog: Array<{ id: number; gen_name: string }> = genData.catalog || []
+        const catalog: Array<{
+          id: number
+          gen_name: string
+          candidate_count?: number
+          session_count?: number
+        }> = genData.catalog || []
         const entries: GenEntry[] = catalog.map((g) => {
           const genKey = normalizeGenCountKey(g.gen_name)
           const trainingProgress = buildGenTrainingProgress(
@@ -436,6 +476,8 @@ export default function HrGenPlannerPage() {
             id: g.id,
             genCode: g.gen_name,
             count: byGen[genKey] || 0,
+            totalCandidates: typeof g.candidate_count === 'number' ? g.candidate_count : (byGen[genKey] || 0),
+            totalSessions: typeof g.session_count === 'number' ? g.session_count : trainingProgress.sessionCount,
             regionCode: 'all',
             regionLabel: 'Tất cả khu vực',
             isTeacher4Plus: false,
@@ -503,6 +545,38 @@ export default function HrGenPlannerPage() {
     { value: 'north', label: 'Miền Bắc (Hà Nội + Tỉnh Bắc + Tỉnh Trung)' },
   ]
 
+  const statusSelectOptions: SearchableSelectOption[] = [
+    { value: 'all', label: 'Tất cả trạng thái' },
+    { value: 'unassigned', label: 'Chưa xếp GEN' },
+    { value: 'assigned', label: 'Đã có GEN' },
+  ]
+
+  const genTypeSelectOptions: SearchableSelectOption[] = [
+    { value: 'GEN', label: 'GEN', searchText: 'gen' },
+    { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
+  ]
+
+  const targetGenSelectOptions = useMemo<SearchableSelectOption[]>(() => {
+    const sorted = [...availableGenEntries].sort((a, b) =>
+      formatGenDisplayLabel(b.genCode).localeCompare(formatGenDisplayLabel(a.genCode), 'vi', {
+        numeric: true,
+      }),
+    )
+    return [
+      { value: '', label: 'Chọn GEN / Tỉnh đích' },
+      { value: '__new__', label: '+ Tạo GEN / Tỉnh mới', searchText: 'tao gen tinh moi' },
+      ...sorted.map((entry) => {
+        const displayLabel = formatGenDisplayLabel(entry.genCode)
+        return {
+          value: entry.genCode,
+          label: displayLabel,
+          subtext: `${entry.count} ứng viên`,
+          searchText: `${displayLabel} ${entry.genCode}`,
+        }
+      }),
+    ]
+  }, [availableGenEntries])
+
   const regionLabelMap: Record<PlannerRegionFilter, string> = {
     all: 'Tất cả khu vực',
     south: 'Miền Nam',
@@ -511,20 +585,20 @@ export default function HrGenPlannerPage() {
 
   const summaryScope = activeGenEntry
     ? {
-        totalLabel: `Tổng ứng viên ${activeGenEntry.genCode}`,
+        totalLabel: `Tổng UV (${formatGenDisplayLabel(activeGenEntry.genCode)})`,
         total: activeGenEntry.count,
         unassigned: 0,
         assigned: activeGenEntry.count,
         genCount: 1,
-        genCountLabel: 'GEN đang chọn',
+        genCountLabel: 'GEN / Tỉnh đang chọn',
       }
     : {
-        totalLabel: 'Tổng ứng viên khu vực',
+        totalLabel: 'Tổng ứng viên',
         total: regionTotalCandidates,
         unassigned: regionUnassignedCandidates,
         assigned: regionAssignedCandidates,
         genCount: availableGenEntries.length,
-        genCountLabel: 'Số mã GEN đang hiển thị',
+        genCountLabel: 'Tổng GEN / Tỉnh',
       }
 
   const hasActiveFilters =
@@ -543,26 +617,33 @@ export default function HrGenPlannerPage() {
 
   const allSelected = rows.length > 0 && selectedKeys.size === rows.length
 
-  const suggestedNextGen = useMemo(() => {
-    const uniqueGenCodes = new Set(
-      availableGenEntries
-        .map((entry) => entry.genCode.trim().toUpperCase())
-        .filter(Boolean),
-    )
+  const suggestedNextNumber = useMemo(
+    () =>
+      suggestNextGenNumber(
+        availableGenEntries.map((entry) => entry.genCode),
+        newGenType,
+      ),
+    [availableGenEntries, newGenType],
+  )
 
-    const maxGenNumber = Array.from(uniqueGenCodes).reduce((max, genCode) => {
-      const parsed = Number((genCode.match(/\d+/) || [])[0])
-      if (Number.isNaN(parsed)) return max
-      return Math.max(max, parsed)
-    }, 0)
+  const suggestedNextGen = useMemo(
+    () => buildGenName(newGenType, suggestedNextNumber) ?? (newGenType === 'TINH' ? 'Tỉnh 1' : 'GEN 1'),
+    [newGenType, suggestedNextNumber],
+  )
 
-    let next = maxGenNumber + 1
-    while (uniqueGenCodes.has(`GEN ${next}`)) {
-      next += 1
-    }
+  const existingGenDedupeKeys = useMemo(
+    () => new Set(availableGenEntries.map((entry) => getGenDedupeKey(entry.genCode))),
+    [availableGenEntries],
+  )
 
-    return `GEN ${next}`
-  }, [availableGenEntries])
+  const stickyDraftName = useMemo(
+    () => buildGenName(newGenType, newGenNumber),
+    [newGenType, newGenNumber],
+  )
+
+  const isStickyDraftDuplicate = Boolean(
+    stickyDraftName && existingGenDedupeKeys.has(getGenDedupeKey(stickyDraftName)),
+  )
 
   const handleToggleSelect = (candidateKey: string) => {
     setSelectedKeys((prev) => {
@@ -581,12 +662,23 @@ export default function HrGenPlannerPage() {
     setSelectedKeys(new Set(rows.map((row) => String(row.id))))
   }
 
-  const submitCreateGen = async (rawGenName: string, isAuto = false) => {
+  const submitCreateGen = async (genType: GenType, rawNumber: string | number, isAuto = false) => {
     if (!user?.email) return
 
-    const normalized = rawGenName.trim().toUpperCase()
-    if (!normalized) {
-      toast.error('Vui lòng nhập tên GEN mới.')
+    const parsedNumber = normalizeGenNumberInput(rawNumber)
+    if (parsedNumber === null) {
+      toast.error('Vui lòng nhập số nguyên dương hợp lệ.')
+      return
+    }
+
+    const candidateName = buildGenName(genType, parsedNumber)
+    if (!candidateName) {
+      toast.error('Tên GEN/Tỉnh không hợp lệ.')
+      return
+    }
+
+    if (existingGenDedupeKeys.has(getGenDedupeKey(candidateName))) {
+      toast.error(`${candidateName} đã tồn tại. Vui lòng chọn loại hoặc số khác.`)
       return
     }
 
@@ -594,17 +686,26 @@ export default function HrGenPlannerPage() {
     try {
       const response = await fetch('/api/hr/gens', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestEmail: user.email, genName: normalized }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(token),
+        },
+        body: JSON.stringify({
+          requestEmail: user.email,
+          genType,
+          genNumber: parsedNumber,
+          genName: candidateName,
+        }),
       })
 
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Không thể tạo GEN mới.')
+      if (!response.ok) throw new Error(data.error || 'Không thể tạo GEN/Tỉnh mới.')
 
+      const createdLabel = formatGenDisplayLabel(data.gen || candidateName)
       toast.success(
-        isAuto ? `Đã tự động tạo GEN ${data.gen}.` : `Đã thêm GEN ${data.gen}.`,
+        isAuto ? `Đã tự động tạo ${createdLabel}.` : `Đã thêm ${createdLabel}.`,
       )
-      setNewGenName('')
+      setNewGenNumber('')
       setTargetGen(data.gen)
       setTargetGenId(data.id ?? null)
       setIsCreatingTargetGen(false)
@@ -617,11 +718,25 @@ export default function HrGenPlannerPage() {
   }
 
   const handleCreateGen = async () => {
-    await submitCreateGen(newGenName, false)
+    await submitCreateGen(newGenType, newGenNumber, false)
   }
 
   const handleAutoCreateGen = async () => {
-    await submitCreateGen(suggestedNextGen, true)
+    await submitCreateGen(newGenType, suggestedNextNumber, true)
+  }
+
+  const handleGenDeleted = (deletedGen: GenEntry) => {
+    if (activeGenKey === deletedGen.key) {
+      setActiveGenKey('')
+      setActiveGenInfo(null)
+      setSourceGenFilter('all')
+      setSourceGenRegionFilter('all')
+    }
+    if (targetGen === deletedGen.genCode || targetGenId === deletedGen.id) {
+      setTargetGen('')
+      setTargetGenId(null)
+    }
+    void fetchBoardData(true)
   }
 
   const handleSelectGen = (entry: GenEntry) => {
@@ -705,9 +820,13 @@ export default function HrGenPlannerPage() {
 
         return fetch('/api/hr/candidates', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders(token),
+          },
           body: JSON.stringify({
             candidateId: row.id,
+            genId: resolvedTargetGenId,
             assignedGen: targetGen,
           }),
         })
@@ -727,7 +846,7 @@ export default function HrGenPlannerPage() {
       }
 
       if (successCount > 0) {
-        toast.success(`${needsTransfer ? 'Đã chuyển/gán' : 'Đã gán'} ${successCount} ứng viên vào GEN ${targetGen}.`)
+        toast.success(`${needsTransfer ? 'Đã chuyển/gán' : 'Đã gán'} ${successCount} ứng viên vào ${formatGenDisplayLabel(targetGen)}.`)
       }
       if (failCount > 0) toast.error(`${failCount} ứng viên xử lý GEN thất bại.`)
 
@@ -783,81 +902,82 @@ export default function HrGenPlannerPage() {
       maxWidth="full"
       padding="md"
     >
-      <div className="space-y-6 pb-16">
+      <div className="min-w-0 max-w-full space-y-5 pb-16 sm:space-y-6">
         {/* ── Top bar: back link + tabs ── */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href="/admin/hr-candidates"
-            className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Quay lại trang danh sách
-          </Link>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Tab switcher */}
-            <div className="flex items-center gap-1 rounded-2xl border border-gray-200 bg-white p-1 shadow-sm">
-              <button
-                type="button"
-                onClick={() => setActiveTab('planner')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
-                  activeTab === 'planner'
-                    ? 'bg-[#a1001f] text-white shadow-sm'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <LayoutGrid className="h-4 w-4" />
-                GEN Planner
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('tracking')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
-                  activeTab === 'tracking'
-                    ? 'bg-[#a1001f] text-white shadow-sm'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <ClipboardList className="h-4 w-4" />
-                Theo dõi đào tạo
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('scheduling')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
-                  activeTab === 'scheduling'
-                    ? 'bg-[#a1001f] text-white shadow-sm'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <Calendar className="h-4 w-4" />
-                Xếp lịch training
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('overview')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
-                  activeTab === 'overview'
-                    ? 'bg-[#a1001f] text-white shadow-sm'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <Eye className="h-4 w-4" />
-                Lịch training
-              </button>
-            </div>
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 xl:contents">
+            <Link
+              href="/admin/hr-candidates"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 sm:px-4 sm:text-sm xl:order-1"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span>Quay lại</span>
+              <span className="hidden sm:inline">trang danh sách</span>
+            </Link>
 
             <Link
               href="/admin/hr-candidates/input-assessment"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#f3b4bd] bg-white px-4 py-2 text-sm font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#f3b4bd] bg-white px-3.5 py-2 text-xs font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5 sm:px-4 sm:text-sm xl:order-3"
             >
-              <ClipboardList className="h-4 w-4" />
+              <ClipboardList className="h-4 w-4 shrink-0" />
               Cấu hình bảng điểm
             </Link>
           </div>
+
+          {/* Tab switcher */}
+          <div className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-gray-200 bg-white p-1 shadow-sm sm:inline-flex sm:w-auto sm:flex-wrap xl:order-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('planner')}
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all sm:px-3.5 sm:text-sm ${
+                activeTab === 'planner'
+                  ? 'bg-[#a1001f] text-white shadow-sm'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4 shrink-0" />
+              GEN Planner
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tracking')}
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all sm:px-3.5 sm:text-sm ${
+                activeTab === 'tracking'
+                  ? 'bg-[#a1001f] text-white shadow-sm'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <ClipboardList className="h-4 w-4 shrink-0" />
+              Theo dõi đào tạo
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('scheduling')}
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all sm:px-3.5 sm:text-sm ${
+                activeTab === 'scheduling'
+                  ? 'bg-[#a1001f] text-white shadow-sm'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <Calendar className="h-4 w-4 shrink-0" />
+              Xếp lịch training
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all sm:px-3.5 sm:text-sm ${
+                activeTab === 'overview'
+                  ? 'bg-[#a1001f] text-white shadow-sm'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <Eye className="h-4 w-4 shrink-0" />
+              Lịch training
+            </button>
+          </div>
         </div>
 
-        <div className="relative flex flex-col gap-6 xl:flex-row xl:items-start">
+        <div className="relative flex min-w-0 flex-col gap-5 xl:flex-row xl:items-start xl:gap-6">
           <AnimatePresence mode="wait">
             {!isSidebarOpen && (
               <motion.div
@@ -887,26 +1007,30 @@ export default function HrGenPlannerPage() {
             activeGenKey={activeGenKey}
             onSelectGen={handleSelectGen}
             showCreateGen={activeTab === 'planner'}
-            newGenName={newGenName}
-            onNewGenNameChange={setNewGenName}
+            newGenType={newGenType}
+            onNewGenTypeChange={setNewGenType}
+            newGenNumber={newGenNumber}
+            onNewGenNumberChange={setNewGenNumber}
             onAutoCreateGen={handleAutoCreateGen}
             onCreateGen={handleCreateGen}
             creatingGen={creatingGen}
             suggestedNextGen={suggestedNextGen}
+            canDeleteGen={canDeleteGen}
+            onRequestDeleteGen={(entry) => setDeletingGen(entry)}
           />
 
           <div className="min-w-0 flex-1 space-y-6">
             {/* ══ TAB: GEN Planner ══════════════════════════════════════════ */}
             {activeTab === 'planner' && (
               <>
-                <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <button
                     type="button"
                     onClick={() => {
                       handleStatusCardFilter('all')
                       handleResetSourceGen()
                     }}
-                    className={`rounded-2xl border p-4 text-left shadow-sm transition-all ${
+                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left shadow-sm transition-all ${
                       statusFilter === 'all' &&
                       sourceGenFilter === 'all' &&
                       sourceGenRegionFilter === 'all'
@@ -914,7 +1038,7 @@ export default function HrGenPlannerPage() {
                         : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow'
                     }`}
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    <p className="truncate text-[11px] font-bold uppercase tracking-wide text-gray-500">
                       {summaryScope.totalLabel}
                     </p>
                     <p className="mt-2 text-2xl font-black text-gray-900">
@@ -928,13 +1052,13 @@ export default function HrGenPlannerPage() {
                         statusFilter === 'unassigned' ? 'all' : 'unassigned',
                       )
                     }
-                    className={`rounded-2xl border p-4 text-left shadow-sm transition-all ${
+                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left shadow-sm transition-all ${
                       statusFilter === 'unassigned'
                         ? 'border-red-400 bg-red-50 ring-2 ring-red-200'
                         : 'border-red-200 bg-red-50/40 hover:border-red-300 hover:shadow'
                     }`}
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-red-600">
+                    <p className="truncate text-[11px] font-bold uppercase tracking-wide text-red-600">
                       {activeGenEntry ? 'Chưa xếp trong GEN' : 'Chưa xếp GEN'}
                     </p>
                     <p className="mt-2 text-2xl font-black text-red-700">
@@ -948,13 +1072,13 @@ export default function HrGenPlannerPage() {
                         statusFilter === 'assigned' ? 'all' : 'assigned',
                       )
                     }
-                    className={`rounded-2xl border p-4 text-left shadow-sm transition-all ${
+                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left shadow-sm transition-all ${
                       statusFilter === 'assigned'
                         ? 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-200'
                         : 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-300 hover:shadow'
                     }`}
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                    <p className="truncate text-[11px] font-bold uppercase tracking-wide text-emerald-700">
                       {activeGenEntry ? 'Đã có trong GEN' : 'Đã có GEN'}
                     </p>
                     <p className="mt-2 text-2xl font-black text-emerald-800">
@@ -964,7 +1088,7 @@ export default function HrGenPlannerPage() {
                   <button
                     type="button"
                     onClick={handleResetSourceGen}
-                    className={`rounded-2xl border p-4 text-left shadow-sm transition-all ${
+                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left shadow-sm transition-all ${
                       sourceGenFilter === 'all' &&
                       sourceGenRegionFilter === 'all'
                         ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-200'
@@ -972,7 +1096,7 @@ export default function HrGenPlannerPage() {
                     }`}
                     title="Nhấn để bỏ lọc nguồn GEN và xem toàn bộ mã GEN"
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+                    <p className="truncate text-[11px] font-bold uppercase tracking-wide text-blue-700">
                       {summaryScope.genCountLabel}
                     </p>
                     <p className="mt-2 text-2xl font-black text-blue-800">
@@ -992,7 +1116,7 @@ export default function HrGenPlannerPage() {
                           Nguồn GEN đào tạo:{' '}
                           {sourceGenFilter === 'all'
                             ? 'Tất cả'
-                            : `${sourceGenFilter} (${sourceGenRegionFilter})`}
+                            : `${formatGenDisplayLabel(sourceGenFilter)} (${sourceGenRegionFilter})`}
                         </span>
                         <span className="rounded-full bg-white px-2 py-1 text-gray-700 ring-1 ring-gray-200">
                           Trạng thái:{' '}
@@ -1013,51 +1137,49 @@ export default function HrGenPlannerPage() {
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <input
                         value={searchInput}
                         onChange={(e) => setSearchInput(e.target.value)}
                         placeholder="Tìm tên, email, mã UV..."
-                        className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10 md:col-span-2"
+                        className="h-10 min-w-[200px] flex-1 rounded-xl border border-gray-300 bg-white px-3 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
                       />
 
-                      <select
+                      <SearchableSelect
                         value={statusFilter}
-                        onChange={(e) => {
-                          setStatusFilter(
-                            e.target.value as 'all' | 'assigned' | 'unassigned',
-                          )
+                        onChange={(val) => {
+                          setStatusFilter(val as 'all' | 'assigned' | 'unassigned')
                           setPage(1)
                           setSelectedKeys(new Set())
                         }}
-                        className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
-                      >
-                        <option value="all">Tất cả trạng thái</option>
-                        <option value="unassigned">Chưa xếp GEN</option>
-                        <option value="assigned">Đã có GEN</option>
-                      </select>
+                        options={statusSelectOptions}
+                        placeholder="Tất cả trạng thái"
+                        searchPlaceholder="Tìm trạng thái..."
+                        className="w-full sm:w-[175px]"
+                        menuMinWidth={200}
+                        ariaLabel="Lọc theo trạng thái"
+                      />
 
-                      <select
+                      <SearchableSelect
                         value={regionFilter}
-                        onChange={(e) => {
-                          setRegionFilter(e.target.value as PlannerRegionFilter)
+                        onChange={(val) => {
+                          setRegionFilter(val as PlannerRegionFilter)
                           setPage(1)
                           setSelectedKeys(new Set())
                         }}
-                        className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
-                      >
-                        {regionOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={regionOptions}
+                        placeholder="Tất cả khu vực"
+                        searchPlaceholder="Tìm khu vực..."
+                        className="w-full sm:w-[240px]"
+                        menuMinWidth={280}
+                        ariaLabel="Lọc theo khu vực"
+                      />
 
                       <button
                         type="button"
                         onClick={() => fetchBoardData(true)}
                         disabled={refreshing}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#f3b4bd] bg-white text-[#a1001f] transition-colors hover:bg-[#a1001f]/5 disabled:opacity-60 md:justify-self-end"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#f3b4bd] bg-white text-[#a1001f] transition-colors hover:bg-[#a1001f]/5 disabled:opacity-60"
                         title="Làm mới"
                       >
                         <RefreshCw
@@ -1067,11 +1189,11 @@ export default function HrGenPlannerPage() {
                     </div>
                   </div>
 
-                  <div className="max-sm:overflow-x-auto w-full">
-                    <table className="min-w-full w-full text-left text-sm max-sm:min-w-[800px]">
-                      <thead className="bg-gray-50">
+                  <div className="w-full overflow-x-auto overflow-y-hidden">
+                    <table className="w-full min-w-[760px] text-left text-sm">
+                      <thead className="border-b border-gray-200 bg-gray-50">
                         <tr>
-                          <th className="px-4 py-3">
+                          <th className="w-11 px-4 py-3">
                             <input
                               type="checkbox"
                               checked={allSelected}
@@ -1079,19 +1201,19 @@ export default function HrGenPlannerPage() {
                               className="h-4 w-4 rounded border-gray-300 text-blue-600"
                             />
                           </th>
-                          <th className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                          <th className="whitespace-nowrap px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                             Mã UV
                           </th>
-                          <th className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                          <th className="whitespace-nowrap px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                             Ứng viên
                           </th>
-                          <th className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                          <th className="whitespace-nowrap px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                             Email
                           </th>
-                          <th className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                          <th className="whitespace-nowrap px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
                             Cơ sở mong muốn
                           </th>
-                          <th className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                          <th className="whitespace-nowrap px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">
                             GEN hiện tại
                           </th>
                         </tr>
@@ -1106,8 +1228,8 @@ export default function HrGenPlannerPage() {
                             </td>
                           </tr>
                         ) : (
-                          rows.map((row, rowIndex) => (
-                            <tr key={row.id} className="hover:bg-gray-50">
+                          rows.map((row) => (
+                            <tr key={row.id} className="transition-colors hover:bg-gray-50">
                               <td className="px-4 py-3">
                                 <input
                                   type="checkbox"
@@ -1116,33 +1238,34 @@ export default function HrGenPlannerPage() {
                                   className="h-4 w-4 rounded border-gray-300 text-blue-600"
                                 />
                               </td>
-                              <td className="px-3 py-3">
-                                <span className="inline-flex rounded-lg border border-gray-200 bg-gray-100 px-2 py-1 text-xs font-bold text-gray-800">
+                              <td className="whitespace-nowrap px-3 py-3">
+                                <span className="inline-flex whitespace-nowrap rounded-lg border border-gray-200 bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-800">
                                   {row.candidate_code || 'Chưa có mã'}
                                 </span>
                               </td>
                               <td className="px-3 py-3">
-                                <CandidatePopupCell
-                                  row={row}
-                                  rowIndex={rowIndex}
-                                  formatDateTime={formatDateTime}
-                                />
+                                <CandidatePopupCell row={row} />
                               </td>
                               <td className="px-3 py-3 text-sm text-gray-600">
-                                <span className="block max-w-[260px] truncate" title={row.email || 'Không có email'}>
+                                <span className="block max-w-[220px] truncate" title={row.email || 'Không có email'}>
                                   {row.email || 'Không có email'}
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-sm text-gray-700">
-                                {row.desired_campus || '—'}
+                                <span
+                                  className="block max-w-[230px] truncate font-medium"
+                                  title={row.desired_campus || undefined}
+                                >
+                                  {formatDesiredCampusDisplay(row.desired_campus, row.region_code) || '—'}
+                                </span>
                               </td>
-                              <td className="px-3 py-3">
+                              <td className="whitespace-nowrap px-3 py-3 text-right">
                                 {row.gen_name ? (
-                                  <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-                                    {row.gen_name}
+                                  <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                                    {formatGenDisplayLabel(row.gen_name)}
                                   </span>
                                 ) : (
-                                  <span className="inline-flex rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">
+                                  <span className="inline-flex whitespace-nowrap rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">
                                     Chưa xếp GEN
                                   </span>
                                 )}
@@ -1154,7 +1277,7 @@ export default function HrGenPlannerPage() {
                     </table>
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-gray-200 bg-gray-50/70 px-4 py-3">
+                  <div className="flex flex-col gap-2.5 border-t border-gray-200 bg-gray-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-gray-600">
                       Đang hiển thị {rows.length} / {pagination.total} ứng viên
                     </p>
@@ -1196,26 +1319,26 @@ export default function HrGenPlannerPage() {
                         </span>{' '}
                         ứng viên. Mục tiêu:{' '}
                         <span className="text-emerald-700">
-                          {targetGen || 'Chưa chọn GEN'}
+                          {targetGen ? formatGenDisplayLabel(targetGen) : 'Chưa chọn GEN / Tỉnh'}
                         </span>
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <select
+                        <SearchableSelect
                           value={isCreatingTargetGen ? '__new__' : targetGen}
-                          onChange={(event) => {
-                            if (event.target.value === '__new__') {
+                          onChange={(nextVal) => {
+                            if (nextVal === '__new__') {
                               setIsCreatingTargetGen(true)
                               setTargetGen('')
                               setTargetGenId(null)
-                              setNewGenName('')
+                              setNewGenNumber('')
                               return
                             }
 
                             const selectedGen = availableGenEntries.find(
-                              (entry) => entry.genCode === event.target.value,
+                              (entry) => entry.genCode === nextVal,
                             )
                             setIsCreatingTargetGen(false)
-                            setTargetGen(event.target.value)
+                            setTargetGen(nextVal)
                             setTargetGenId(selectedGen?.id ?? null)
                             if (selectedGen) {
                               setActiveGenKey(selectedGen.key)
@@ -1225,37 +1348,57 @@ export default function HrGenPlannerPage() {
                               })
                             }
                           }}
-                          className="h-10 min-w-40 rounded-xl border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
-                        >
-                          <option value="">Chọn GEN đích</option>
-                          <option value="__new__">+ Tạo GEN mới</option>
-                          {availableGenEntries.map((entry) => (
-                            <option key={entry.key} value={entry.genCode}>
-                              {entry.genCode} ({entry.count} UV)
-                            </option>
-                          ))}
-                        </select>
+                          options={targetGenSelectOptions}
+                          placeholder="Chọn GEN / Tỉnh đích"
+                          searchPlaceholder="Tìm GEN hoặc Tỉnh đích..."
+                          className="min-w-[200px]"
+                          menuMinWidth={240}
+                          ariaLabel="Chọn GEN hoặc Tỉnh đích"
+                        />
                         {isCreatingTargetGen && (
                           <>
+                            <SearchableSelect
+                              value={newGenType}
+                              onChange={(val) => setNewGenType(val as GenType)}
+                              options={genTypeSelectOptions}
+                              placeholder="Loại"
+                              searchPlaceholder="Tìm loại..."
+                              disabled={creatingGen}
+                              className="w-24 shrink-0"
+                              menuMinWidth={150}
+                              ariaLabel="Chọn loại GEN hoặc Tỉnh"
+                            />
                             <input
-                              value={newGenName}
-                              onChange={(event) => setNewGenName(event.target.value)}
-                              placeholder={`Tạo ${suggestedNextGen}`}
-                              className="h-10 min-w-36 rounded-xl border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
+                              type="text"
+                              inputMode="numeric"
+                              value={newGenNumber}
+                              onChange={(event) => setNewGenNumber(event.target.value.replace(/\D/g, ''))}
+                              placeholder={`Số (gợi ý ${suggestedNextNumber})`}
+                              className={`h-10 w-36 rounded-xl border bg-white px-3 text-sm font-semibold outline-none focus:ring-4 ${
+                                isStickyDraftDuplicate
+                                  ? 'border-red-400 text-red-700 focus:border-red-500 focus:ring-red-500/10'
+                                  : 'border-gray-300 text-gray-700 focus:border-[#a1001f] focus:ring-[#a1001f]/10'
+                              }`}
                             />
                             <button
                               type="button"
-                              onClick={() => submitCreateGen(newGenName || suggestedNextGen, !newGenName.trim())}
-                              disabled={creatingGen}
-                              className="inline-flex h-10 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-bold text-amber-700 hover:bg-amber-100 disabled:opacity-60"
-                              title="Tạo GEN mới và chọn làm GEN đích"
+                              onClick={() =>
+                                submitCreateGen(
+                                  newGenType,
+                                  newGenNumber || suggestedNextNumber,
+                                  !newGenNumber.trim(),
+                                )
+                              }
+                              disabled={creatingGen || isStickyDraftDuplicate}
+                              className="inline-flex h-10 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-bold text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                              title={isStickyDraftDuplicate ? `${stickyDraftName} đã tồn tại` : 'Tạo GEN/Tỉnh mới và chọn làm đích'}
                             >
                               {creatingGen ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
                                 <Plus className="h-4 w-4" />
                               )}
-                              Tạo GEN
+                              Tạo mới
                             </button>
                           </>
                         )}
@@ -1276,8 +1419,8 @@ export default function HrGenPlannerPage() {
                             <Loader2 className="h-4 w-4 animate-spin" />
                           ) : null}
                           {selectedRows.some((row) => row.gen_id !== null)
-                            ? `Chuyển sang GEN ${targetGen || ''}`
-                            : `Gán vào GEN ${targetGen || ''}`}
+                            ? `Chuyển sang ${targetGen ? formatGenDisplayLabel(targetGen) : 'GEN'}`
+                            : `Gán vào ${targetGen ? formatGenDisplayLabel(targetGen) : 'GEN'}`}
                         </button>
                       </div>
                     </div>
@@ -1319,6 +1462,16 @@ export default function HrGenPlannerPage() {
           </div>
         </div>
       </div>
+
+      {canDeleteGen && (
+        <DeleteGenModal
+          gen={deletingGen}
+          token={token}
+          onClose={() => setDeletingGen(null)}
+          onDeleted={handleGenDeleted}
+          onBlockedRefresh={() => fetchBoardData(true)}
+        />
+      )}
     </PageContainer>
   )
 }

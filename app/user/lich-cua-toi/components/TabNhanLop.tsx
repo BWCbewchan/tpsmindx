@@ -14,8 +14,8 @@ import {
 } from '@/components/ui/table'
 import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
-import { AlertCircle, RefreshCcw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertCircle, CalendarDays, ChevronDown, MapPin, RefreshCcw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/lib/app-toast'
 import { LeaveBuNotice } from '@/components/leave-request/LeaveBuNotice'
 
@@ -80,6 +80,17 @@ export default function TabNhanLop({ onRefreshBadge }: TabNhanLopProps) {
   const [showCampusDropdown, setShowCampusDropdown] = useState(false)
   const [campusSearchText, setCampusSearchText] = useState('')
   const [declineConfirmOpen, setDeclineConfirmOpen] = useState(false)
+  const campusDropdownRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (campusDropdownRef.current && !campusDropdownRef.current.contains(e.target as Node)) {
+        setShowCampusDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
 
   const fetchData = useCallback(async (showToast = false) => {
     if (!user?.email) return
@@ -215,95 +226,93 @@ export default function TabNhanLop({ onRefreshBadge }: TabNhanLopProps) {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
-        <div className="space-y-4">
-          <div className="h-10 w-80 animate-pulse rounded bg-gray-200" />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
-            <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
-            <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-4">
-            <TableSkeleton rows={6} columns={6} />
-          </div>
+      <div className="space-y-4">
+        <div className="h-9 w-64 max-w-full animate-pulse rounded-lg bg-gray-200" />
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
+          <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
+          <div className="h-20 animate-pulse rounded-xl bg-gray-100" />
+        </div>
+        <div className="rounded-xl border border-gray-200 bg-white p-4">
+          <TableSkeleton rows={6} columns={6} />
         </div>
       </div>
     )
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <div className="space-y-5">
-        <div className="flex flex-col gap-3 border-b border-gray-200 pb-4 sm:flex-row sm:items-center sm:justify-between sm:pb-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Danh Sách Nhận Lớp Dạy Thay</h1>
-            <p className="mt-1 text-sm text-gray-600">Giáo viên thay thế xác nhận đã nhận thông tin lớp.</p>
+            <h2 className="text-lg font-bold text-gray-900 sm:text-xl">Danh sách nhận lớp dạy thay</h2>
+            <p className="mt-0.5 text-xs sm:text-sm text-gray-500">Giáo viên thay thế xác nhận đã nhận thông tin lớp được phân công.</p>
           </div>
-          <Button size="lg" variant="outline" onClick={() => fetchData(true)} className="h-10 self-start border-[#f3b4bd] text-[#a1001f] shadow-sm hover:bg-[#a1001f]/5">
+          <Button size="lg" variant="outline" onClick={() => fetchData(true)} className="h-9 sm:h-10 self-start sm:self-auto border-[#f3b4bd] text-[#a1001f] shadow-xs hover:bg-[#a1001f]/5 text-sm">
             <RefreshCcw className="mr-1.5 h-4 w-4" /> Làm mới
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <button type="button" onClick={() => setActiveTab('all')} className={`rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm ${activeTab === 'all' ? 'border-gray-400 bg-gray-50 ring-2 ring-gray-300/60' : 'border-gray-200 bg-white'}`}>
-            <p className="text-xs font-medium text-gray-600">Tổng lớp nhận thay</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{items.length}</p>
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <button type="button" onClick={() => setActiveTab('all')} className={`rounded-xl border p-3 sm:p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-xs ${activeTab === 'all' ? 'border-gray-400 bg-gray-100 ring-2 ring-gray-300/60' : 'border-gray-200 bg-white'}`}>
+            <p className="text-[11px] sm:text-xs font-medium text-gray-600 line-clamp-1">Tổng nhận thay</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-gray-900">{items.length}</p>
           </button>
-          <button type="button" onClick={() => setActiveTab('pending')} className={`rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm ${activeTab === 'pending' ? 'border-amber-400 bg-amber-100 ring-2 ring-amber-300/60' : 'border-amber-200 bg-amber-50'}`}>
-            <p className="text-xs font-medium text-amber-700">Chờ xác nhận</p>
-            <p className="mt-1 text-2xl font-bold text-amber-900">{tabs.find(t => t.id === 'pending')?.count || 0}</p>
+          <button type="button" onClick={() => setActiveTab('pending')} className={`rounded-xl border p-3 sm:p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-xs ${activeTab === 'pending' ? 'border-amber-400 bg-amber-100 ring-2 ring-amber-300/60' : 'border-amber-200 bg-amber-50/70'}`}>
+            <p className="text-[11px] sm:text-xs font-medium text-amber-700 line-clamp-1">Chờ xác nhận</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-amber-900">{tabs.find(t => t.id === 'pending')?.count || 0}</p>
           </button>
-          <button type="button" onClick={() => setActiveTab('done')} className={`rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm ${activeTab === 'done' ? 'border-emerald-400 bg-emerald-100 ring-2 ring-emerald-300/60' : 'border-emerald-200 bg-emerald-50'}`}>
-            <p className="text-xs font-medium text-emerald-700">Đã xác nhận</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-900">{tabs.find(t => t.id === 'done')?.count || 0}</p>
+          <button type="button" onClick={() => setActiveTab('done')} className={`rounded-xl border p-3 sm:p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-xs ${activeTab === 'done' ? 'border-emerald-400 bg-emerald-100 ring-2 ring-emerald-300/60' : 'border-emerald-200 bg-emerald-50/70'}`}>
+            <p className="text-[11px] sm:text-xs font-medium text-emerald-700 line-clamp-1">Đã xác nhận</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-emerald-900">{tabs.find(t => t.id === 'done')?.count || 0}</p>
           </button>
         </div>
 
         <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
 
         {/* Bộ lọc */}
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="relative w-full sm:w-auto">
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Cơ sở</label>
-            <button type="button" onClick={() => setShowCampusDropdown(!showCampusDropdown)} className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm hover:bg-gray-50 sm:min-w-45">
-              <span className="truncate">{campusFilter.length === 0 ? 'Tất cả' : `${campusFilter.length} cơ sở`}</span>
-              <svg className="w-4 h-4 ml-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-            </button>
-            {showCampusDropdown && (
-              <div className="absolute left-0 right-0 z-10 mt-1 flex max-h-80 w-full flex-col overflow-hidden rounded-lg border border-gray-300 bg-white shadow-lg sm:left-auto sm:right-auto sm:min-w-60">
-                <div className="p-2 border-b border-gray-200">
-                  <input type="text" placeholder="Tìm kiếm cơ sở..." value={campusSearchText} onChange={e => setCampusSearchText(e.target.value)} className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500" onClick={e => e.stopPropagation()} />
+        <div className="rounded-xl border border-gray-200 bg-white p-3.5 sm:p-4 shadow-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:flex md:flex-row md:flex-wrap md:items-end">
+            <div ref={campusDropdownRef} className="relative sm:col-span-2 md:w-auto">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Cơ sở</label>
+              <button type="button" onClick={() => setShowCampusDropdown(!showCampusDropdown)} className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm hover:bg-gray-50 md:min-w-48">
+                <span className="truncate">{campusFilter.length === 0 ? 'Tất cả cơ sở' : `${campusFilter.length} cơ sở đã chọn`}</span>
+                <ChevronDown className="w-4 h-4 ml-2 shrink-0 text-gray-400" />
+              </button>
+              {showCampusDropdown && (
+                <div className="absolute left-0 right-0 z-20 mt-1 flex max-h-80 w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg md:left-auto md:right-auto md:min-w-64">
+                  <div className="p-2 border-b border-gray-200">
+                    <input type="text" placeholder="Tìm kiếm cơ sở..." value={campusSearchText} onChange={e => setCampusSearchText(e.target.value)} className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20 focus:border-[#a1001f]" onClick={e => e.stopPropagation()} />
+                  </div>
+                  <div className="p-2 border-b border-gray-200 flex gap-3">
+                    <button type="button" onClick={() => setCampusFilter(filteredCampusOptions)} className="text-xs text-[#a1001f] hover:underline font-medium">Chọn tất cả</button>
+                    <button type="button" onClick={() => setCampusFilter([])} className="text-xs text-gray-600 hover:text-gray-800 font-medium">Bỏ chọn</button>
+                  </div>
+                  <div className="overflow-y-auto flex-1">
+                    {filteredCampusOptions.length === 0 ? (
+                      <div className="px-3 py-4 text-sm text-gray-500 text-center">Không tìm thấy cơ sở</div>
+                    ) : filteredCampusOptions.map(campus => (
+                      <label key={campus} className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 cursor-pointer">
+                        <input type="checkbox" checked={campusFilter.includes(campus)} onChange={e => { if (e.target.checked) setCampusFilter([...campusFilter, campus]); else setCampusFilter(campusFilter.filter(c => c !== campus)) }} className="h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f]" />
+                        <span className="text-sm text-gray-700">{campus}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-                <div className="p-2 border-b border-gray-200 flex gap-2">
-                  <button type="button" onClick={() => setCampusFilter(filteredCampusOptions)} className="text-xs text-blue-600 hover:text-blue-800 font-medium">Chọn tất cả</button>
-                  <button type="button" onClick={() => setCampusFilter([])} className="text-xs text-gray-600 hover:text-gray-800 font-medium">Bỏ chọn</button>
-                </div>
-                <div className="overflow-y-auto flex-1">
-                  {filteredCampusOptions.length === 0 ? (
-                    <div className="px-3 py-4 text-sm text-gray-500 text-center">Không tìm thấy cơ sở</div>
-                  ) : filteredCampusOptions.map(campus => (
-                    <label key={campus} className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 cursor-pointer">
-                      <input type="checkbox" checked={campusFilter.includes(campus)} onChange={e => { if (e.target.checked) setCampusFilter([...campusFilter, campus]); else setCampusFilter(campusFilter.filter(c => c !== campus)) }} className="h-4 w-4 rounded border-gray-300 text-blue-600" />
-                      <span className="text-sm text-gray-700">{campus}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
+              )}
+            </div>
+            <div className="min-w-0 w-full md:w-auto">
+              <label className="mb-1 block text-xs font-semibold text-gray-600">Từ ngày</label>
+              <input type="date" className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20" value={fromDate} onChange={e => setFromDate(e.target.value)} max={toDate || undefined} />
+            </div>
+            <div className="min-w-0 w-full md:w-auto">
+              <label className="mb-1 block text-xs font-semibold text-gray-600">Đến ngày</label>
+              <input type="date" className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm md:w-auto focus:border-[#a1001f] focus:outline-none focus:ring-2 focus:ring-[#a1001f]/20" value={toDate} onChange={e => setToDate(e.target.value)} min={fromDate || undefined} />
+            </div>
+            {(campusFilter.length > 0 || fromDate || toDate) && (
+              <Button size="sm" variant="ghost" onClick={() => { setCampusFilter([]); setFromDate(''); setToDate('') }} className="sm:col-span-2 w-full justify-center text-gray-600 hover:text-gray-900 md:w-auto">Xoá lọc</Button>
             )}
           </div>
-          <div className="grid w-fit grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
-            <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Từ ngày</label>
-              <input type="date" className="w-full min-w-0 rounded-lg border border-gray-300 px-2 py-2 text-[12px] leading-tight" value={fromDate} onChange={e => setFromDate(e.target.value)} max={toDate || undefined} />
-            </div>
-            <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-semibold text-gray-600">Đến ngày</label>
-              <input type="date" className="w-full min-w-0 rounded-lg border border-gray-300 px-2 py-2 text-[12px] leading-tight" value={toDate} onChange={e => setToDate(e.target.value)} min={fromDate || undefined} />
-            </div>
-          </div>
-          {(campusFilter.length > 0 || fromDate || toDate) && (
-            <Button size="sm" variant="ghost" onClick={() => { setCampusFilter([]); setFromDate(''); setToDate('') }}>Xoá lọc</Button>
-          )}
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -354,18 +363,31 @@ export default function TabNhanLop({ onRefreshBadge }: TabNhanLopProps) {
           </div>
 
           {/* Mobile Cards */}
-          <div className="divide-y divide-gray-200 lg:hidden">
+          <div className="divide-y divide-gray-100 lg:hidden">
             {filteredItems.map(item => {
               const sm = getStatusMeta(item.status)
               return (
-                <button key={item.id} type="button" className="w-full p-4 text-left hover:bg-gray-50" onClick={() => setSelected(item)}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-gray-900">{item.teacher_name}</p>
-                    <Badge variant={sm.variant}>{sm.label}</Badge>
+                <button key={item.id} type="button" className="w-full p-4 text-left hover:bg-gray-50/80 active:bg-gray-100/70 transition-colors" onClick={() => setSelected(item)}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{item.class_code || 'Chưa rõ mã lớp'}</p>
+                      <p className="text-xs text-gray-500 mt-0.5 truncate">GV xin nghỉ: {item.teacher_name}</p>
+                    </div>
+                    <Badge variant={sm.variant} className="shrink-0">{sm.label}</Badge>
                   </div>
-                  <p className="mt-1 text-xs text-gray-600">Cơ sở: {item.campus}</p>
-                  <p className="mt-1 text-xs text-gray-600">Ngày nghỉ: {new Date(item.leave_date).toLocaleDateString('vi-VN')}</p>
-                  <p className="mt-1 text-xs text-gray-600">Mã lớp: {item.class_code || '-'}</p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                      <span className="truncate max-w-[200px]">{item.campus}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarDays className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                      Ngày nghỉ: <strong className="font-medium text-gray-800">{new Date(item.leave_date).toLocaleDateString('vi-VN')}</strong>
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-gray-400">
+                    Ngày phân {new Date(item.created_at).toLocaleDateString('vi-VN')} · Chạm để xem & phản hồi
+                  </p>
                 </button>
               )
             })}

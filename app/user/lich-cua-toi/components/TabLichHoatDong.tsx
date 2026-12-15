@@ -332,6 +332,21 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
     })
   }
 
+  const goToday=()=>{
+    setFocusDate(new Date())
+  }
+
+  useEffect(()=>{
+    const onKeyDown=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){
+        if(selectedDate) setSelectedDate(null)
+        else if(dayDetailDate) setDayDetailDate(null)
+      }
+    }
+    window.addEventListener('keydown',onKeyDown)
+    return ()=>window.removeEventListener('keydown',onKeyDown)
+  },[selectedDate,dayDetailDate])
+
   const openForm=(date:Date)=>{
     setSelectedDate(date);setBatDau('08:00');setKetThuc('12:00');setCoSoChon([]);setLinhHoat(false)
     setLapLich(false);setLapTu(formatDateKey(date));setLapDen(formatDateKey(date));setLapSoTuan('1');setKieuLap('tuan');setFormError('');setEditingSlotId(null)
@@ -449,25 +464,45 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
 
   return (
     <>
-      <Card className="overflow-hidden" padding="sm">
-        <div className="border-b border-gray-200 bg-gradient-to-r from-white to-gray-50 px-4 py-3">
-          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[1fr_auto] lg:items-center">
-            <div className="flex items-center gap-3 text-gray-700">
-              <CalendarDays className="h-5 w-5 text-gray-500" />
-              <div>
-                <p className="text-2xl text-center align-center font-bold  text-gray-500">Lịch Cá Nhân</p>
+      <Card className="overflow-hidden !p-0" padding="sm">
+        {/* Top Header */}
+        <div className="border-b border-gray-200 bg-gradient-to-r from-white to-gray-50/80 px-3.5 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#a1001f]/10 text-[#a1001f]">
+                  <CalendarDays className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-gray-900 sm:text-lg leading-tight">Lịch cá nhân</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-gray-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      Lịch rảnh
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-blue-500" />
+                      Sự kiện
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                      Xin nghỉ
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-start gap-3 lg:justify-end">
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
               <button
                 type="button"
                 onClick={()=>{setDayDetailDate(null);openForm(dayDetailDate||focusDate)}}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#870019]"
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#870019] active:scale-[0.98]"
               >
                 <CalendarPlus className="h-4 w-4" />
-                Tạo lịch
+                Tạo lịch rảnh
               </button>
-              <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
+              <div className="grid grid-cols-3 sm:inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
                 {([
                   ['day','Ngày'],
                   ['week','Tuần'],
@@ -475,8 +510,9 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                 ] as const).map(([value,label])=> (
                   <button
                     key={value}
+                    type="button"
                     onClick={()=>setView(value)}
-                    className={`rounded-md px-4 py-2 text-sm font-semibold transition ${view===value?'bg-[#a1001f] text-white':'text-gray-600 hover:bg-gray-50'}`}
+                    className={`rounded-md px-3 py-1.5 text-xs sm:text-sm font-semibold transition ${view===value?'bg-[#a1001f] text-white shadow-xs':'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
                   >
                     {label}
                   </button>
@@ -485,284 +521,428 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
             </div>
           </div>
         </div>
+
         {view==='day' ? (
-          <div className="border-t border-gray-200 bg-white">
-            <div className="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button onClick={()=>stepDay(-1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Hôm trước"><ChevronLeft className="h-4 w-4" /></button>
-                <span className="text-sm font-semibold text-gray-700 min-w-56 text-center">{periodLabel}</span>
-                <button onClick={()=>stepDay(1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Hôm sau"><ChevronRight className="h-4 w-4" /></button>
+          <div className="bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-2.5 sm:px-4">
+              <div className="flex flex-1 sm:flex-none items-center justify-between sm:justify-start gap-2 min-w-0">
+                <button type="button" onClick={()=>stepDay(-1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Hôm trước"><ChevronLeft className="h-4 w-4" /></button>
+                <span className="min-w-0 truncate text-xs sm:text-sm font-semibold text-gray-800 capitalize text-center sm:min-w-52">{periodLabel}</span>
+                <button type="button" onClick={()=>stepDay(1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Hôm sau"><ChevronRight className="h-4 w-4" /></button>
               </div>
+              <button
+                type="button"
+                onClick={goToday}
+                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 transition"
+              >
+                Hôm nay
+              </button>
             </div>
-            <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="grid grid-cols-[64px_1fr] bg-white">
-              <div className="border-r border-gray-200 bg-gray-50/80">
-                {HOUR_OPTIONS.map((hour)=> (
-                  <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:'48px'}}>
-                    <span className="absolute top-1 right-2 text-[11px] font-medium text-gray-500">{hour}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="border-l border-gray-200 relative" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
-                {HOUR_OPTIONS.map((hour)=> (
-                  <div key={hour} className="border-b border-gray-200" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
-                ))}
-                <div className="absolute inset-0 pointer-events-none">
-                  {activeSlots.map((slot)=>{
-                    const {topPx,heightPx}=getSlotPosition(slot.batDau,slot.ketThuc)
-                    return (
-                      <div key={slot.id} className="absolute left-0 right-0 pointer-events-auto mx-2 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'24px'}}>
-                        <Badge variant="emerald" size="sm" className="flex h-full w-full items-center px-2 py-1" title={`${slot.batDau}–${slot.ketThuc}`}>
-                          {slot.batDau}–{slot.ketThuc}
-                        </Badge>
+            <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="max-h-[560px] overflow-y-auto">
+                <div className="grid grid-cols-[54px_1fr] sm:grid-cols-[64px_1fr] bg-white">
+                  <div className="border-r border-gray-200 bg-gray-50/80">
+                    {HOUR_OPTIONS.map((hour)=> (
+                      <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:'48px'}}>
+                        <span className="absolute top-1 right-2 text-[11px] font-medium text-gray-500">{hour}</span>
                       </div>
-                    )
-                  })}
-                  {activeAllEvents.map((ev)=>{
-                    const start = new Date(ev.start_at)
-                    const end = new Date(ev.end_at)
-                    const startStr = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')}`
-                    const endStr = `${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
-                    const {topPx,heightPx}=getSlotPosition(startStr,endStr)
-                    const now=new Date()
-                    const isOngoing = now>=start && now<end
-                    const isUpcoming = start>now
-                    const variant = isOngoing ? 'danger' : isUpcoming ? 'slate' : 'danger'
-                    return (
-                      <div key={`ev-${ev.id}`} className="absolute left-0 right-0 pointer-events-auto mx-2 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'24px'}}>
-                        <Badge variant={variant} size="sm" className="flex h-full w-full items-center px-2 py-1 font-semibold truncate" title={ev.title}>
-                          {ev.title}
-                        </Badge>
-                      </div>
-                    )
-                  })}
-                  {activeLeaves.map((lv)=>(
-                    <div key={lv.id} className="absolute left-0 right-0 pointer-events-auto mx-2 rounded overflow-hidden cursor-pointer" style={{top:'8px',height:'32px'}}>
-                      <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-2 py-1" title={`Nghỉ: ${lv.class_code||'—'}`}>
-                        Nghỉ: {lv.class_code||'—'}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="border-t border-gray-200 bg-gray-50 px-4 py-4 lg:border-t-0 lg:border-l">
-              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Chi tiết ngày</p>
-                <h4 className="mt-1 text-lg font-bold text-gray-900">{activeDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</h4>
-                <div className="mt-4 space-y-3">
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-xs font-semibold text-gray-500">Lịch rảnh</p>
-                    <p className="mt-1 text-sm text-gray-700">{activeSlots.length === 0 ? 'Chưa có lịch rảnh.' : `${activeSlots.length} lịch rảnh`}</p>
+                    ))}
                   </div>
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-xs font-semibold text-gray-500">Đơn xin nghỉ</p>
-                    <p className="mt-1 text-sm text-gray-700">{activeLeaves.length === 0 ? 'Không có đơn xin nghỉ.' : `${activeLeaves.length} đơn xin nghỉ`}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          </div>
-        ) : view==='week' ? (
-          <div className="border-t border-gray-200 bg-white">
-            <div className="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button onClick={()=>stepWeek(-1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Tuần trước"><ChevronLeft className="h-4 w-4" /></button>
-                <span className="text-sm font-semibold text-gray-700 min-w-40 text-center">{periodLabel}</span>
-                <button onClick={()=>stepWeek(1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Tuần sau"><ChevronRight className="h-4 w-4" /></button>
-              </div>
-            </div>
-            <div className="lg:hidden">
-              <div className="grid grid-cols-7 border-b border-gray-200 bg-gray-50">
-                {weekDates.map((date)=>{
-                  const key=formatDateKey(date)
-                  const isSelected=selectedWeekDateKeys.includes(key)
-                  const isToday=isSameDate(startOfDay(date),startOfDay(new Date()))
-                  return (
-                    <button key={key} type="button" onClick={()=>toggleWeekDateSelection(date)} className={`border-r border-gray-200 px-1 py-2 text-center transition-colors ${isSelected?'bg-red-50':'bg-white hover:bg-gray-50'}`}>
-                      <p className="text-[11px] font-semibold text-gray-500">{WEEKDAY_LABELS[date.getDay()===0?6:date.getDay()-1]}</p>
-                      <p className={`mt-1 text-sm font-bold ${isToday?'text-[#a1001f]':isSelected?'text-gray-800':'text-gray-700'}`}>{String(date.getDate()).padStart(2,'0')}</p>
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="grid gap-0" style={{gridTemplateColumns:`52px repeat(${selectedWeekDateKeys.length}, minmax(0, 1fr))`}}>
-                <div className="border-r border-gray-200 bg-gray-50/80">
-                  {HOUR_OPTIONS.map((hour)=>(
-                    <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:`${TIME_SLOT_HEIGHT}px`}}>
-                      <span className="absolute top-1 right-2 text-[11px] font-medium text-gray-500">{hour}</span>
-                    </div>
-                  ))}
-                </div>
-                {selectedWeekDateKeys.map((dateKey)=>{
-                  const date=weekDates.find(d=>formatDateKey(d)===dateKey)
-                  if(!date) return null
-                  const daySlots=lichRanhByDate[dateKey]||[]
-                  const dayLeaves=leaveByDate[dateKey]||[]
-                  return (
-                    <div key={dateKey} className="border-r border-gray-200 relative bg-white" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
-                      {HOUR_OPTIONS.map((hour)=>(
-                        <div key={`${dateKey}-${hour}`} className="border-b border-gray-200" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
-                      ))}
-                      <div className="absolute inset-0 pointer-events-none">
-                        {daySlots.map(slot=>{
-                          const {topPx,heightPx}=getSlotPosition(slot.batDau,slot.ketThuc)
-                          return (
-                            <div key={slot.id} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'20px'}}>
-                              <Badge variant="emerald" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title={`${slot.batDau}–${slot.ketThuc}`}>{slot.batDau}–{slot.ketThuc}</Badge>
-                            </div>
-                          )
-                        })}
-                        {(allEventsByDate[dateKey]||[]).map(ev=>{
-                          const start=new Date(ev.start_at)
-                          const end=new Date(ev.end_at)
-                          const startStr = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')}`
-                          const endStr = `${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
-                          const {topPx,heightPx}=getSlotPosition(startStr,endStr)
-                          const now=new Date()
-                          const isOngoing = now>=start && now<end
-                          const isUpcoming = start>now
-                          return (
-                            <div key={`ev-${ev.id}`} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'20px'}}>
-                              <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}>{ev.title}</Badge>
-                            </div>
-                          )
-                        })}
-                        {dayLeaves.map(lv=>(
-                          <div key={lv.id} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer" style={{top:'4px',height:'24px'}}>
-                          <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title="Nghỉ">Nghỉ</Badge>
-                        </div>
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="hidden lg:block">
-            <div className="grid border-b border-gray-200 bg-gray-50" style={{gridTemplateColumns:`64px repeat(7, minmax(0, 1fr))`}}>
-              <div className="border-r border-gray-200 bg-gray-50"></div>
-              {weekDates.map((date)=> {
-                const isToday=isSameDate(date,new Date())
-                const key=formatDateKey(date)
-                return (
-                  <button key={key} type="button" onClick={()=>setDayDetailDate(date)} className={`border-r border-gray-200 px-2 py-2 text-center transition-colors ${isToday?'bg-red-50':'bg-white hover:bg-gray-50'}`}>
-                    <p className="text-[11px] font-semibold text-gray-500">{WEEKDAY_LABELS[date.getDay()===0?6:date.getDay()-1]}</p>
-                    <p className={`mt-1 text-sm font-bold ${isToday?'text-[#a1001f]':'text-gray-700'}`}>{String(date.getDate()).padStart(2,'0')}</p>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="grid" style={{gridTemplateColumns:`64px repeat(7, minmax(0, 1fr))`}}>
-              <div className="border-r border-gray-200 bg-gray-50/80">
-                {HOUR_OPTIONS.map((hour)=> (
-                  <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:`${TIME_SLOT_HEIGHT}px`}}>
-                    <span className="absolute top-1 right-2 text-[11px] font-medium text-gray-500">{hour}</span>
-                  </div>
-                ))}
-              </div>
-              {weekDates.map((date)=> {
-                const key=formatDateKey(date)
-                const daySlots=lichRanhByDate[key]||[]
-                const dayLeaves=leaveByDate[key]||[]
-                return (
-                  <div key={key} className="border-r border-gray-200 relative bg-white" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
-                    {HOUR_OPTIONS.map((hour)=>(
-                      <div key={`${key}-${hour}`} className="border-b border-gray-200" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
+                  <div className="relative" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
+                    {HOUR_OPTIONS.map((hour)=> (
+                      <div key={hour} className="border-b border-gray-200/80" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
                     ))}
                     <div className="absolute inset-0 pointer-events-none">
-                      {daySlots.map(slot=>{
+                      {activeSlots.map((slot)=>{
                         const {topPx,heightPx}=getSlotPosition(slot.batDau,slot.ketThuc)
                         return (
-                          <div key={slot.id} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'20px'}}>
-                            <Badge variant="emerald" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title={`${slot.batDau}–${slot.ketThuc}`}>{slot.batDau}–{slot.ketThuc}</Badge>
-                          </div>
+                          <button
+                            type="button"
+                            key={slot.id}
+                            onClick={()=>setDayDetailDate(activeDate)}
+                            className="absolute left-0 right-0 pointer-events-auto mx-1.5 sm:mx-2 rounded-md overflow-hidden cursor-pointer text-left hover:brightness-95 transition"
+                            style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'26px'}}
+                          >
+                            <Badge variant="emerald" size="sm" className="flex h-full w-full items-center justify-between px-2.5 py-1" title={`${slot.batDau}–${slot.ketThuc}`}>
+                              <span className="truncate font-semibold">{slot.batDau}–{slot.ketThuc}</span>
+                              {slot.coSo.length > 0 && <span className="hidden sm:inline truncate text-[10px] opacity-80 ml-2">{slot.coSo.join(', ')}</span>}
+                            </Badge>
+                          </button>
                         )
                       })}
-                      {(allEventsByDate[key]||[]).map(ev=>{
-                        const start=new Date(ev.start_at)
-                        const end=new Date(ev.end_at)
+                      {activeAllEvents.map((ev)=>{
+                        const start = new Date(ev.start_at)
+                        const end = new Date(ev.end_at)
                         const startStr = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')}`
                         const endStr = `${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
                         const {topPx,heightPx}=getSlotPosition(startStr,endStr)
                         const now=new Date()
                         const isOngoing = now>=start && now<end
                         const isUpcoming = start>now
+                        const variant = isOngoing ? 'danger' : isUpcoming ? 'slate' : 'danger'
                         return (
-                          <div key={`ev-${ev.id}`} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'20px'}}>
-                            <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}>{ev.title}</Badge>
-                          </div>
+                          <button
+                            type="button"
+                            key={`ev-${ev.id}`}
+                            onClick={()=>setDayDetailDate(activeDate)}
+                            className="absolute left-0 right-0 pointer-events-auto mx-1.5 sm:mx-2 rounded-md overflow-hidden cursor-pointer text-left hover:brightness-95 transition"
+                            style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'26px'}}
+                          >
+                            <Badge variant={variant} size="sm" className="flex h-full w-full items-center px-2.5 py-1 font-semibold truncate" title={ev.title}>
+                              <span className="truncate">{ev.title}</span>
+                            </Badge>
+                          </button>
                         )
                       })}
-                      {dayLeaves.map(lv=>(
-                        <div key={lv.id} className="absolute left-0 right-0 pointer-events-auto mx-1 overflow-hidden cursor-pointer" style={{top:'4px',height:'24px'}}>
-                        <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title="Nghỉ">Nghỉ</Badge>
-                        </div>
+                      {activeLeaves.map((lv)=>(
+                        <button
+                          type="button"
+                          key={lv.id}
+                          onClick={()=>setDayDetailDate(activeDate)}
+                          className="absolute left-0 right-0 pointer-events-auto mx-1.5 sm:mx-2 rounded-md overflow-hidden cursor-pointer text-left hover:brightness-95 transition"
+                          style={{top:'8px',height:'32px'}}
+                        >
+                          <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-2.5 py-1" title={`Nghỉ: ${lv.class_code||'—'}`}>
+                            <span className="truncate">Nghỉ: {lv.class_code||'—'}</span>
+                          </Badge>
+                        </button>
                       ))}
                     </div>
                   </div>
-                )
-              })}
-            </div>
-            </div>
-          </div>
-        ) : (
-        <div className="border-t border-gray-200 bg-white">
-          <div className="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <button onClick={()=>stepMonth(-1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Tháng trước"><ChevronLeft className="h-4 w-4" /></button>
-              <span className="text-sm font-semibold text-gray-700 min-w-40 text-center">{periodLabel}</span>
-              <button onClick={()=>stepMonth(1)} className="rounded-md border border-gray-300 bg-white p-2 hover:bg-gray-50" aria-label="Tháng sau"><ChevronRight className="h-4 w-4" /></button>
-            </div>
-          </div>
-          <div className="grid grid-cols-7 border-l border-t border-gray-200 bg-white" style={{height:'calc(100vh - 108px)'}}>
-          {WEEKDAY_LABELS.map(l=><div key={l} className="h-9 border-r border-b border-gray-200 bg-gray-50 text-xs font-semibold text-gray-600 flex items-center justify-center">{l}</div>)}
-          {monthCells.map(({date,inCurrentMonth})=>{
-            const isToday=isSameDate(date,new Date()),key=formatDateKey(date),slots=lichRanhByDate[key]||[],leaves=leaveByDate[key]||[],hasSlots=slots.length>0,hasLeaves=leaves.length>0,isPast=startOfDay(date)<startOfDay(new Date())
-            return(
-              <div key={key} onClick={()=>handleDayClick(date,inCurrentMonth)}
-                className={`flex flex-col border-r border-b border-gray-200 p-1 overflow-hidden ${!inCurrentMonth?'bg-gray-50 opacity-30 cursor-default':'cursor-pointer hover:bg-gray-50/60'}${isPast&&inCurrentMonth?' opacity-60':''}${isToday?' !bg-yellow-50':''}`}
-                style={{height:'calc((100vh - 108px - 36px) / 6)'}}>
-                <div className="mb-1">
-                  {isToday?<span className="rounded-full bg-[#a1001f] w-5 h-5 flex items-center justify-center text-[10px] font-bold text-white">{date.getDate()}</span>
-                  :<span className={`text-[11px] font-semibold ${inCurrentMonth?'text-gray-700':'text-gray-400'}`}>{date.getDate()}</span>}
                 </div>
-                {inCurrentMonth && (()=>{
-                  const evs: Array<{type:'slot'|'event'|'leave'; id:string; label:string}> = []
-                  slots.forEach(s=>evs.push({type:'slot', id:`slot-${s.id}`, label:`${s.batDau}–${s.ketThuc}`}))
-                  ;(allEventsByDate[key]||[]).forEach(e=>{
-                    const start=new Date(e.start_at)
-                    const end=new Date(e.end_at)
-                    const now=new Date()
-                    const isOngoing = now>=start && now<end
-                    const isUpcoming = start>now
-                    evs.push({type:'event', id:`ev-${e.id}`, label:e.title})
-                  })
-                  leaves.forEach(l=>evs.push({type:'leave', id:`leave-${l.id}`, label:'Nghỉ'}))
+              </div>
 
-                  if(evs.length===0) return null
-                  const visible = evs.slice(0,3)
-                  const more = evs.length-visible.length
-                  return (
-                    <div className="flex flex-col gap-1 overflow-hidden mt-0.5">
-                      {visible.map(item=> (
-                          <Badge key={item.id} variant={item.type==='slot'?'emerald':item.type==='leave'?'warning':'slate'} size="sm" className="rounded px-1.5 py-1" title={item.label}>
-                            <span className="text-[11px] font-semibold leading-none truncate">{item.label}</span>
-                          </Badge>
-                        ))}
-                      {more>0 && (
-                        <div className="rounded px-1.5 py-1 bg-gray-100 text-gray-600">
-                          <span className="text-[11px] font-semibold leading-none">+{more} thêm</span>
+              {/* Day Summary Sidebar */}
+              <div className="border-t border-gray-200 bg-gray-50/70 p-3.5 sm:p-4 lg:border-t-0 lg:border-l">
+                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Chi tiết ngày</p>
+                      <h4 className="mt-1 text-base font-bold text-gray-900 capitalize">
+                        {activeDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={()=>setDayDetailDate(activeDate)}
+                      className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-[#a1001f] hover:bg-[#a1001f]/5 transition"
+                    >
+                      Mở đầy đủ
+                    </button>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/40 p-3">
+                      <p className="text-xs font-semibold text-emerald-800">Lịch rảnh ({activeSlots.length})</p>
+                      {activeSlots.length === 0 ? (
+                        <p className="mt-1 text-xs text-gray-500">Chưa đăng ký lịch rảnh.</p>
+                      ) : (
+                        <div className="mt-2 space-y-1.5">
+                          {activeSlots.map(slot => (
+                            <div key={slot.id} className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5 text-xs border border-emerald-100">
+                              <div className="min-w-0">
+                                <span className="font-semibold text-gray-900">{slot.batDau} – {slot.ketThuc}</span>
+                                {slot.coSo.length > 0 && <p className="truncate text-[11px] text-gray-500">{slot.coSo.join(', ')}</p>}
+                              </div>
+                              {!(startOfDay(activeDate)<startOfDay(new Date())) && !slot.sourceScheduleId && (
+                                <div className="flex shrink-0 gap-0.5">
+                                  <button type="button" onClick={()=>openEditForm(slot)} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-[#a1001f]" title="Chỉnh sửa"><Pencil className="h-3.5 w-3.5" /></button>
+                                  <button type="button" onClick={()=>handleDeleteSlot(slot.id,slot.date)} className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600" title="Xóa"><Trash2 className="h-3.5 w-3.5" /></button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
-                  )
-                })()}
+
+                    <div className="rounded-lg border border-blue-200/70 bg-blue-50/40 p-3">
+                      <p className="text-xs font-semibold text-blue-800">Sự kiện ({activeAllEvents.length})</p>
+                      {activeAllEvents.length === 0 ? (
+                        <p className="mt-1 text-xs text-gray-500">Không có sự kiện nào.</p>
+                      ) : (
+                        <div className="mt-2 space-y-1.5">
+                          {activeAllEvents.map(ev => (
+                            <button
+                              type="button"
+                              key={ev.id}
+                              onClick={()=>setDayDetailDate(activeDate)}
+                              className="w-full rounded-md bg-white px-2.5 py-1.5 text-left text-xs border border-blue-100 hover:border-blue-300 transition"
+                            >
+                              <p className="font-semibold text-gray-900 line-clamp-1">{ev.title}</p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-amber-200/70 bg-amber-50/40 p-3">
+                      <p className="text-xs font-semibold text-amber-800">Đơn xin nghỉ ({activeLeaves.length})</p>
+                      {activeLeaves.length === 0 ? (
+                        <p className="mt-1 text-xs text-gray-500">Không có đơn xin nghỉ.</p>
+                      ) : (
+                        <div className="mt-2 space-y-1.5">
+                          {activeLeaves.map(lv => (
+                            <div key={lv.id} className="rounded-md bg-white px-2.5 py-1.5 text-xs border border-amber-100">
+                              <p className="font-semibold text-gray-900">Mã lớp: {lv.class_code || '—'}</p>
+                              {lv.campus && <p className="text-[11px] text-gray-500 truncate">{lv.campus}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
+            </div>
+          </div>
+        ) : view==='week' ? (
+          <div className="bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-2.5 sm:px-4">
+              <div className="flex flex-1 sm:flex-none items-center justify-between sm:justify-start gap-2 min-w-0">
+                <button type="button" onClick={()=>stepWeek(-1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tuần trước"><ChevronLeft className="h-4 w-4" /></button>
+                <span className="min-w-0 truncate text-xs sm:text-sm font-semibold text-gray-800 text-center sm:min-w-44">{periodLabel}</span>
+                <button type="button" onClick={()=>stepWeek(1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tuần sau"><ChevronRight className="h-4 w-4" /></button>
+              </div>
+              <button
+                type="button"
+                onClick={goToday}
+                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 transition"
+              >
+                Hôm nay
+              </button>
+            </div>
+
+            {/* Mobile & Tablet Week View */}
+            <div className="lg:hidden">
+              <div className="border-b border-gray-100 bg-gray-50/80 px-3 py-1.5 text-[11px] text-gray-500">
+                Chạm vào ngày để xem hoặc so sánh tối đa 2 ngày liền kề
+              </div>
+              <div className="grid grid-cols-7 border-b border-gray-200 bg-gray-50">
+                {weekDates.map((date)=>{
+                  const key=formatDateKey(date)
+                  const isSelected=selectedWeekDateKeys.includes(key)
+                  const isToday=isSameDate(startOfDay(date),startOfDay(new Date()))
+                  const hasSlot=(lichRanhByDate[key]||[]).length>0
+                  const hasEvent=(allEventsByDate[key]||[]).length>0
+                  const hasLeave=(leaveByDate[key]||[]).length>0
+                  return (
+                    <button key={key} type="button" onClick={()=>toggleWeekDateSelection(date)} className={`border-r last:border-r-0 border-gray-200 px-1 py-2 text-center transition-colors ${isSelected?'bg-[#a1001f]/8 ring-1 ring-inset ring-[#a1001f]/25':'bg-white hover:bg-gray-50'}`}>
+                      <p className="text-[11px] font-semibold text-gray-500">{WEEKDAY_LABELS[date.getDay()===0?6:date.getDay()-1]}</p>
+                      <p className={`mt-1 text-sm font-bold ${isToday?'text-[#a1001f]':isSelected?'text-gray-900':'text-gray-700'}`}>{String(date.getDate()).padStart(2,'0')}</p>
+                      <div className="mt-1 flex items-center justify-center gap-0.5 h-1.5">
+                        {hasSlot && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
+                        {hasEvent && <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />}
+                        {hasLeave && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="max-h-[540px] overflow-y-auto">
+                <div className="grid gap-0" style={{gridTemplateColumns:`50px repeat(${selectedWeekDateKeys.length}, minmax(0, 1fr))`}}>
+                  <div className="border-r border-gray-200 bg-gray-50/80">
+                    {HOUR_OPTIONS.map((hour)=>(
+                      <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:`${TIME_SLOT_HEIGHT}px`}}>
+                        <span className="absolute top-1 right-1.5 text-[10px] font-medium text-gray-500">{hour}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {selectedWeekDateKeys.map((dateKey)=>{
+                    const date=weekDates.find(d=>formatDateKey(d)===dateKey)
+                    if(!date) return null
+                    const daySlots=lichRanhByDate[dateKey]||[]
+                    const dayLeaves=leaveByDate[dateKey]||[]
+                    return (
+                      <div key={dateKey} className="border-r last:border-r-0 border-gray-200 relative bg-white" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
+                        {HOUR_OPTIONS.map((hour)=>(
+                          <div key={`${dateKey}-${hour}`} className="border-b border-gray-200/80" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
+                        ))}
+                        <div className="absolute inset-0 pointer-events-none">
+                          {daySlots.map(slot=>{
+                            const {topPx,heightPx}=getSlotPosition(slot.batDau,slot.ketThuc)
+                            return (
+                              <button type="button" key={slot.id} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
+                                <Badge variant="emerald" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title={`${slot.batDau}–${slot.ketThuc}`}>{slot.batDau}–{slot.ketThuc}</Badge>
+                              </button>
+                            )
+                          })}
+                          {(allEventsByDate[dateKey]||[]).map(ev=>{
+                            const start=new Date(ev.start_at)
+                            const end=new Date(ev.end_at)
+                            const startStr = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')}`
+                            const endStr = `${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
+                            const {topPx,heightPx}=getSlotPosition(startStr,endStr)
+                            const now=new Date()
+                            const isOngoing = now>=start && now<end
+                            return (
+                              <button type="button" key={`ev-${ev.id}`} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
+                                <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
+                              </button>
+                            )
+                          })}
+                          {dayLeaves.map(lv=>(
+                            <button type="button" key={lv.id} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left" style={{top:'4px',height:'24px'}}>
+                              <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title="Nghỉ">Nghỉ</Badge>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Desktop Week View */}
+            <div className="hidden lg:block">
+              <div className="grid border-b border-gray-200 bg-gray-50" style={{gridTemplateColumns:`64px repeat(7, minmax(0, 1fr))`}}>
+                <div className="border-r border-gray-200 bg-gray-50"></div>
+                {weekDates.map((date)=> {
+                  const isToday=isSameDate(date,new Date())
+                  const key=formatDateKey(date)
+                  return (
+                    <button key={key} type="button" onClick={()=>setDayDetailDate(date)} className={`border-r last:border-r-0 border-gray-200 px-2 py-2.5 text-center transition-colors ${isToday?'bg-red-50/70':'bg-white hover:bg-gray-50'}`}>
+                      <p className="text-[11px] font-semibold text-gray-500">{WEEKDAY_LABELS[date.getDay()===0?6:date.getDay()-1]}</p>
+                      <p className={`mt-1 text-sm font-bold ${isToday?'text-[#a1001f]':'text-gray-800'}`}>{String(date.getDate()).padStart(2,'0')}</p>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="max-h-[600px] overflow-y-auto">
+                <div className="grid" style={{gridTemplateColumns:`64px repeat(7, minmax(0, 1fr))`}}>
+                  <div className="border-r border-gray-200 bg-gray-50/80">
+                    {HOUR_OPTIONS.map((hour)=> (
+                      <div key={hour} className="relative border-b border-gray-200 last:border-b-0" style={{height:`${TIME_SLOT_HEIGHT}px`}}>
+                        <span className="absolute top-1 right-2 text-[11px] font-medium text-gray-500">{hour}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {weekDates.map((date)=> {
+                    const key=formatDateKey(date)
+                    const daySlots=lichRanhByDate[key]||[]
+                    const dayLeaves=leaveByDate[key]||[]
+                    return (
+                      <div key={key} className="border-r last:border-r-0 border-gray-200 relative bg-white" style={{minHeight:`${HOUR_OPTIONS.length*TIME_SLOT_HEIGHT}px`}}>
+                        {HOUR_OPTIONS.map((hour)=>(
+                          <div key={`${key}-${hour}`} className="border-b border-gray-200/80" style={{height:`${TIME_SLOT_HEIGHT}px`}}/>
+                        ))}
+                        <div className="absolute inset-0 pointer-events-none">
+                          {daySlots.map(slot=>{
+                            const {topPx,heightPx}=getSlotPosition(slot.batDau,slot.ketThuc)
+                            return (
+                              <button type="button" key={slot.id} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left hover:brightness-95 transition" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
+                                <Badge variant="emerald" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title={`${slot.batDau}–${slot.ketThuc}`}>{slot.batDau}–{slot.ketThuc}</Badge>
+                              </button>
+                            )
+                          })}
+                          {(allEventsByDate[key]||[]).map(ev=>{
+                            const start=new Date(ev.start_at)
+                            const end=new Date(ev.end_at)
+                            const startStr = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')}`
+                            const endStr = `${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
+                            const {topPx,heightPx}=getSlotPosition(startStr,endStr)
+                            const now=new Date()
+                            const isOngoing = now>=start && now<end
+                            return (
+                              <button type="button" key={`ev-${ev.id}`} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left hover:brightness-95 transition" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
+                                <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
+                              </button>
+                            )
+                          })}
+                          {dayLeaves.map(lv=>(
+                            <button type="button" key={lv.id} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left hover:brightness-95 transition" style={{top:'4px',height:'24px'}}>
+                              <Badge variant="warning" size="sm" className="flex h-full w-full items-center px-1.5 py-0.5" title="Nghỉ">Nghỉ</Badge>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+        <div className="bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-2.5 sm:px-4">
+            <div className="flex flex-1 sm:flex-none items-center justify-between sm:justify-start gap-2 min-w-0">
+              <button type="button" onClick={()=>stepMonth(-1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tháng trước"><ChevronLeft className="h-4 w-4" /></button>
+              <span className="min-w-0 truncate text-xs sm:text-sm font-semibold text-gray-800 capitalize text-center sm:min-w-40">{periodLabel}</span>
+              <button type="button" onClick={()=>stepMonth(1)} className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition" aria-label="Tháng sau"><ChevronRight className="h-4 w-4" /></button>
+            </div>
+            <button
+              type="button"
+              onClick={goToday}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 transition"
+            >
+              Hôm nay
+            </button>
+          </div>
+          <div className="grid grid-cols-7 bg-white">
+          {WEEKDAY_LABELS.map(l=><div key={l} className="h-9 border-r last:border-r-0 border-b border-gray-200 bg-gray-50 text-[11px] sm:text-xs font-semibold text-gray-600 flex items-center justify-center">{l}</div>)}
+          {monthCells.map(({date,inCurrentMonth})=>{
+            const isToday=isSameDate(date,new Date())
+            const key=formatDateKey(date)
+            const slots=lichRanhByDate[key]||[]
+            const leaves=leaveByDate[key]||[]
+            const events=allEventsByDate[key]||[]
+            const isPast=startOfDay(date)<startOfDay(new Date())
+            const evs: Array<{type:'slot'|'event'|'leave'; id:string; label:string}> = []
+            if (inCurrentMonth) {
+              slots.forEach(s=>evs.push({type:'slot', id:`slot-${s.id}`, label:`${s.batDau}–${s.ketThuc}`}))
+              events.forEach(e=>evs.push({type:'event', id:`ev-${e.id}`, label:e.title}))
+              leaves.forEach(l=>evs.push({type:'leave', id:`leave-${l.id}`, label:'Nghỉ'}))
+            }
+            const visible = evs.slice(0,3)
+            const more = evs.length-visible.length
+
+            return(
+              <button
+                type="button"
+                key={key}
+                onClick={()=>handleDayClick(date,inCurrentMonth)}
+                disabled={!inCurrentMonth}
+                className={`flex flex-col items-stretch text-left border-r [&:nth-child(7n)]:border-r-0 border-b border-gray-200 p-1.5 sm:p-2 min-h-[60px] sm:min-h-[96px] lg:min-h-[112px] overflow-hidden transition-colors ${!inCurrentMonth?'bg-gray-50/70 opacity-35 cursor-default':'cursor-pointer hover:bg-gray-50/80'}${isPast&&inCurrentMonth?' opacity-65':''}${isToday?' bg-red-50/40 ring-1 ring-inset ring-[#a1001f]/25':''}`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  {isToday?<span className="rounded-full bg-[#a1001f] w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center text-[10px] sm:text-xs font-bold text-white">{date.getDate()}</span>
+                  :<span className={`text-xs font-semibold ${inCurrentMonth?'text-gray-800':'text-gray-400'}`}>{date.getDate()}</span>}
+                  {inCurrentMonth && evs.length > 0 && (
+                    <span className="sm:hidden text-[10px] font-semibold text-gray-400">{evs.length}</span>
+                  )}
+                </div>
+
+                {/* Mobile compact dot indicators */}
+                {inCurrentMonth && evs.length > 0 && (
+                  <div className="flex sm:hidden flex-wrap items-center gap-1 mt-auto pt-1">
+                    {slots.length > 0 && <span className="h-2 w-2 rounded-full bg-emerald-500" title="Lịch rảnh" />}
+                    {events.length > 0 && <span className="h-2 w-2 rounded-full bg-blue-500" title="Sự kiện" />}
+                    {leaves.length > 0 && <span className="h-2 w-2 rounded-full bg-amber-500" title="Xin nghỉ" />}
+                  </div>
+                )}
+
+                {/* Tablet & Desktop full badges */}
+                {inCurrentMonth && evs.length > 0 && (
+                  <div className="hidden sm:flex flex-col gap-1 overflow-hidden mt-0.5">
+                    {visible.map(item=> (
+                      <Badge key={item.id} variant={item.type==='slot'?'emerald':item.type==='leave'?'warning':'slate'} size="sm" className="rounded px-1.5 py-0.5 w-full justify-start" title={item.label}>
+                        <span className="text-[11px] font-semibold leading-tight truncate">{item.label}</span>
+                      </Badge>
+                    ))}
+                    {more>0 && (
+                      <div className="rounded px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-semibold leading-tight">
+                        +{more} thêm
+                      </div>
+                    )}
+                  </div>
+                )}
+              </button>
             )
           })}
-        </div>
+          </div>
+          <div className="sm:hidden border-t border-gray-100 bg-gray-50/70 px-3 py-2 text-center text-[11px] text-gray-500">
+            Chạm vào một ngày bất kỳ để xem chi tiết hoạt động hoặc đăng ký lịch.
+          </div>
         </div>
         )}
       </Card>
@@ -776,16 +956,16 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
         const isPast=startOfDay(dayDetailDate)<startOfDay(new Date())
         const statusLabel=(s:string)=>{switch(s){case 'pending_admin':return{text:'Chờ duyệt',cls:'bg-amber-100 text-amber-700'};case 'approved_unassigned':case 'approved_assigned':return{text:'Đã duyệt',cls:'bg-blue-100 text-blue-700'};case 'substitute_confirmed':return{text:'Hoàn tất',cls:'bg-emerald-100 text-emerald-700'};case 'rejected':return{text:'Từ chối',cls:'bg-red-100 text-red-700'};default:return{text:s,cls:'bg-gray-100 text-gray-700'}}}
         return(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center bg-black/40 p-4" onClick={()=>setDayDetailDate(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
-            <div className="flex items-center justify-between rounded-t-2xl bg-[#a1001f] px-5 py-4">
+        <div className="fixed inset-0 z-modal-backdrop-custom flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4" onClick={()=>setDayDetailDate(null)}>
+          <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
+            <div className="flex shrink-0 items-center justify-between rounded-t-2xl bg-[#a1001f] px-4 py-3.5 sm:px-5 sm:py-4">
               <div>
                 <h3 className="text-base font-bold text-white">Hoạt động ngày</h3>
-                <p className="text-xs text-white/80 mt-0.5">{dayDetailDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
+                <p className="text-xs text-white/85 mt-0.5 capitalize">{dayDetailDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
               </div>
-              <button onClick={()=>setDayDetailDate(null)} className="rounded-md p-1 text-white/80 hover:text-white hover:bg-white/10"><X className="h-5 w-5" /></button>
+              <button type="button" onClick={()=>setDayDetailDate(null)} className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
             </div>
-            <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
               {/* Lịch rảnh đã đăng ký */}
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Lịch rảnh đã đăng ký</p>
@@ -915,21 +1095,23 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
 
       {/* Slot Form Modal */}
       {selectedDate&&(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center bg-black/40 p-4" onClick={()=>setSelectedDate(null)}>
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
-            <div className="flex items-center justify-between rounded-t-2xl bg-[#a1001f] px-5 py-4">
+        <div className="fixed inset-0 z-modal-backdrop-custom flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4" onClick={()=>setSelectedDate(null)}>
+          <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
+            <div className="flex shrink-0 items-center justify-between rounded-t-2xl bg-[#a1001f] px-4 py-3.5 sm:px-5 sm:py-4">
               <div>
                 <h3 className="text-base font-bold text-white">{editingSlotId?'Chỉnh sửa lịch rảnh':'Đăng ký lịch rảnh'}</h3>
-                <p className="text-xs text-white/80 mt-0.5">{selectedDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
+                <p className="text-xs text-white/85 mt-0.5 capitalize">{selectedDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
               </div>
-              <button onClick={()=>setSelectedDate(null)} className="rounded-md p-1 text-white/80 hover:text-white hover:bg-white/10"><X className="h-5 w-5" /></button>
+              <button type="button" onClick={()=>setSelectedDate(null)} className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
             </div>
-            <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
-              <div><label className="block text-xs font-semibold text-gray-700 mb-1">Bắt đầu giờ rảnh</label><select value={batDau} onChange={e=>setBatDau(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
-              <div><label className="block text-xs font-semibold text-gray-700 mb-1">Kết thúc giờ rảnh</label><select value={ketThuc} onChange={e=>setKetThuc(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-xs font-semibold text-gray-700 mb-1">Bắt đầu giờ rảnh</label><select value={batDau} onChange={e=>setBatDau(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
+                <div><label className="block text-xs font-semibold text-gray-700 mb-1">Kết thúc giờ rảnh</label><select value={ketThuc} onChange={e=>setKetThuc(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
+              </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-2">Cơ sở ưu tiên</label>
-                <p className="text-[11px] text-gray-400 mb-3">Ưu tiên chọn cơ sở thuận tiện để đảm bảo di chuyển kịp thời giữa các ca dạy liền kề.</p>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Cơ sở ưu tiên</label>
+                <p className="text-[11px] text-gray-500 mb-3">Ưu tiên chọn cơ sở thuận tiện để đảm bảo di chuyển kịp thời giữa các ca dạy liền kề.</p>
                 {centersLoading ? (
                   <p className="text-xs text-gray-400">Đang tải danh sách cơ sở...</p>
                 ) : centers.length === 0 ? (
@@ -939,34 +1121,37 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                   const leftRegion=userRegion&&regions.includes(userRegion)?userRegion:regions[0]
                   const rightRegions=regions.filter(r=>r!==leftRegion)
                   const leftCenters=centers.filter(c=>c.region===leftRegion)
-                  const rightCenters=centers.filter(c=>rightRegions.includes(c.region))
                   const renderCb=(c:CenterOption)=>(
-                    <label key={c.short_code} className="flex items-center gap-2 select-none cursor-pointer">
-                      <input type="checkbox" checked={coSoChon.includes(c.short_code)} onChange={()=>toggleCoSo(c.short_code)} className="h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f] cursor-pointer flex-shrink-0" />
-                      <span className="text-sm text-gray-800">{c.full_name}</span>
+                    <label key={c.short_code} className="flex items-start gap-2.5 select-none cursor-pointer">
+                      <input type="checkbox" checked={coSoChon.includes(c.short_code)} onChange={()=>toggleCoSo(c.short_code)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f] cursor-pointer flex-shrink-0" />
+                      <span className="text-sm text-gray-800 leading-snug">{c.full_name}</span>
                     </label>
                   )
                   return(
-                    <div className="grid grid-cols-2 gap-x-6">
-                      <div className="flex flex-col gap-y-3"><p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">{leftRegion}</p>{leftCenters.map(renderCb)}</div>
-                      <div className="flex flex-col gap-y-3">{rightRegions.map((region,ri)=><div key={region} className={`flex flex-col gap-y-3 ${ri>0?'mt-2':''}`}><p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">{region}</p>{centers.filter(c=>c.region===region).map(renderCb)}</div>)}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-x-6">
+                      <div className="flex flex-col gap-y-2.5"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{leftRegion}</p>{leftCenters.map(renderCb)}</div>
+                      {rightRegions.length > 0 && (
+                        <div className="flex flex-col gap-y-3">{rightRegions.map((region,ri)=><div key={region} className={`flex flex-col gap-y-2.5 ${ri>0?'mt-1':''}`}><p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{region}</p>{centers.filter(c=>c.region===region).map(renderCb)}</div>)}</div>
+                      )}
                     </div>
                   )
                 })()}
               </div>
-              <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                <input type="checkbox" checked={linhHoat} onChange={e=>setLinhHoat(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-blue-500 focus:ring-blue-500 cursor-pointer flex-shrink-0" />
-                <span className="text-sm font-semibold text-gray-700">Linh hoạt</span><span className="text-xs text-gray-400">(Có thể hỗ trợ cơ sở khác nếu cần)</span>
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input type="checkbox" checked={linhHoat} onChange={e=>setLinhHoat(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-500 focus:ring-blue-500 cursor-pointer flex-shrink-0" />
+                <span className="text-sm text-gray-700"><strong className="font-semibold">Linh hoạt</strong> <span className="text-xs text-gray-500">(Có thể hỗ trợ cơ sở khác nếu cần)</span></span>
               </label>
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={lapLich} onChange={e=>setLapLich(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-xs font-semibold text-gray-700">Lặp lịch theo khoảng ngày</span></label>
                 {lapLich&&(
-                  <div className="mt-3 space-y-2">
-                    <div><label className="block text-xs text-gray-600 mb-1">Từ ngày</label><input type="date" value={toDateInputValue(lapTu)} onChange={e=>setLapTu(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none" /></div>
-                    <div><label className="block text-xs text-gray-600 mb-1">Đến ngày</label><input type="date" value={kieuLap==='tuan' ? toDateInputValueFromDate(weeklyEndDate) : toDateInputValue(lapDen)} onChange={e=>setLapDen(e.target.value)} readOnly={kieuLap==='tuan'} disabled={kieuLap==='tuan'} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none disabled:bg-gray-100 disabled:text-gray-500" /></div>
+                  <div className="mt-3 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div><label className="block text-xs text-gray-600 mb-1">Từ ngày</label><input type="date" value={toDateInputValue(lapTu)} onChange={e=>setLapTu(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none" /></div>
+                      <div><label className="block text-xs text-gray-600 mb-1">Đến ngày</label><input type="date" value={kieuLap==='tuan' ? toDateInputValueFromDate(weeklyEndDate) : toDateInputValue(lapDen)} onChange={e=>setLapDen(e.target.value)} readOnly={kieuLap==='tuan'} disabled={kieuLap==='tuan'} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none disabled:bg-gray-100 disabled:text-gray-500" /></div>
+                    </div>
                     <div>
                       <label className="block text-xs text-gray-600 mb-2">Kiểu lặp</label>
-                      <div className="flex gap-4">
+                      <div className="flex flex-wrap gap-4">
                         <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="kieu_lap" value="ngay" checked={kieuLap==='ngay'} onChange={()=>setKieuLap('ngay')} className="h-4 w-4 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-sm text-gray-700">Theo ngày</span></label>
                         <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="kieu_lap" value="tuan" checked={kieuLap==='tuan'} onChange={()=>setKieuLap('tuan')} className="h-4 w-4 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-sm text-gray-700">Theo tuần</span></label>
                       </div>
@@ -980,10 +1165,10 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                           step="1"
                           value={lapSoTuan}
                           onChange={e=>setLapSoTuan(e.target.value)}
-                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none"
+                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none"
                         />
                         {lapTuDate&&Number.parseInt(lapSoTuan,10)>=1&&(
-                          <p className="text-[11px] text-[#a1001f] font-medium mt-1">
+                          <p className="text-[11px] text-[#a1001f] font-medium mt-1.5">
                             Sẽ set {Number.parseInt(lapSoTuan,10)} tuần lặp từ {lapTu} đến {toDateInputValueFromDate(weeklyEndDate)}
                           </p>
                         )}
@@ -997,11 +1182,11 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                   </div>
                 )}
               </div>
-              {formError&&<p className="text-xs text-red-600">{formError}</p>}
+              {formError&&<p className="text-xs font-medium text-red-600">{formError}</p>}
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-gray-200 px-5 py-3">
-              <button onClick={()=>setSelectedDate(null)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Hủy</button>
-              <button onClick={handleSave} disabled={saving} className="rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#870019] disabled:opacity-60">{saving?'Đang lưu...':'Lưu'}</button>
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-4 py-3 sm:px-5 rounded-b-2xl">
+              <button type="button" onClick={()=>setSelectedDate(null)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Hủy</button>
+              <button type="button" onClick={handleSave} disabled={saving} className="rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#870019] disabled:opacity-60">{saving?'Đang lưu...':'Lưu'}</button>
             </div>
           </div>
         </div>

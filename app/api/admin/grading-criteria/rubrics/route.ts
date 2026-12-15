@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
         r.type,
         r.description,
         r.apply_to_all_courses,
+        COALESCE(r.applied_course_lines, '{}'::text[]) AS applied_course_lines,
         r.created_by,
         r.created_at,
         r.updated_at,
@@ -66,6 +67,7 @@ export async function GET(request: NextRequest) {
       type: row.type,
       description: row.description || '',
       applyToAllCourses: Boolean(row.apply_to_all_courses),
+      appliedCourseLines: Array.isArray(row.applied_course_lines) ? row.applied_course_lines : [],
       createdBy: row.created_by,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -110,23 +112,53 @@ export async function POST(request: NextRequest) {
       type = 'course',
       description = '',
       applyToAllCourses = false,
+      appliedCourseLines = [],
       criteria = [],
       courses = [],
     } = body;
 
+    const normalizedCourseLines: string[] = Array.isArray(appliedCourseLines)
+      ? Array.from(
+          new Set(
+            appliedCourseLines
+              .map((line: unknown) => String(line || '').trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+
+    const effectiveApplyToAll = type === 'common' && Boolean(applyToAllCourses);
+    const effectiveCourseLines = type === 'common' && !effectiveApplyToAll ? normalizedCourseLines : [];
+    const effectiveCourses =
+      type === 'common' && (effectiveApplyToAll || effectiveCourseLines.length > 0)
+        ? []
+        : Array.isArray(courses)
+          ? courses
+          : [];
+
     let finalName = (name || '').trim();
     if (!finalName) {
       if (type === 'common') {
-        finalName = 'Tiêu chí chấm điểm chung';
-      } else if (Array.isArray(courses) && courses.length > 0) {
-        finalName = courses.map((c: any) => c.name).slice(0, 3).join(', ') + (courses.length > 3 ? ` (+${courses.length - 3})` : '');
+        finalName =
+          effectiveCourseLines.length > 0
+            ? `Tiêu chí chung - ${effectiveCourseLines.slice(0, 3).join(', ')}${effectiveCourseLines.length > 3 ? ` (+${effectiveCourseLines.length - 3})` : ''}`
+            : 'Tiêu chí chấm điểm chung';
+      } else if (effectiveCourses.length > 0) {
+        finalName = effectiveCourses.map((c: any) => c.name).slice(0, 3).join(', ') + (effectiveCourses.length > 3 ? ` (+${effectiveCourses.length - 3})` : '');
       } else {
         finalName = 'Bộ tiêu chí khóa học';
       }
     }
 
-    if (type !== 'common' && !applyToAllCourses && (!Array.isArray(courses) || courses.length === 0)) {
+    if (type !== 'common' && !effectiveApplyToAll && effectiveCourses.length === 0) {
       return NextResponse.json({ error: 'Vui lòng chọn ít nhất một khóa học áp dụng' }, { status: 400 });
+    }
+
+    if (type === 'common' && !effectiveApplyToAll && effectiveCourseLines.length === 0 && effectiveCourses.length === 0) {
+      return NextResponse.json(
+        { error: 'Vui lòng chọn phạm vi áp dụng (Tất cả khóa học, Bộ môn hoặc Khóa học cụ thể)' },
+        { status: 400 }
+      );
     }
 
     await client.query('BEGIN');
@@ -137,17 +169,17 @@ export async function POST(request: NextRequest) {
       // Cập nhật rubric đã có
       await client.query(
         `UPDATE grading_rubrics 
-         SET name = $1, type = $2, description = $3, apply_to_all_courses = $4, updated_at = CURRENT_TIMESTAMP
-         WHERE id = $5`,
-        [finalName, type, description, Boolean(applyToAllCourses), rubricId]
+         SET name = $1, type = $2, description = $3, apply_to_all_courses = $4, applied_course_lines = $5::text[], updated_at = CURRENT_TIMESTAMP
+         WHERE id = $6`,
+        [finalName, type, description, effectiveApplyToAll, effectiveCourseLines, rubricId]
       );
     } else {
       // Tạo rubric mới
       const insertRes = await client.query(
-        `INSERT INTO grading_rubrics (name, type, description, apply_to_all_courses, created_by)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO grading_rubrics (name, type, description, apply_to_all_courses, applied_course_lines, created_by)
+         VALUES ($1, $2, $3, $4, $5::text[], $6)
          RETURNING id`,
-        [finalName, type, description, Boolean(applyToAllCourses), email]
+        [finalName, type, description, effectiveApplyToAll, effectiveCourseLines, email]
       );
       rubricId = insertRes.rows[0].id;
     }
@@ -176,7 +208,7 @@ export async function POST(request: NextRequest) {
     if (Array.isArray(courses)) {
       await client.query('DELETE FROM grading_rubric_courses WHERE rubric_id = $1', [rubricId]);
 
-      for (const c of courses) {
+      for (const c of effectiveCourses) {
         if (!c?.id) continue;
         await client.query(
           `INSERT INTO grading_rubric_courses (rubric_id, course_id, course_name, course_code)

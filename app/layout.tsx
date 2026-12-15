@@ -38,8 +38,8 @@ export default function RootLayout({
 }>) {
   const showAnalytics = process.env.NODE_ENV === 'production'
   return (
-    <html lang="vi">
-      <body className="bg-background text-foreground antialiased">
+    <html lang="vi" suppressHydrationWarning>
+      <body className="bg-background text-foreground antialiased" suppressHydrationWarning>
         <PwaInstallProvider>
           <ErrorBoundary>
             <StoreProvider>

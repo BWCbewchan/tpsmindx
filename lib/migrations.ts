@@ -4323,46 +4323,6 @@ const migrations: Migration[] = [
     `,
   },
   {
-    name: 'V145_lecture_review_nullable_csv_fields',
-    version: 145,
-    sql: `
-      ALTER TABLE lecture_review_applications
-        ALTER COLUMN teaching_block DROP NOT NULL,
-        ALTER COLUMN material_bucket DROP NOT NULL,
-        ALTER COLUMN material_key DROP NOT NULL,
-        ALTER COLUMN material_file_name DROP NOT NULL,
-        ALTER COLUMN material_file_type DROP NOT NULL,
-        ALTER COLUMN material_file_size DROP NOT NULL,
-        ALTER COLUMN evaluation_score TYPE NUMERIC,
-        ALTER COLUMN theory_score TYPE NUMERIC,
-        ALTER COLUMN final_score TYPE NUMERIC;
-
-      DO $$
-      DECLARE
-        c RECORD;
-      BEGIN
-        FOR c IN
-          SELECT conname
-          FROM pg_constraint
-          WHERE conrelid = 'lecture_review_applications'::regclass
-            AND contype = 'c'
-            AND (
-              pg_get_constraintdef(oid) ILIKE '%material_file_size%'
-              OR pg_get_constraintdef(oid) ILIKE '%teaching_block%'
-            )
-        LOOP
-          EXECUTE format('ALTER TABLE lecture_review_applications DROP CONSTRAINT IF EXISTS %I', c.conname);
-        END LOOP;
-      END $$;
-
-      ALTER TABLE lecture_review_applications
-        ADD CONSTRAINT chk_lra_material_file_size
-          CHECK (material_file_size IS NULL OR (material_file_size > 0 AND material_file_size <= 104857600)),
-        ADD CONSTRAINT chk_lra_teaching_block
-          CHECK (teaching_block IS NULL OR teaching_block IN ('coding', 'art', 'robotics', 'age_4_plus'));
-    `,
-  },
-  {
     name: 'V145_tegl_plus_teaching_tm_screens',
     version: 145,
     sql: `
@@ -4451,8 +4411,56 @@ const migrations: Migration[] = [
     `,
   },
   {
-    name: 'V150_salary_deals_tegl_plus_status',
+    name: 'V149_lecture_review_nullable_csv_fields',
+    version: 149,
+    sql: `
+      ALTER TABLE lecture_review_applications
+        ALTER COLUMN teaching_block DROP NOT NULL,
+        ALTER COLUMN material_bucket DROP NOT NULL,
+        ALTER COLUMN material_key DROP NOT NULL,
+        ALTER COLUMN material_file_name DROP NOT NULL,
+        ALTER COLUMN material_file_type DROP NOT NULL,
+        ALTER COLUMN material_file_size DROP NOT NULL,
+        ALTER COLUMN evaluation_score TYPE NUMERIC,
+        ALTER COLUMN theory_score TYPE NUMERIC,
+        ALTER COLUMN final_score TYPE NUMERIC;
+
+      DO $$
+      DECLARE
+        c RECORD;
+      BEGIN
+        FOR c IN
+          SELECT conname
+          FROM pg_constraint
+          WHERE conrelid = 'lecture_review_applications'::regclass
+            AND contype = 'c'
+            AND (
+              pg_get_constraintdef(oid) ILIKE '%material_file_size%'
+              OR pg_get_constraintdef(oid) ILIKE '%teaching_block%'
+            )
+        LOOP
+          EXECUTE format('ALTER TABLE lecture_review_applications DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END LOOP;
+      END $$;
+
+      ALTER TABLE lecture_review_applications
+        ADD CONSTRAINT chk_lra_material_file_size
+          CHECK (material_file_size IS NULL OR (material_file_size > 0 AND material_file_size <= 104857600)),
+        ADD CONSTRAINT chk_lra_teaching_block
+          CHECK (teaching_block IS NULL OR teaching_block IN ('coding', 'art', 'robotics', 'age_4_plus'));
+    `,
+  },
+  {
+    name: 'V150_grading_rubrics_course_lines',
     version: 150,
+    sql: `
+      ALTER TABLE grading_rubrics
+        ADD COLUMN IF NOT EXISTS applied_course_lines TEXT[] NOT NULL DEFAULT '{}'::text[];
+    `,
+  },
+  {
+    name: 'V151_salary_deals_tegl_plus_status',
+    version: 151,
     sql: `
       ALTER TABLE salary_deals
         DROP CONSTRAINT IF EXISTS salary_deals_status_check;
@@ -4471,8 +4479,8 @@ const migrations: Migration[] = [
     `,
   },
   {
-    name: 'V151_centers_tag_and_management',
-    version: 151,
+    name: 'V152_centers_tag_and_management',
+    version: 152,
     sql: `
       -- Tái sử dụng bảng centers hiện có: chỉ thêm cột tag khu vực
       ALTER TABLE centers
@@ -4609,8 +4617,8 @@ const migrations: Migration[] = [
     `,
   },
   {
-    name: 'V152_sync_leader_tegl_centers',
-    version: 152,
+    name: 'V153_sync_leader_tegl_centers',
+    version: 153,
     sql: `
       -- 1. Sửa các tài khoản gán SAI cơ sở (thay thế hoàn toàn manager_centers cũ)
       -- 1a. Nguyễn Trường Vũ (vunt1@mindx.net.vn - CL): HCM4 gồm Tên Lửa, Tây Thạnh, Lũy Bán Bích (không gồm Trường Chinh)
@@ -4618,7 +4626,7 @@ const migrations: Migration[] = [
       WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'vunt1@mindx.net.vn' LIMIT 1);
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('322TT', '414LBB', '174TL')
       WHERE LOWER(BTRIM(u.email)) = 'vunt1@mindx.net.vn'
@@ -4629,7 +4637,7 @@ const migrations: Migration[] = [
       WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'banghh@mindx.com.vn' LIMIT 1);
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('672A28PVT', '261-263PXL', '01TK', '01TC')
       WHERE LOWER(BTRIM(u.email)) = 'banghh@mindx.com.vn'
@@ -4647,7 +4655,7 @@ const migrations: Migration[] = [
       WHERE user_id = (SELECT id FROM app_users WHERE LOWER(BTRIM(email)) = 'quanlh@mindx.com.vn' LIMIT 1);
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('223NX', '02SH', '99LVV', '120-122PVĐ', 'HCM-NDT')
       WHERE LOWER(BTRIM(u.email)) = 'quanlh@mindx.com.vn'
@@ -4663,7 +4671,7 @@ const migrations: Migration[] = [
       -- 2. Gán cơ sở + thêm teaching_leaders cho các tài khoản CHƯA GÁN CƠ SỞ NÀO
       -- 2a. Huỳnh Minh Nhựt (nhuthm01@mindx.com.vn - RL): HCM3
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('165-167NTT', '490 PTB', '343PNL', '6183/2', '39HTLO', '1564367')
       WHERE LOWER(BTRIM(u.email)) = 'nhuthm01@mindx.com.vn'
@@ -4684,7 +4692,7 @@ const migrations: Migration[] = [
 
       -- 2b. Vũ Trung Đức (ducvt01@mindx.com.vn - CL): HN1 (gồm Vinhomes Riverside)
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB')
       WHERE LOWER(BTRIM(u.email)) = 'ducvt01@mindx.com.vn'
@@ -4705,7 +4713,7 @@ const migrations: Migration[] = [
 
       -- 2c. Vũ Vân Phương (phuongvv@mindx.com.vn - CL): HN2 (gồm Vinhomes Smart City, Ngoại Giao Đoàn, Đông Anh)
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('VHHN', '71NCT', '107NPS', '29T1HDT', 'HN-VHSC', 'HN-CL', 'HN-NGĐ', '22CTC')
       WHERE LOWER(BTRIM(u.email)) = 'phuongvv@mindx.com.vn'
@@ -4747,7 +4755,7 @@ const migrations: Migration[] = [
       ON CONFLICT (user_id, role_code) DO NOTHING;
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('Oceanpark1', '102TP', '22CTC', '25LB')
       WHERE LOWER(BTRIM(u.email)) = 'hunghv@mindx.com.vn'
@@ -4761,7 +4769,7 @@ const migrations: Migration[] = [
       WHERE LOWER(BTRIM(email)) = 'thinhpt@mindx.com.vn';
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.region IN ('TỈNH BẮC', 'TỈNH TRUNG') AND c.status = 'Active'
       WHERE LOWER(BTRIM(u.email)) = 'thinhpt@mindx.com.vn'
@@ -4773,7 +4781,7 @@ const migrations: Migration[] = [
         AND center_id = (SELECT id FROM centers WHERE short_code = 'HN-ONLINE' LIMIT 1);
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN (
         'HCM-VHCP', 'HCM-VHGP', 'BD-TA', '106LD', '40LT1', '45QL62',
@@ -4784,7 +4792,7 @@ const migrations: Migration[] = [
 
       -- 3d. Cao Quang Sơn (soncq@mindx.com.vn - TEGL HCM2, HCM3 + 4 Mini Hub Nam): thêm Nguyễn Duy Trinh, Mizuki, 1564367
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('HCM-NDT', 'HCM-MIZUKI', '1564367')
       WHERE LOWER(BTRIM(u.email)) = 'soncq@mindx.com.vn'
@@ -4797,7 +4805,7 @@ const migrations: Migration[] = [
       WHERE LOWER(BTRIM(email)) = 'nghiatv@mindx.com.vn';
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN (
         'DArt', 'HCM-Online',
@@ -4809,7 +4817,7 @@ const migrations: Migration[] = [
 
       -- 3f. Nguyễn Hồng Hà (hanh@mindx.com.vn - TEGL+ Tỉnh Bắc + Trung)
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.region IN ('TỈNH BẮC', 'TỈNH TRUNG') AND c.status = 'Active'
       WHERE LOWER(BTRIM(u.email)) = 'hanh@mindx.com.vn'
@@ -4822,7 +4830,7 @@ const migrations: Migration[] = [
       WHERE LOWER(BTRIM(email)) = 'thanhnh@mindx.com.vn';
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN (
         '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB',
@@ -4833,7 +4841,7 @@ const migrations: Migration[] = [
 
       -- 3h. Phùng Tiến Thưởng (thuongpt01@mindx.com.vn - RL HN1 & HN2): đồng bộ manager_centers gồm cả MiniBU HN1/HN2
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN (
         '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB',
@@ -4844,7 +4852,7 @@ const migrations: Migration[] = [
 
       -- 3i. Hồ Anh Đức (ducha01@mindx.com.vn - TC HN1): đồng bộ manager_centers gồm cả Vinhomes Riverside
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN (
         '505MK', 'KĐT VP', '10TP', '98NVC', '06NHT', 'HN-VHRS', '176DC', 'Oceanpark1', '102TP', '25LB'
@@ -4859,7 +4867,7 @@ const migrations: Migration[] = [
       WHERE LOWER(BTRIM(email)) = 'thinhng@mindx.com.vn';
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code = 'HCM-NDT'
       WHERE LOWER(BTRIM(u.email)) = 'thinhng@mindx.com.vn'
@@ -4867,7 +4875,7 @@ const migrations: Migration[] = [
 
       -- 3k. Thái Thị Hồng Đào (daotth@mindx.com.vn - AL HCM2 & HCM3): thêm Nguyễn Duy Trinh, 1564367
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('HCM-NDT', '1564367')
       WHERE LOWER(BTRIM(u.email)) = 'daotth@mindx.com.vn'
@@ -4875,14 +4883,14 @@ const migrations: Migration[] = [
 
       -- 3l. Đồng bộ tường minh manager_centers cho các leader HCM1/HCM4/HCM3 khác
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('672A28PVT', '261-263PXL', '01TK', '01QT', '322TT', '414LBB', '174TL', '01TC')
       WHERE LOWER(BTRIM(u.email)) IN ('baotc@mindx.com.vn', 'mydtt01@mindx.com.vn', 'binhttt@mindx.com.vn')
       ON CONFLICT (user_id, center_id) DO NOTHING;
 
       INSERT INTO manager_centers (user_id, center_id, assigned_by_email, assigned_at)
-      SELECT u.id, c.id, 'system-sync-v152', CURRENT_TIMESTAMP
+      SELECT u.id, c.id, 'system-sync-v153', CURRENT_TIMESTAMP
       FROM app_users u
       JOIN centers c ON c.short_code IN ('165-167NTT', '490 PTB', '343PNL', '6183/2', '39HTLO', '1564367')
       WHERE LOWER(BTRIM(u.email)) = 'hoangnh03@mindx.com.vn'
@@ -4891,7 +4899,7 @@ const migrations: Migration[] = [
   },
 ]
 
-migrations.push({ name: 'hr_new_candidates_v153', version: 153, sql: NEW_CANDIDATES_SCHEMA })
+migrations.push({ name: 'hr_new_candidates_v154', version: 154, sql: NEW_CANDIDATES_SCHEMA })
 
 // ========== HÀM CHẠY MIGRATIONS ==========
 

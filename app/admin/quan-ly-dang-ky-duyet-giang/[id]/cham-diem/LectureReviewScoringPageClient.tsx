@@ -11,6 +11,7 @@ import {
   ModalTitle,
 } from '@/components/ui/modal'
 import { PageLayout, PageLayoutContent } from '@/components/ui/page-layout'
+import { Icon } from '@/components/ui/primitives'
 import { toast } from '@/lib/app-toast'
 import { authHeaders } from '@/lib/auth-headers'
 import { useAuth } from '@/lib/auth-context'
@@ -18,6 +19,7 @@ import { formatReviewDateTime } from '@/lib/format-date'
 import {
   LECTURE_REVIEW_CRITERIA,
   LECTURE_REVIEW_MAX_SCORE,
+  LECTURE_REVIEW_PASS_THRESHOLD,
   LECTURE_REVIEW_SECTIONS,
   calculateLectureReviewTotalScore,
   isLectureReviewPassed,
@@ -27,11 +29,13 @@ import { cn } from '@/lib/utils'
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Calendar,
   CheckCircle2,
   ClipboardCheck,
   Eye,
   FileSignature,
+  FileText,
   GraduationCap,
   Loader2,
   Monitor,
@@ -205,6 +209,9 @@ export function LectureReviewScoringPageClient({
   )
   const selectedCount = LECTURE_REVIEW_CRITERIA.length - missingCriteria.length
   const missingCount = missingCriteria.length
+  const progressPercent = Math.round(
+    (selectedCount / LECTURE_REVIEW_CRITERIA.length) * 100,
+  )
 
   // Handle select level
   const handleSelectLevel = (criterionId: number, score: 1 | 2 | 3 | 4 | 5) => {
@@ -231,13 +238,21 @@ export function LectureReviewScoringPageClient({
   }
 
   const scrollToCriterion = (criterionId: number) => {
-    setMissingScoreModalOpen(false)
+    const wasModalOpen = missingScoreModalOpen
+    if (wasModalOpen) {
+      setMissingScoreModalOpen(false)
+    }
     if (typeof document === 'undefined') return
-    setTimeout(() => {
+    const runScroll = () => {
       document
         .getElementById(`criterion-${criterionId}`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 80)
+    }
+    if (wasModalOpen) {
+      setTimeout(runScroll, 80)
+    } else {
+      runScroll()
+    }
   }
 
   // Handle Save
@@ -364,8 +379,9 @@ export function LectureReviewScoringPageClient({
           }
         />
 
-        {/* KHỐI PHIẾU ĐÁNH GIÁ (CHUẨN TOÀN BỘ TRONG 1 THẺ NHƯ CHECKOUT/CREATE) */}
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+        {/* BỐ CỤC 2 CỘT: PHIẾU CHẤM ĐIỂM (TRÁI) + SIDEBAR TIẾN ĐỘ & MA TRẬN TIÊU CHÍ (PHẢI) */}
+        <div className="flex flex-col lg:flex-row items-start gap-6">
+          <section className="w-full min-w-0 flex-1 rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
           {/* HEADER PHIẾU */}
           <div className="border-b border-gray-200 bg-gray-50/70 px-4 py-4 sm:px-6">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#b00020]">
@@ -385,124 +401,8 @@ export function LectureReviewScoringPageClient({
               </div>
             )}
 
-            {/* THÔNG TIN CHUNG */}
-            <div className="grid gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {/* Tên giám khảo */}
-              <div className="space-y-1.5">
-                <FieldLabel>Tên giám khảo</FieldLabel>
-                <div className="relative">
-                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                  <input
-                    value={appData.reviewer_name || '-'}
-                    readOnly
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-3 text-sm font-semibold text-gray-800 outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Hình thức đánh giá */}
-              <div className="space-y-1.5">
-                <FieldLabel required>Hình thức đánh giá</FieldLabel>
-                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hình thức đánh giá">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={format === 'offline'}
-                    onClick={() => setFormat('offline')}
-                    disabled={!appData.canScore}
-                    className={cn(
-                      'flex h-11 items-center justify-center gap-2 rounded-lg border text-sm font-semibold transition shadow-2xs',
-                      format === 'offline'
-                        ? 'border-[#b00020] bg-[#fff5f6] text-[#b00020]'
-                        : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50',
-                      !appData.canScore && 'cursor-not-allowed opacity-80',
-                    )}
-                  >
-                    <School className="h-4 w-4" />
-                    Offline
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={format === 'online'}
-                    onClick={() => setFormat('online')}
-                    disabled={!appData.canScore}
-                    className={cn(
-                      'flex h-11 items-center justify-center gap-2 rounded-lg border text-sm font-semibold transition shadow-2xs',
-                      format === 'online'
-                        ? 'border-[#b00020] bg-[#fff5f6] text-[#b00020]'
-                        : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50',
-                      !appData.canScore && 'cursor-not-allowed opacity-80',
-                    )}
-                  >
-                    <Monitor className="h-4 w-4" />
-                    Online
-                  </button>
-                </div>
-              </div>
-
-              {/* Họ và tên giáo viên */}
-              <div className="space-y-1.5">
-                <FieldLabel>Họ và tên giáo viên</FieldLabel>
-                <div className="relative">
-                  <GraduationCap className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                  <input
-                    value={appData.candidate_name || '-'}
-                    readOnly
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-3 text-sm font-semibold text-gray-800 outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* LMS giáo viên */}
-              <div className="space-y-1.5">
-                <FieldLabel>Mã LMS giáo viên</FieldLabel>
-                <input
-                  value={appData.lms_code || '-'}
-                  readOnly
-                  className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 font-mono text-sm font-bold text-gray-800 outline-none"
-                />
-              </div>
-
-              {/* Ngày đánh giá */}
-              <div className="space-y-1.5">
-                <FieldLabel>Ngày đánh giá</FieldLabel>
-                <div className="relative">
-                  <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                  <input
-                    value={formatDateDisplay(appData.review_date, appData.review_time)}
-                    readOnly
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-3 text-sm font-semibold text-gray-800 outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Thống kê điểm hiện tại */}
-              <div className="space-y-1.5">
-                <FieldLabel>Tổng điểm &amp; Đánh giá</FieldLabel>
-                <div className="flex h-11 items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3.5">
-                  <span className="font-mono text-sm font-bold text-gray-900">
-                    {((totalScore / 125) * 10).toFixed(1)}/10đ{' '}
-                    <span className="text-xs font-normal text-gray-400">
-                      ({totalScore}/{LECTURE_REVIEW_MAX_SCORE}đ)
-                    </span>
-                  </span>
-                  <span
-                    className={cn(
-                      'rounded-md px-2 py-0.5 text-xs font-bold border shadow-2xs',
-                      isPass
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-rose-200 bg-rose-50 text-rose-700',
-                    )}
-                  >
-                    {isPass ? 'Đạt duyệt giảng' : 'Chưa đạt (< 60đ)'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
             {/* CÁC PHẦN TIÊU CHÍ (LEVEL LIST RUBRIC) */}
-            <div className="space-y-6 pt-2">
+            <div className="space-y-6">
               {LECTURE_REVIEW_SECTIONS.map((section) => {
                 const criteriaInSection = LECTURE_REVIEW_CRITERIA.filter(
                   (c) => c.sectionNumber === section.number,
@@ -714,77 +614,274 @@ export function LectureReviewScoringPageClient({
               />
             </div>
           </div>
-
-          {/* FOOTER HÀNH ĐỘNG CỦA PHIẾU (LIỀN MẠCH DƯỚI CÙNG CARD - GIỐNG CHECKOUT/CREATE) */}
-          <div className="flex flex-col-reverse gap-4 border-t border-gray-200 bg-gray-50/80 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/admin/quan-ly-dang-ky-duyet-giang"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 transition"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Quay lại
-              </Link>
-
-              <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 shadow-2xs text-xs">
-                <span className="text-gray-500">Tổng điểm:</span>
-                <span className="font-mono text-sm font-bold text-gray-900">
-                  {totalScore} <span className="text-xs font-normal text-gray-400">/{LECTURE_REVIEW_MAX_SCORE}đ</span>
-                </span>
-                <span
-                  className={cn(
-                    'rounded px-1.5 py-0.5 text-xs font-bold border shadow-2xs',
-                    isPass
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border-rose-200 bg-rose-50 text-rose-700',
-                  )}
-                >
-                  {isPass ? 'Đạt duyệt giảng' : 'Chưa đạt (< 60đ)'}
-                </span>
-              </div>
-
-              <div className="text-xs font-medium text-gray-600">
-                {missingCount === 0 ? (
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Đã chọn đủ 25/25 tiêu chí
-                  </span>
-                ) : (
-                  <span>
-                    Đã chấm <strong className="text-gray-900">{selectedCount}/25</strong> (Còn {missingCount} tiêu chí)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div>
-              {appData.canScore ? (
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#b00020] px-6 text-sm font-bold text-white shadow-sm transition hover:bg-[#90001a] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Đang lưu...
-                    </>
-                  ) : (
-                    <>
-                      <FileSignature className="h-4 w-4" />
-                      Lưu bảng điểm
-                    </>
-                  )}
-                </button>
-              ) : (
-                <div className="inline-flex h-11 items-center gap-2 rounded-lg bg-slate-100 border border-slate-200 px-4 text-xs font-bold text-slate-600 shadow-2xs">
-                  <Eye className="h-4 w-4 text-slate-500" />
-                  Chế độ chỉ xem điểm
-                </div>
-              )}
-            </div>
-          </div>
         </section>
+
+          {/* SIDEBAR TIẾN ĐỘ & MA TRẬN TIÊU CHÍ (BÊN PHẢI) */}
+          <aside className="w-full lg:w-72 shrink-0 lg:sticky lg:top-4">
+            <div className="lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto hide-scrollbar space-y-3 pb-1">
+              {/* Card 1: Thông tin ứng viên / phiếu */}
+              <div className="bg-white rounded-lg shadow-sm border border-neutral-200 p-4">
+                <h2 className="text-base font-bold text-neutral-900 mb-1.5 leading-snug line-clamp-2">
+                  Ứng viên: {appData.candidate_name}
+                </h2>
+                <p className="text-sm text-neutral-600 flex items-start gap-1.5 leading-snug">
+                  <Icon icon={GraduationCap} size="xs" className="mt-1 shrink-0" />
+                  <span>Mã LMS: {appData.lms_code || '-'}</span>
+                </p>
+                {appData.reviewer_name && (
+                  <p className="mt-1 text-sm text-neutral-500 flex items-start gap-1.5 leading-snug">
+                    <Icon icon={User} size="xs" className="mt-1 shrink-0" />
+                    <span>Giám khảo: {appData.reviewer_name}</span>
+                  </p>
+                )}
+                <p className="mt-1 text-sm text-neutral-500 flex items-start gap-1.5 leading-snug">
+                  <Icon icon={Calendar} size="xs" className="mt-1 shrink-0" />
+                  <span>
+                    Ngày đánh giá: {formatDateDisplay(appData.review_date, appData.review_time)}
+                  </span>
+                </p>
+
+                <div className="mt-2.5 pt-2.5 border-t border-neutral-100 space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-600">
+                    Hình thức đánh giá<span className="ml-1 text-primary">*</span>
+                  </p>
+                  <div
+                    className="grid grid-cols-2 gap-2"
+                    role="radiogroup"
+                    aria-label="Hình thức đánh giá"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={format === 'offline'}
+                      onClick={() => setFormat('offline')}
+                      disabled={!appData.canScore}
+                      className={cn(
+                        'flex h-8 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition shadow-2xs cursor-pointer',
+                        format === 'offline'
+                          ? 'border-primary bg-rose-50 text-primary'
+                          : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50',
+                        !appData.canScore && 'cursor-not-allowed opacity-80',
+                      )}
+                    >
+                      <Icon icon={School} size="xs" />
+                      Offline
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={format === 'online'}
+                      onClick={() => setFormat('online')}
+                      disabled={!appData.canScore}
+                      className={cn(
+                        'flex h-8 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition shadow-2xs cursor-pointer',
+                        format === 'online'
+                          ? 'border-primary bg-rose-50 text-primary'
+                          : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50',
+                        !appData.canScore && 'cursor-not-allowed opacity-80',
+                      )}
+                    >
+                      <Icon icon={Monitor} size="xs" />
+                      Online
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: Tiến độ & Ma trận tiêu chí */}
+              <div className="bg-white rounded-lg shadow-sm border border-neutral-200 p-3">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-semibold text-neutral-700">
+                    Tiến độ
+                  </span>
+                  <span className="text-base font-bold text-primary">
+                    {progressPercent}%
+                  </span>
+                </div>
+                <div className="w-full bg-neutral-200 rounded-full h-1.5 mb-1.5">
+                  <div
+                    className="bg-primary h-1.5 rounded-full transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-neutral-600 text-center">
+                  {selectedCount}/{LECTURE_REVIEW_CRITERIA.length} tiêu chí đã chấm
+                </p>
+
+                <div className="mt-3 pt-3 border-t border-neutral-100">
+                  <p className="text-[10px] font-semibold text-neutral-500 mb-1.5 uppercase tracking-wide">
+                    Ma trận tiêu chí
+                  </p>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {LECTURE_REVIEW_CRITERIA.map((criterion) => {
+                      const sc = Number(answers[criterion.id]?.score)
+                      const isAnswered =
+                        Number.isFinite(sc) && sc >= 1 && sc <= 5
+                      const isMissingAfterSubmit =
+                        showValidationErrors && !isAnswered
+
+                      return (
+                        <button
+                          key={criterion.id}
+                          type="button"
+                          onClick={() => scrollToCriterion(criterion.id)}
+                          className={cn(
+                            'flex items-center justify-center text-[10px] font-bold h-[22px] rounded transition-all duration-200 cursor-pointer',
+                            isAnswered
+                              ? 'bg-primary text-primary-foreground shadow-sm ring-1 ring-mindx-red-dark'
+                              : isMissingAfterSubmit
+                                ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-300 hover:bg-rose-100'
+                                : 'bg-neutral-100 text-neutral-500 hover:bg-neutral-200',
+                          )}
+                          title={`#${criterion.id} ${criterion.name}: ${
+                            isAnswered ? `Mức ${sc} (${sc}đ)` : 'Chưa chấm'
+                          }`}
+                          aria-label={`Đi tới tiêu chí #${criterion.id}`}
+                        >
+                          {criterion.id}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 3: Thông tin đánh giá */}
+              <div className="bg-white rounded-lg shadow-sm border border-neutral-200 p-4">
+                <h3 className="text-xs font-semibold text-neutral-700 mb-3">
+                  Thông tin đánh giá
+                </h3>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 bg-rose-50 rounded-lg flex items-center justify-center shrink-0">
+                      <Icon icon={FileText} size="sm" className="text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-neutral-500">Số tiêu chí</p>
+                      <p className="text-base font-bold text-neutral-900">
+                        {LECTURE_REVIEW_CRITERIA.length}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 bg-rose-50 rounded-lg flex items-center justify-center shrink-0">
+                      <Icon icon={Award} size="sm" className="text-rose-700" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-neutral-500">
+                        Tổng điểm hiện tại
+                      </p>
+                      <p className="text-base font-bold text-neutral-900">
+                        {((totalScore / LECTURE_REVIEW_MAX_SCORE) * 10).toFixed(1)}/10đ{' '}
+                        <span className="text-xs font-normal text-neutral-500">
+                          ({totalScore}/{LECTURE_REVIEW_MAX_SCORE}đ)
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 bg-rose-50 rounded-lg flex items-center justify-center shrink-0">
+                      <Icon
+                        icon={CheckCircle2}
+                        size="sm"
+                        className="text-rose-800"
+                      />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-neutral-500">
+                        Điểm đạt yêu cầu
+                      </p>
+                      <p className="text-base font-bold text-neutral-900">
+                        ≥ {LECTURE_REVIEW_PASS_THRESHOLD}/{LECTURE_REVIEW_MAX_SCORE}đ{' '}
+                        <span
+                          className={cn(
+                            'text-xs font-semibold',
+                            isPass ? 'text-emerald-700' : 'text-rose-700',
+                          )}
+                        >
+                          ({isPass ? 'Đạt' : 'Chưa đạt'})
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 4: Cảnh báo & Nút thao tác */}
+              <div className="space-y-2.5">
+                {missingCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (missingCriteria[0]) {
+                        scrollToCriterion(missingCriteria[0].id)
+                      }
+                    }}
+                    className="w-full text-left bg-amber-50 border-2 border-amber-300 rounded-lg p-3 hover:bg-amber-100/70 transition cursor-pointer"
+                  >
+                    <div className="flex items-start gap-2 text-amber-700">
+                      <Icon
+                        icon={AlertCircle}
+                        size="sm"
+                        className="mt-0.5 text-amber-700"
+                      />
+                      <span className="text-xs font-medium">
+                        Còn {missingCount} tiêu chí chưa chấm
+                      </span>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                    <div className="flex items-center gap-2 text-emerald-700">
+                      <Icon
+                        icon={CheckCircle2}
+                        size="sm"
+                        className="text-emerald-700"
+                      />
+                      <span className="text-xs font-semibold">
+                        Đã chấm đủ {LECTURE_REVIEW_CRITERIA.length}/
+                        {LECTURE_REVIEW_CRITERIA.length} tiêu chí
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {appData.canScore ? (
+                  <Button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSave}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 font-semibold shadow-md h-auto bg-primary text-primary-foreground hover:bg-mindx-red-dark"
+                  >
+                    <Icon
+                      icon={isSaving ? Loader2 : FileSignature}
+                      size="sm"
+                      className={isSaving ? 'animate-spin' : undefined}
+                    />
+                    {isSaving ? 'Đang lưu...' : 'Lưu bảng điểm'}
+                  </Button>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 rounded-lg bg-neutral-100 border border-neutral-200 px-4 py-2.5 text-xs font-bold text-neutral-600">
+                    <Icon icon={Eye} size="sm" className="text-neutral-500" />
+                    <span>Chế độ chỉ xem điểm</span>
+                  </div>
+                )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push('/admin/quan-ly-dang-ky-duyet-giang')}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 font-medium text-neutral-700 h-auto border-neutral-300 hover:bg-neutral-50"
+                >
+                  <Icon icon={ArrowLeft} size="sm" />
+                  Quay lại danh sách
+                </Button>
+              </div>
+            </div>
+          </aside>
+        </div>
 
         <Modal
           open={missingScoreModalOpen}

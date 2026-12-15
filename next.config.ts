@@ -116,6 +116,9 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: "512mb",
   },
   serverExternalPackages: ['ffprobe-static'],
+  outputFileTracingIncludes: {
+    '/api/hr/new-candidates/*/email': ['./public/email/mindx-logo-ai-transparent.png'],
+  },
 
   images: {
     localPatterns: [

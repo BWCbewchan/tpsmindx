@@ -14,7 +14,11 @@ import { useUploadVideo } from '@/components/UploadVideoContext';
 import { toast } from '@/lib/app-toast';
 import { authHeaders } from '@/lib/auth-headers';
 import { useAuth } from '@/lib/auth-context';
-import { ONBOARDING_VIDEO_STAGE_TABS, type OnboardingVideoStage, type OnboardingVideoStageFilter } from '@/lib/onboarding-video-stages';
+import {
+  DEFAULT_ONBOARDING_VIDEO_STAGE,
+  ONBOARDING_VIDEO_STAGE_TABS,
+  type OnboardingVideoStage,
+} from '@/lib/onboarding-video-stages';
 import { setVideo } from '@/lib/redux/features/trainingSlice';
 import { useAppDispatch } from '@/lib/redux/hooks';
 import {
@@ -53,7 +57,7 @@ interface OnboardingVideo {
   viewers: number;
   created_at: string;
   original_filename?: string | null;
-  onboarding_stage: Exclude<OnboardingVideoStageFilter, 'all'>;
+  onboarding_stage: OnboardingVideoStage;
 }
 
 type VideoTab = 'active' | 'draft' | 'inactive';
@@ -86,7 +90,7 @@ type AssignmentLink = {
   time_limit_minutes?: number | null;
   video_id?: number | string | null;
   question_count?: number;
-  training_stage?: Exclude<OnboardingVideoStageFilter, 'all'> | null;
+  training_stage?: OnboardingVideoStage | null;
 };
 
 const emptyForm: EditForm = {
@@ -114,7 +118,7 @@ export default function OnboardingVideosPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useQueryState<string>('search', '');
   const [tab, setTab] = useQueryState<VideoTab>('tab', 'active', { values: ["active","draft","inactive"], history: 'push' });
-  const [stageFilter, setStageFilter] = useQueryState<OnboardingVideoStageFilter>('stage', 'all', { values: ONBOARDING_VIDEO_STAGE_TABS.map((stage) => stage.id), history: 'push' });
+  const [stageFilter, setStageFilter] = useQueryState<OnboardingVideoStage>('stage', DEFAULT_ONBOARDING_VIDEO_STAGE, { values: ONBOARDING_VIDEO_STAGE_TABS.map((stage) => stage.id), history: 'push' });
   const [editingVideo, setEditingVideo] = useState<OnboardingVideo | null>(null);
   const [form, setForm] = useState<EditForm>(emptyForm);
   const [setupTab, setSetupTab] = useState<SetupTab>('info');
@@ -185,9 +189,10 @@ export default function OnboardingVideosPage() {
     return () => window.removeEventListener('onboardingVideoUploaded', handleUploadDone);
   }, [fetchVideos]);
 
-  const groupVideos = useMemo(() => stageFilter === 'all'
-    ? videos
-    : videos.filter((video) => video.onboarding_stage === stageFilter), [stageFilter, videos]);
+  const groupVideos = useMemo(
+    () => videos.filter((video) => video.onboarding_stage === stageFilter),
+    [stageFilter, videos],
+  );
 
   const filteredVideos = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
@@ -225,21 +230,12 @@ export default function OnboardingVideosPage() {
   }, [groupVideos]);
 
   const openUpload = () => {
-    if (stageFilter === 'all') {
-      toast.error('Vui lòng chọn nhóm video trước khi tải lên.');
-      return;
-    }
     fileInputRef.current?.click();
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (stageFilter === 'all') {
-      toast.error('Vui lòng chọn nhóm video trước khi tải lên.');
-      event.target.value = '';
-      return;
-    }
 
     await startUpload(file, {
       saveEndpoint: '/api/hr/onboarding/videos',
@@ -706,7 +702,6 @@ export default function OnboardingVideosPage() {
             </button>
           ))}
         </div>
-        {stageFilter === 'all' && <p className="px-4 pt-3 text-sm text-muted-foreground">Chọn một nhóm ở trên trước khi tải video mới.</p>}
         <Tabs
           tabs={[
             { id: 'active', label: 'Video đã giao', count: tabCounts.active },
@@ -911,7 +906,7 @@ export default function OnboardingVideosPage() {
                       <label className="block md:col-span-2">
                         <span className="mb-1.5 block text-sm font-semibold text-foreground">Nhóm video</span>
                         <select value={form.onboarding_stage} disabled={editingVideo.status !== 'draft'} onChange={(event) => setForm((prev) => ({ ...prev, onboarding_stage: event.target.value as OnboardingVideoStage }))} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm disabled:opacity-60">
-                          {ONBOARDING_VIDEO_STAGE_TABS.filter((stage) => stage.id !== 'all').map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+                          {ONBOARDING_VIDEO_STAGE_TABS.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
                         </select>
                         {editingVideo.status !== 'draft' && <span className="mt-1 block text-xs text-muted-foreground">Chỉ video nháp mới có thể chuyển nhóm.</span>}
                       </label>

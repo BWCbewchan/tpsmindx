@@ -214,14 +214,16 @@ export async function POST(request: NextRequest) {
             const display_name = String(row.display_name ?? '').trim() || full_name;
             const regionRaw = row.region != null ? String(row.region).trim() : '';
             const region = regionRaw ? regionRaw : null;
+            const tagRaw = row.tag != null ? String(row.tag).trim() : '';
+            const tag = tagRaw ? tagRaw : null;
             const emailRaw = row.email != null ? String(row.email).trim() : '';
             const email = emailRaw ? emailRaw : null;
             const status = String(row.status ?? 'Active').trim() || 'Active';
             try {
                 await pool.query(
-                    `INSERT INTO centers (full_name, short_code, display_name, region, email, status)
-                     VALUES ($1, $2, $3, $4, $5, $6)`,
-                    [full_name, short_code, display_name, region, email, status],
+                    `INSERT INTO centers (full_name, short_code, display_name, region, tag, email, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                    [full_name, short_code, display_name, region, tag, email, status],
                 );
             } catch (e: unknown) {
                 const err = e as { code?: string };

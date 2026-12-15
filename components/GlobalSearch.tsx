@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, Mail, ClipboardCheck } from 'lucide-react'
+import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, Mail, ClipboardCheck, Building2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { checkHrefPermission } from '@/lib/menu-permissions'
 import { indexNavigationItems, type SearchItem, type SearchNavigationItem } from '@/lib/navigation-search'
@@ -54,6 +54,7 @@ const adminSearchItems: SearchItem[] = [
   { label: 'Giáo trình chuyên môn', href: '/admin/giao-trinh-chuyen-mon', icon: BookOpen, group: 'Tài liệu nội bộ' },
   { label: 'Quản lý giáo trình', href: '/admin/quan-ly-tai-lieu-giang-day', icon: BookOpen, group: 'Tài liệu nội bộ' },
   { label: 'Quản lý tài khoản', href: '/admin/user-management', icon: Users, group: 'Cấu hình hệ thống' },
+  { label: 'Quản lý cơ sở', href: '/admin/quan-ly-co-so', icon: Building2, group: 'Cấu hình hệ thống', keywords: ['co so', 'center', 'campus', 'chi nhanh', 'tag', 'khu vuc'] },
   { label: 'Quản lý bé Mai', href: '/admin/quan-ly-be-mai', icon: Settings, group: 'Cấu hình hệ thống', keywords: ['mascot', 'outfit', 'trang phục', 'be mai'] },
   { label: 'Feedback Manager', href: '/admin/feedback', icon: FileText, group: 'Cấu hình hệ thống' },
   { label: 'Feedback Datasource Manager', href: '/admin/feedback?source=datasource', icon: FileText, group: 'Cấu hình hệ thống' },

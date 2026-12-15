@@ -2,8 +2,9 @@ import nodemailer from 'nodemailer'
 import { canSafelyFailoverEmail } from '@/lib/email-delivery-policy'
 import { classifyEmailError } from '@/lib/email-monitoring'
 
-import { ensureEmailLogoInHtml, prepareEmailForSend } from '@/lib/email-branding'
+import { ensureEmailLogoInHtml, prepareEmailForSend, type EmailLogoVariant } from '@/lib/email-branding'
 import {
+  getActiveEmailSenderAccountByEmail,
   getActiveEmailSenderAccountByDisplayName,
   getEmailAccountConfigurationSummary,
   getEmailSenderAccount,
@@ -28,6 +29,8 @@ export interface MailPayload {
   metadata?: Record<string, unknown>
   senderAccountId?: number
   senderAccountDisplayName?: string
+  senderAccountEmail?: string
+  logoVariant?: EmailLogoVariant
 }
 
 export interface MailSendResult {
@@ -111,14 +114,19 @@ async function sendMailAttempt(payload: MailPayload, excludedIds: number[]): Pro
     metadata,
     senderAccountId,
     senderAccountDisplayName,
+    senderAccountEmail,
+    logoVariant,
     ...mailOptions
   } = payload
   const explicitSenderDisplayName = senderAccountDisplayName?.trim()
-  const hasExplicitSender = Boolean(senderAccountId || explicitSenderDisplayName)
+  const explicitSenderEmail = senderAccountEmail?.trim()
+  const hasExplicitSender = Boolean(senderAccountId || explicitSenderDisplayName || explicitSenderEmail)
 
   let account: ResolvedEmailSenderAccount | null = null
   try {
-    if (senderAccountId) {
+    if (explicitSenderEmail) {
+      account = await getActiveEmailSenderAccountByEmail(explicitSenderEmail)
+    } else if (senderAccountId) {
       account = await getEmailSenderAccount(senderAccountId)
     } else if (explicitSenderDisplayName) {
       account = await getActiveEmailSenderAccountByDisplayName(
@@ -173,7 +181,7 @@ async function sendMailAttempt(payload: MailPayload, excludedIds: number[]): Pro
   const transport = createAccountTransporter(account)
   try {
     const html = ensureEmailLogoInHtml(mailOptions.html)
-    const { html: preparedHtml, attachments } = prepareEmailForSend(html)
+    const { html: preparedHtml, attachments } = prepareEmailForSend(html, logoVariant)
     const info = await transport.sendMail({
       from: `"${account.displayName}" <${account.email}>`,
       ...mailOptions,

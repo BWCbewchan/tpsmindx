@@ -9,7 +9,8 @@ import { authHeaders } from '@/lib/auth-headers'
 import { formatDate, parseVietnameseDate } from '@/lib/format-date'
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Trash2, X, CalendarPlus, FileText, Clock, MapPin } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 const WEEKDAY_LABELS = ['T2','T3','T4','T5','T6','T7','CN']
 const HOUR_OPTIONS = Array.from({length:15},(_,i)=>`${String(i+7).padStart(2,'0')}:00`)
@@ -113,6 +114,8 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   const [lichRanhByDate,setLichRanhByDate]=useState<LichRanhByDate>({})
   const [selectedDate,setSelectedDate]=useState<Date|null>(null)
   const [dayDetailDate,setDayDetailDate]=useState<Date|null>(null)
+  const dayDetailBodyRef=useRef<HTMLDivElement|null>(null)
+  const slotFormBodyRef=useRef<HTMLDivElement|null>(null)
   const [selectedWeekDateKeys,setSelectedWeekDateKeys]=useState<string[]>([])
   const [leaveByDate,setLeaveByDate]=useState<LeaveByDate>({})
   const [centers,setCenters]=useState<CenterOption[]>([])
@@ -337,6 +340,15 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   }
 
   useEffect(()=>{
+    if(!selectedDate&&!dayDetailDate) return
+    const prevOverflow=document.body.style.overflow
+    document.body.style.overflow='hidden'
+    if(dayDetailDate&&dayDetailBodyRef.current){
+      dayDetailBodyRef.current.scrollTop=0
+    }
+    if(selectedDate&&slotFormBodyRef.current){
+      slotFormBodyRef.current.scrollTop=0
+    }
     const onKeyDown=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){
         if(selectedDate) setSelectedDate(null)
@@ -344,7 +356,10 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
       }
     }
     window.addEventListener('keydown',onKeyDown)
-    return ()=>window.removeEventListener('keydown',onKeyDown)
+    return ()=>{
+      document.body.style.overflow=prevOverflow
+      window.removeEventListener('keydown',onKeyDown)
+    }
   },[selectedDate,dayDetailDate])
 
   const openForm=(date:Date)=>{
@@ -948,7 +963,7 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
       </Card>
 
       {/* Day Detail Modal */}
-      {dayDetailDate&&(()=>{
+      {typeof document!=='undefined'&&dayDetailDate&&createPortal((()=>{
         const key=formatDateKey(dayDetailDate)
         const daySlots=lichRanhByDate[key]||[]
         const dayLeaves=leaveByDate[key]||[]
@@ -956,36 +971,36 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
         const isPast=startOfDay(dayDetailDate)<startOfDay(new Date())
         const statusLabel=(s:string)=>{switch(s){case 'pending_admin':return{text:'Chờ duyệt',cls:'bg-amber-100 text-amber-700'};case 'approved_unassigned':case 'approved_assigned':return{text:'Đã duyệt',cls:'bg-blue-100 text-blue-700'};case 'substitute_confirmed':return{text:'Hoàn tất',cls:'bg-emerald-100 text-emerald-700'};case 'rejected':return{text:'Từ chối',cls:'bg-red-100 text-red-700'};default:return{text:s,cls:'bg-gray-100 text-gray-700'}}}
         return(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4" onClick={()=>setDayDetailDate(null)}>
-          <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
-            <div className="flex shrink-0 items-center justify-between rounded-t-2xl bg-[#a1001f] px-4 py-3.5 sm:px-5 sm:py-4">
-              <div>
-                <h3 className="text-base font-bold text-white">Hoạt động ngày</h3>
+        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden bg-black/45 backdrop-blur-[2px] p-2.5 sm:p-4" onClick={()=>setDayDetailDate(null)}>
+          <div className="flex max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="flex shrink-0 items-center justify-between bg-[#a1001f] px-4 py-3 sm:px-5 sm:py-4">
+              <div className="min-w-0 pr-3">
+                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">Hoạt động ngày</h3>
                 <p className="text-xs text-white/85 mt-0.5 capitalize">{dayDetailDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
               </div>
-              <button type="button" onClick={()=>setDayDetailDate(null)} className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
+              <button type="button" onClick={()=>setDayDetailDate(null)} className="shrink-0 rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+            <div ref={dayDetailBodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4 space-y-3 sm:space-y-4">
               {/* Lịch rảnh đã đăng ký */}
               <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Lịch rảnh đã đăng ký</p>
+                <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-gray-400 mb-1.5 sm:mb-2">Lịch rảnh đã đăng ký</p>
                 {daySlots.length===0?(
-                  <p className="text-sm text-gray-400 italic">Chưa đăng ký lịch rảnh ngày này.</p>
+                  <p className="text-xs sm:text-sm text-gray-400 italic">Chưa đăng ký lịch rảnh ngày này.</p>
                 ):(
                   <div className="space-y-2">
                     {daySlots.map(slot=>(
-                      <div key={slot.id} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3">
-                        <div className="rounded-lg bg-[#a1001f]/10 p-2"><Clock className="h-4 w-4 text-[#a1001f]" /></div>
+                      <div key={slot.id} className="flex items-center gap-2.5 sm:gap-3 rounded-xl border border-gray-200 bg-gray-50 p-2.5 sm:p-3">
+                        <div className="shrink-0 rounded-lg bg-[#a1001f]/10 p-1.5 sm:p-2"><Clock className="h-4 w-4 text-[#a1001f]" /></div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-gray-900">{slot.batDau} – {slot.ketThuc}</p>
-                          {slot.coSo.length>0&&<p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><MapPin className="h-3 w-3" />{slot.coSo.join(', ')}</p>}
+                          <p className="text-[13px] sm:text-sm font-bold text-gray-900">{slot.batDau} – {slot.ketThuc}</p>
+                          {slot.coSo.length>0&&<p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><MapPin className="h-3 w-3 shrink-0" /><span className="break-words">{slot.coSo.join(', ')}</span></p>}
                           {slot.linhHoat&&<span className="inline-block mt-1 text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">Linh hoạt</span>}
                           {(slot.source==='teaching_monthly'||slot.source==='teaching_weekly')&&<span className="ml-1 inline-block mt-1 text-[10px] font-semibold text-[#a1001f] bg-red-50 px-1.5 py-0.5 rounded">Lịch Team Teaching</span>}
                         </div>
                         {!isPast&&!slot.sourceScheduleId&&(
-                          <div className="flex gap-1">
-                            <button onClick={()=>{setDayDetailDate(null);openEditForm(slot)}} className="rounded-lg p-2 text-gray-500 hover:bg-[#a1001f]/10 hover:text-[#a1001f] transition-colors" title="Chỉnh sửa"><Pencil className="h-4 w-4" /></button>
-                            <button onClick={()=>{handleDeleteSlot(slot.id,slot.date)}} className="rounded-lg p-2 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors" title="Xóa"><Trash2 className="h-4 w-4" /></button>
+                          <div className="flex shrink-0 gap-1">
+                            <button onClick={()=>{setDayDetailDate(null);openEditForm(slot)}} className="rounded-lg p-1.5 sm:p-2 text-gray-500 hover:bg-[#a1001f]/10 hover:text-[#a1001f] transition-colors" title="Chỉnh sửa"><Pencil className="h-4 w-4" /></button>
+                            <button onClick={()=>{handleDeleteSlot(slot.id,slot.date)}} className="rounded-lg p-1.5 sm:p-2 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors" title="Xóa"><Trash2 className="h-4 w-4" /></button>
                           </div>
                         )}
                       </div>
@@ -996,18 +1011,18 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
               {/* Đơn xin nghỉ */}
               {dayLeaves.length>0&&(
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Đơn xin nghỉ</p>
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-gray-400 mb-1.5 sm:mb-2">Đơn xin nghỉ</p>
                   <div className="space-y-2">
                     {dayLeaves.map(lv=>{
                       const st=statusLabel(lv.status)
                       return(
-                        <div key={lv.id} className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                        <div key={lv.id} className="rounded-xl border border-amber-200 bg-amber-50/50 p-2.5 sm:p-3">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-gray-900">Mã lớp: {lv.class_code||'—'}</p>
-                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${st.cls}`}>{st.text}</span>
+                            <p className="text-[13px] sm:text-sm font-semibold text-gray-900">Mã lớp: {lv.class_code||'—'}</p>
+                            <span className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full ${st.cls}`}>{st.text}</span>
                           </div>
                           {lv.campus&&<p className="text-xs text-gray-500 mt-1">Cơ sở: {lv.campus}</p>}
-                          {lv.reason&&<p className="text-xs text-gray-500 mt-0.5 line-clamp-2">Lý do: {lv.reason}</p>}
+                          {lv.reason&&<p className="text-xs text-gray-500 mt-0.5 break-words">Lý do: {lv.reason}</p>}
                         </div>
                       )
                     })}
@@ -1016,9 +1031,9 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
               )}
               {/* Sự kiện trong ngày */}
               <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Sự kiện trong ngày</p>
+                <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-gray-400 mb-1.5 sm:mb-2">Sự kiện trong ngày</p>
                 {dayEvents.length===0?(
-                  <p className="text-sm text-gray-400 italic">Không có sự kiện nào trong ngày này.</p>
+                  <p className="text-xs sm:text-sm text-gray-400 italic">Không có sự kiện nào trong ngày này.</p>
                 ):(
                   <div className="space-y-2">
                     {dayEvents.map(ev=>{
@@ -1026,12 +1041,12 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                       const end = new Date(ev.end_at)
                       const timeLabel = `${String(start.getHours()).padStart(2,'0')}:${String(start.getMinutes()).padStart(2,'0')} - ${String(end.getHours()).padStart(2,'0')}:${String(end.getMinutes()).padStart(2,'0')}`
                       return(
-                        <div key={ev.id} className="rounded-xl border border-blue-200 bg-blue-50/50 p-3">
-                          <div className="flex items-start gap-3">
-                            <div className="rounded-lg bg-blue-100 p-2"><CalendarDays className="h-4 w-4 text-blue-700" /></div>
+                        <div key={ev.id} className="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 sm:p-3">
+                          <div className="flex items-start gap-2.5 sm:gap-3">
+                            <div className="shrink-0 rounded-lg bg-blue-100 p-1.5 sm:p-2"><CalendarDays className="h-4 w-4 text-blue-700" /></div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-sm font-semibold text-gray-900 line-clamp-2">{ev.title}</p>
-                              <p className="text-xs text-gray-600 mt-0.5">{timeLabel}</p>
+                              <p className="text-[13px] sm:text-sm font-semibold text-gray-900 break-words leading-snug">{ev.title}</p>
+                              <p className="text-xs text-gray-600 mt-1">{timeLabel}</p>
                               {String(ev.event_type || '').toLowerCase() === 'teaching_review' && (
                                 <div className="mt-2 space-y-1.5 text-xs text-gray-700">
                                   <p>
@@ -1074,37 +1089,37 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                   </div>
                 )}
               </div>
-              {/* Actions */}
-              {!isPast&&(
-                <div className="border-t border-gray-200 pt-4 space-y-2">
-                  <button onClick={()=>{setDayDetailDate(null);openForm(dayDetailDate)}} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 p-3 text-left hover:bg-[#a1001f]/5 hover:border-[#a1001f]/30 transition-colors group">
-                    <div className="rounded-lg bg-[#a1001f]/10 p-2"><CalendarPlus className="h-4 w-4 text-[#a1001f]" /></div>
-                    <div><p className="text-sm font-semibold text-gray-900 group-hover:text-[#a1001f]">Đăng ký lịch rảnh</p></div>
-                  </button>
-                  <button onClick={()=>{const dateStr=key;setDayDetailDate(null);onOpenLeaveRequest?.(dateStr)}} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 p-3 text-left hover:bg-amber-50 hover:border-amber-300 transition-colors group">
-                    <div className="rounded-lg bg-amber-100 p-2"><FileText className="h-4 w-4 text-amber-600" /></div>
-                    <div><p className="text-sm font-semibold text-gray-900 group-hover:text-amber-700">Tạo đơn xin nghỉ</p></div>
-                  </button>
-                </div>
-              )}
             </div>
+            {/* Pinned Quick Actions Footer */}
+            {!isPast&&(
+              <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-gray-200 bg-gray-50/80 px-3 py-2.5 sm:px-5 sm:py-3">
+                <button type="button" onClick={()=>{setDayDetailDate(null);openForm(dayDetailDate)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-[#a1001f]/5 hover:border-[#a1001f]/30 transition-colors group">
+                  <CalendarPlus className="h-4 w-4 shrink-0 text-[#a1001f]" />
+                  <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-[#a1001f] leading-tight text-center">Đăng ký lịch rảnh</span>
+                </button>
+                <button type="button" onClick={()=>{const dateStr=key;setDayDetailDate(null);onOpenLeaveRequest?.(dateStr)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-amber-50 hover:border-amber-300 transition-colors group">
+                  <FileText className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-amber-700 leading-tight text-center">Tạo đơn xin nghỉ</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
         )
-      })()}
+      })(), document.body)}
 
       {/* Slot Form Modal */}
-      {selectedDate&&(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4" onClick={()=>setSelectedDate(null)}>
-          <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
-            <div className="flex shrink-0 items-center justify-between rounded-t-2xl bg-[#a1001f] px-4 py-3.5 sm:px-5 sm:py-4">
-              <div>
-                <h3 className="text-base font-bold text-white">{editingSlotId?'Chỉnh sửa lịch rảnh':'Đăng ký lịch rảnh'}</h3>
+      {typeof document!=='undefined'&&selectedDate&&createPortal(
+        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden bg-black/45 backdrop-blur-[2px] p-2.5 sm:p-4" onClick={()=>setSelectedDate(null)}>
+          <div className="flex max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="flex shrink-0 items-center justify-between bg-[#a1001f] px-4 py-3 sm:px-5 sm:py-4">
+              <div className="min-w-0 pr-3">
+                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">{editingSlotId?'Chỉnh sửa lịch rảnh':'Đăng ký lịch rảnh'}</h3>
                 <p className="text-xs text-white/85 mt-0.5 capitalize">{selectedDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
               </div>
-              <button type="button" onClick={()=>setSelectedDate(null)} className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
+              <button type="button" onClick={()=>setSelectedDate(null)} className="shrink-0 rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+            <div ref={slotFormBodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4 space-y-3.5 sm:space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-xs font-semibold text-gray-700 mb-1">Bắt đầu giờ rảnh</label><select value={batDau} onChange={e=>setBatDau(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
                 <div><label className="block text-xs font-semibold text-gray-700 mb-1">Kết thúc giờ rảnh</label><select value={ketThuc} onChange={e=>setKetThuc(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
@@ -1184,13 +1199,13 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
               </div>
               {formError&&<p className="text-xs font-medium text-red-600">{formError}</p>}
             </div>
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-4 py-3 sm:px-5 rounded-b-2xl">
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-4 py-3 sm:px-5">
               <button type="button" onClick={()=>setSelectedDate(null)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Hủy</button>
               <button type="button" onClick={handleSave} disabled={saving} className="rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#870019] disabled:opacity-60">{saving?'Đang lưu...':'Lưu'}</button>
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </>
   )
 }

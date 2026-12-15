@@ -90,6 +90,7 @@ export async function POST(request: NextRequest) {
          TO_CHAR(review_date, 'YYYY-MM-DD') AS review_date,
          scoring_status,
          evaluation_score,
+         evaluation_details,
          theory_score,
          final_score,
          total_lesson,

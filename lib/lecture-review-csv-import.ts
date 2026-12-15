@@ -8,6 +8,7 @@ export interface ExistingLectureReviewRecord {
   review_date: string // YYYY-MM-DD
   scoring_status?: string | null
   evaluation_score?: number | string | null
+  evaluation_details?: unknown
   theory_score?: number | string | null
   final_score?: number | string | null
   total_lesson?: number | string | null
@@ -384,10 +385,25 @@ export function compareRemainingFields(
   return diffs
 }
 
-function normalizeDbEvalScore10(raw: unknown): number | null {
+function hasRubricEvalDetails(details: unknown): boolean {
+  if (!details || typeof details !== 'object') return false
+  const record = details as Record<string, unknown>
+  if (typeof record.totalScore === 'number' && Number.isFinite(record.totalScore)) return true
+  if (
+    record.scores &&
+    typeof record.scores === 'object' &&
+    Object.keys(record.scores as Record<string, unknown>).length > 0
+  ) {
+    return true
+  }
+  return false
+}
+
+function normalizeDbEvalScore10(raw: unknown, evaluationDetails?: unknown): number | null {
   const num = parseScoreCell(raw)
   if (num === null || num <= 0) return null
-  return num > 10 ? (num / 125) * 10 : num
+  const isRubricScale125 = num > 10 || hasRubricEvalDetails(evaluationDetails)
+  return isRubricScale125 ? (num / 125) * 10 : num
 }
 
 function normalizeDbTheoryScore10(raw: unknown): number | null {
@@ -400,17 +416,23 @@ function normalizeDbFinalScore10(
   dg10: number | null,
   lt10: number | null,
   rawFinal: unknown,
+  evaluationDetails?: unknown,
 ): number | null {
   if (dg10 === null || lt10 === null) return null
   const rawNum = parseScoreCell(rawFinal)
-  if (rawNum !== null && rawNum <= 10) return rawNum
+  if (!hasRubricEvalDetails(evaluationDetails) && rawNum !== null && rawNum <= 10) return rawNum
   return Math.round((dg10 * 0.7 + lt10 * 0.3) * 1000) / 1000
 }
 
 export function dbRecordToComparable(record: ExistingLectureReviewRecord): ComparablePayload {
-  const evalScore10 = normalizeDbEvalScore10(record.evaluation_score)
+  const evalScore10 = normalizeDbEvalScore10(record.evaluation_score, record.evaluation_details)
   const theoryScore10 = normalizeDbTheoryScore10(record.theory_score)
-  const finalScore10 = normalizeDbFinalScore10(evalScore10, theoryScore10, record.final_score)
+  const finalScore10 = normalizeDbFinalScore10(
+    evalScore10,
+    theoryScore10,
+    record.final_score,
+    record.evaluation_details,
+  )
   const rawScoring = cleanCellText(record.scoring_status)
   return {
     leaderName: cleanCellText(record.manager_leader_name),
@@ -444,7 +466,7 @@ export function resolveOverwriteScores(
   trainingStatus: string | null
 } {
   const existingEvalRaw = parseScoreCell(existing.evaluation_score)
-  const existingEval10 = normalizeDbEvalScore10(existing.evaluation_score)
+  const existingEval10 = normalizeDbEvalScore10(existing.evaluation_score, existing.evaluation_details)
   const incomingEval = incoming.evaluationScore
   const evaluationScore =
     existingEval10 !== null && (incomingEval === null || existingEval10 >= incomingEval)
@@ -463,6 +485,7 @@ export function resolveOverwriteScores(
     existingEval10,
     existingTheory10,
     existing.final_score,
+    existing.evaluation_details,
   )
   const incomingFinal = incoming.finalScore
   const finalScore =

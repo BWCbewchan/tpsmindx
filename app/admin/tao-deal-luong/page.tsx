@@ -297,14 +297,14 @@ export default function SalaryRegistrationPage() {
         <div role="status" className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-            <div><p className="font-semibold">Đã gửi phiếu #{submittedDeal.id}</p><p className="mt-1">TEGL phụ trách cơ sở của giáo viên sẽ nhận thông báo và xem chi tiết để duyệt.</p></div>
+            <div><p className="font-semibold">Đã gửi phiếu #{submittedDeal.id}</p><p className="mt-1">TEGL phụ trách cơ sở của giáo viên sẽ nhận thông báo và xem chi tiết để xác nhận.</p></div>
           </div>
           {canTrack ? (
             <Link
               href={`/admin/deal-luong?type=${submittedDeal.type}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100"
             >
-              Theo dõi trạng thái duyệt
+              Theo dõi trạng thái xác nhận
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           ) : null}
@@ -471,7 +471,7 @@ export default function SalaryRegistrationPage() {
                   <div className="md:col-span-2">
                     <FieldLabel htmlFor="salary-certificates" required={false}>Chứng chỉ sư phạm và bằng cấp liên quan</FieldLabel>
                     <input id="salary-certificates" type="url" className={fieldClass} value={form.teacher_certificates} onChange={(event) => update('teacher_certificates', event.target.value)} placeholder="https://drive.google.com/..." />
-                    <span className="mt-1.5 block text-xs text-slate-500">Nếu đính kèm, hãy cấp quyền xem đường dẫn cho người duyệt.</span>
+                    <span className="mt-1.5 block text-xs text-slate-500">Nếu đính kèm, hãy cấp quyền xem đường dẫn cho người xác nhận.</span>
                   </div>
                 </>
               )}

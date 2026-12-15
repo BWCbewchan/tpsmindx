@@ -5,6 +5,7 @@ import { PageLayout, PageLayoutContent } from '@/components/ui/page-layout'
 import { toast as flatToast } from '@/lib/app-toast'
 import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
+import { ONBOARDING_TA_PROGRESS_UPDATED_EVENT } from '@/lib/onboarding-ta-banner'
 import { useAppSelector, useAppDispatch } from '@/lib/redux/hooks'
 import { setVideo } from '@/lib/redux/features/trainingSlice'
 import { useTeacher } from '@/lib/teacher-context'
@@ -543,6 +544,7 @@ function LessonContent() {
       // Signal training page để force-revalidate assignments cache
       try {
         sessionStorage.setItem('training_completion_invalidate', `${id}:${Date.now()}`)
+        window.dispatchEvent(new Event(ONBOARDING_TA_PROGRESS_UPDATED_EVENT))
       } catch { /* ignore */ }
       return true
     } catch (err) {

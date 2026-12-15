@@ -50,6 +50,7 @@
  */
 
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
@@ -141,6 +142,7 @@ export function Modal({
   overflowContent = 'auto',
 }: ModalProps) {
   const modalRef = React.useRef<HTMLDivElement>(null)
+  const bodyRef = React.useRef<HTMLDivElement>(null)
   
   // Support both 'open' and legacy 'isOpen' prop
   const open = openProp ?? isOpenProp ?? false
@@ -204,7 +206,10 @@ export function Modal({
     }
 
     document.addEventListener('keydown', handleTab)
-    firstElement?.focus()
+    firstElement?.focus({ preventScroll: true })
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0
+    }
 
     return () => document.removeEventListener('keydown', handleTab)
   }, [open])
@@ -225,10 +230,10 @@ export function Modal({
 
   // Legacy API: Render with title/subtitle/footer
   if (isLegacyAPI) {
-    return (
+    const legacyModal = (
       <div
         className={cn(
-          'fixed inset-0 z-modal-backdrop-custom flex items-start justify-center overflow-y-auto p-2 pt-[max(env(safe-area-inset-top),0.5rem)] sm:items-center sm:p-6',
+          'fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden bg-black/50 backdrop-blur-[2px] p-2.5 sm:p-4',
           'animate-in fade-in duration-200',
           backdropClassName
         )}
@@ -237,10 +242,9 @@ export function Modal({
         <div
           ref={modalRef}
           className={cn(
-            'relative my-0.5 flex w-full flex-col rounded-xl border border-border bg-card text-card-foreground shadow-2xl sm:my-4 sm:h-auto sm:max-h-[95dvh]',
+            'relative flex max-h-[calc(100dvh-1.25rem)] w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl sm:max-h-[calc(100dvh-2rem)]',
             sizeClasses[size],
             'animate-in zoom-in-95 duration-200',
-            'overflow-hidden',
             containerClassName
           )}
           onClick={(e) => e.stopPropagation()}
@@ -250,13 +254,13 @@ export function Modal({
           {/* Header */}
           <div
             className={cn(
-              'flex-shrink-0 rounded-t-xl px-4 py-4 sm:px-6',
+              'shrink-0 px-4 py-3 sm:px-6 sm:py-4',
               headerClassName
             )}
           >
             <div className="flex items-center justify-between">
-              <div className="flex-1 min-w-0 pr-4">
-                <h2 className="text-lg sm:text-xl font-semibold text-white break-words text-pretty leading-snug">
+              <div className="flex-1 min-w-0 pr-3 sm:pr-4">
+                <h2 className="text-base sm:text-xl font-semibold text-white break-words text-pretty leading-snug">
                   {title}
                 </h2>
                 {subtitle && (
@@ -267,11 +271,11 @@ export function Modal({
               </div>
               <button
                 onClick={onClose}
-                className="shrink-0 text-white hover:text-gray-200 transition-colors p-1"
+                className="shrink-0 rounded-lg p-1 text-white/85 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Close modal"
               >
                 <svg
-                  className="w-6 h-6"
+                  className="w-5 h-5 sm:w-6 sm:h-6"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -289,8 +293,9 @@ export function Modal({
 
           {/* Body */}
           <div
+            ref={bodyRef}
             className={cn(
-              'px-4 py-5 sm:px-6 sm:py-6 flex-1 min-h-0 overflow-y-auto overscroll-contain'
+              'min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-6 sm:py-5'
             )}
           >
             {children}
@@ -298,20 +303,21 @@ export function Modal({
 
           {/* Footer */}
           {footer && (
-            <div className="shrink-0 rounded-b-xl border-t border-gray-200 bg-gray-50 px-4 py-4 sm:px-6">
+            <div className="shrink-0 border-t border-gray-200 bg-gray-50 px-3.5 py-3 sm:px-6 sm:py-4">
               {footer}
             </div>
           )}
         </div>
       </div>
     )
+    return typeof document !== 'undefined' ? createPortal(legacyModal, document.body) : null
   }
 
   // New API: Render with composition pattern
-  return (
+  const composableModal = (
     <div
       className={cn(
-        'fixed inset-0 z-modal-backdrop-custom flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto',
+        'fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden p-2.5 sm:p-4 bg-black/50 backdrop-blur-sm',
         'animate-in fade-in duration-200',
         backdropClassName
       )}
@@ -320,7 +326,7 @@ export function Modal({
       <div
         ref={modalRef}
         className={cn(
-          'bg-white rounded-xl shadow-2xl w-full my-8',
+          'flex max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100dvh-2rem)] flex-col overflow-hidden bg-white rounded-xl shadow-2xl w-full',
           'animate-in zoom-in-95 duration-200',
           sizeClasses[size],
           containerClassName
@@ -333,13 +339,14 @@ export function Modal({
       </div>
     </div>
   )
+  return typeof document !== 'undefined' ? createPortal(composableModal, document.body) : null
 }
 
 export function ModalHeader({ children, className }: ModalHeaderProps) {
   return (
     <div
       className={cn(
-        'flex items-center justify-between px-6 py-4 border-b border-gray-200',
+        'flex shrink-0 items-center justify-between px-6 py-4 border-b border-gray-200',
         className
       )}
     >
@@ -372,7 +379,7 @@ export function ModalClose({ onClick, className }: ModalCloseProps) {
 
 export function ModalBody({ children, className }: ModalBodyProps) {
   return (
-    <div className={cn('px-6 py-4 overflow-y-auto max-h-[60vh]', className)}>
+    <div className={cn('min-h-0 flex-1 px-6 py-4 overflow-y-auto overscroll-contain max-h-[60vh]', className)}>
       {children}
     </div>
   )
@@ -382,7 +389,7 @@ export function ModalFooter({ children, className }: ModalFooterProps) {
   return (
     <div
       className={cn(
-        'flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50',
+        'flex shrink-0 items-center justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50',
         className
       )}
     >

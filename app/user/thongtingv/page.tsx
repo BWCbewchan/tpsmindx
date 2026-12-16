@@ -12,6 +12,8 @@ import {
     TableRow,
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
+import { SalaryAdjustments } from '@/components/SalaryAdjustments'
+import type { SalaryAdjustment } from '@/lib/check-cong-service'
 import { Icon } from '@/components/ui/primitives/icon'
 import { PageLayout, PageLayoutContent } from '@/components/ui/page-layout'
 import { PageSkeleton } from '@/components/skeletons/PageSkeleton'
@@ -165,6 +167,9 @@ type TeacherInfoTab =
 type CheckCongStatusFilter = 'all' | 'CHECKED' | 'UNCHECKED'
 
 interface CheckCongRecord {
+  salaryBaseAmount?: number | null
+  salaryAdjustments?: SalaryAdjustment[]
+  salaryAppliedRank?: string | null
   checkKey: string
   centre: string
   type: string
@@ -216,6 +221,7 @@ interface CheckCongSummary {
 }
 
 interface CheckCongResponse {
+  adjustmentExample?: CheckCongRecord | null
   success: boolean
   summary: CheckCongSummary
   records: CheckCongRecord[]
@@ -707,6 +713,7 @@ export default function Page1() {
       history: 'push',
     })
   const [checkCongMonth, setCheckCongMonth] = useState('latest')
+  const [salaryPreview] = useQueryState<string>('salaryPreview', '', { values: ['', '1'] })
   const [checkCongStatusFilter, setCheckCongStatusFilter] =
     useQueryState<CheckCongStatusFilter>('attendanceStatus', 'all', { values: ["all","CHECKED","UNCHECKED"] })
   const [selectedCheckCongRecord, setSelectedCheckCongRecord] =
@@ -990,7 +997,7 @@ export default function Page1() {
 
   const checkCongUrl =
     teacher && user?.email
-      ? `/api/user/check-cong?month=${encodeURIComponent(checkCongMonth)}&viewer=${encodeURIComponent(user.email)}`
+      ? `/api/user/check-cong?month=${encodeURIComponent(checkCongMonth)}&viewer=${encodeURIComponent(user.email)}&salaryPreview=${salaryPreview}`
       : null
 
   const {
@@ -2036,6 +2043,15 @@ export default function Page1() {
                   </div>
                 ) : (
                   <>
+                    {salaryPreview === '1' && checkCongData.adjustmentExample && <details open className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-slate-800">
+                      <summary className="cursor-pointer font-semibold text-sky-900">Xem mẫu Bonus +20.000đ trên lớp của tôi</summary>
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs text-slate-600">Mẫu minh họa trên một buổi đã có công. Số tiền mẫu không cộng vào tổng lương thực tế.</p>
+                        <p className="font-semibold">{getCheckCongTitle(checkCongData.adjustmentExample)} · {formatSlotTime(checkCongData.adjustmentExample.slotTime)}</p>
+                        <p>Tiền công hiện tại: <strong>{isSalaryRevealed ? formatVndAmount(checkCongData.adjustmentExample.salaryBaseAmount ?? null) : '••••••'}</strong> · Sau Bonus mẫu: <strong>{isSalaryRevealed ? formatVndAmount(checkCongData.adjustmentExample.salaryAmount) : '••••••'}</strong></p>
+                        <SalaryAdjustments items={checkCongData.adjustmentExample.salaryAdjustments} reveal={isSalaryRevealed} />
+                      </div>
+                    </details>}
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
                       <button
                         type="button"
@@ -2202,12 +2218,13 @@ export default function Page1() {
                               <TableCell className="text-center font-semibold">
                                 {record.payHours || record.effectiveDuration || record.slotDuration || 0}
                               </TableCell>
-                              <TableCell>
+                              <TableCell className="min-w-[240px] max-w-sm">
                                 <div className="font-semibold text-gray-900 font-mono">
                                   {isSalaryRevealed
                                     ? formatVndAmount(record.salaryAmount)
                                     : '••••••'}
                                 </div>
+                                <SalaryAdjustments items={record.salaryAdjustments} reveal={isSalaryRevealed} />
                               </TableCell>
                               <TableCell className="text-center">
                                 <span
@@ -2470,7 +2487,7 @@ export default function Page1() {
                         label: 'Rank lương',
                         value: (() => {
                           const origRank =
-                            normalizeCheckCongText(checkCongData?.teacher.rank) || '-'
+                            normalizeCheckCongText(selectedCheckCongRecord.salaryAppliedRank) || '-'
                           const isJudge =
                             String(selectedCheckCongRecord.roleType || '')
                               .trim()
@@ -2566,6 +2583,11 @@ export default function Page1() {
                   </div>
                 </div>
 
+                <div className="border-t border-gray-100 px-5 py-4 sm:px-6">
+                  <p className="text-sm font-semibold text-gray-900">Tiền công và điều chỉnh</p>
+                  <p className="mt-1 text-sm text-gray-700">Trước điều chỉnh: {isSalaryRevealed ? formatVndAmount(selectedCheckCongRecord.salaryBaseAmount ?? null) : '••••••'} · Sau điều chỉnh: {isSalaryRevealed ? formatVndAmount(selectedCheckCongRecord.salaryAmount) : '••••••'}</p>
+                  <SalaryAdjustments items={selectedCheckCongRecord.salaryAdjustments} reveal={isSalaryRevealed} />
+                </div>
                 <div className="border-t border-gray-100 bg-gray-50 px-5 py-4 sm:px-6">
                   <div className="mb-3 text-[11px] font-bold uppercase tracking-wide text-gray-500">
                     Case / trạng thái

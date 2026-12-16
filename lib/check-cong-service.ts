@@ -11,6 +11,14 @@ import {
 import * as XLSX from 'xlsx'
 import pool from '@/lib/db'
 import { createSupabaseS3Client, isSupabaseS3Configured } from '@/lib/supabase-s3'
+import { SALARY_RANK_TABLE, parseSalaryRate, salaryRankForRate } from '@/lib/salary-rank-table'
+
+export type SalaryAdjustment = {
+  requestId: number
+  type: 'bonus' | 'salary_reduction'
+  amount: number | null
+  description: string
+}
 
 export type CheckCongRecord = {
   checkKey: string
@@ -36,6 +44,9 @@ export type CheckCongRecord = {
   salaryAmount: number | null
   salaryRule: string
   payHours: number
+  salaryBaseAmount?: number | null
+  salaryAdjustments?: SalaryAdjustment[]
+  salaryAppliedRank?: string | null
 }
 
 export type CheckCongSummary = {
@@ -1824,7 +1835,7 @@ export async function getAdminCheckCong(input: {
 
   return {
     summary: base.summary,
-    records: paginatedRecords,
+    records: await annotateAdminPayroll(paginatedRecords),
     totalAvailableRecords: allRecords.length,
     availableMonths: adminBaseCache.months,
     pagination: {
@@ -1838,6 +1849,102 @@ export async function getAdminCheckCong(input: {
   }
 }
 
+type AppliedSalaryRequest = {
+  id: number
+  deal_type: 'bonus' | 'salary_reduction' | 'salary_deal'
+  class_code: string | null
+  payroll_month: string | null
+  bonus_amount: number | null
+  bonus_reason: string | null
+  tegl_plus_note: string | null
+  salary_applied_at: Date | string
+  previous_rate: number | null
+  approved_rate: number | null
+  applied_teacher_code: string
+}
+
+async function loadAppliedSalaryRequests(codes: string[]): Promise<AppliedSalaryRequest[]> {
+  if (!codes.length) return []
+  const result = await pool.query<AppliedSalaryRequest>(
+    `SELECT id, deal_type, class_code, payroll_month, bonus_amount, bonus_reason,
+       tegl_plus_note, salary_applied_at, previous_rate, approved_rate, applied_teacher_code
+     FROM salary_deals WHERE status = 'tegl_plus_approved' AND salary_applied_at IS NOT NULL
+       AND LOWER(applied_teacher_code) = ANY($1::text[])
+     ORDER BY salary_applied_at ASC, id ASC`,
+    [codes.map(normalize)],
+  )
+  return result.rows
+}
+
+function salaryForRecord(record: CheckCongRecord, currentRate: number | null, requests: AppliedSalaryRequest[]): CheckCongRecord {
+  const slot = parseSlotDate(record.slotTime)
+  // Slot dates in the import are Vietnam wall-clock values, regardless of server timezone.
+  const slotWallTime = slot ? `${slot.getFullYear()}-${String(slot.getMonth() + 1).padStart(2, '0')}-${String(slot.getDate()).padStart(2, '0')} ${String(slot.getHours()).padStart(2, '0')}:${String(slot.getMinutes()).padStart(2, '0')}:${String(slot.getSeconds()).padStart(2, '0')}` : ''
+  const history = requests.filter((request) => request.deal_type === 'salary_deal')
+  let rate = currentRate
+  if (slotWallTime && history.length) {
+    rate = history[0].previous_rate
+    for (const request of history) {
+      const applied = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      }).format(new Date(request.salary_applied_at))
+      if (applied <= slotWallTime) rate = request.approved_rate
+    }
+  }
+  const base = calculateSalary(record, rate)
+  const result: CheckCongRecord = { ...record, ...base, salaryBaseAmount: base.salaryAmount,
+    salaryAdjustments: [], salaryAppliedRank: salaryRankForRate(rate)?.rank ?? null }
+  if (record.status !== 'CHECKED' || normalizeToken(record.type) !== 'class') return result
+  const matching = requests.filter((request) => request.deal_type !== 'salary_deal'
+    && normalize(request.class_code).replace(/\s+/g, ' ') === normalize(record.className).replace(/\s+/g, ' ')
+    && Boolean(request.payroll_month) && sameMonth(record, request.payroll_month!))
+  const reduction = matching.filter((request) => request.deal_type === 'salary_reduction').at(-1)
+  if (reduction) {
+    const rank = salaryRankForRate(rate)
+    const lower = rank ? SALARY_RANK_TABLE[Math.max(0, SALARY_RANK_TABLE.indexOf(rank) - 1)] : null
+    const adjusted = lower ? calculateSalary(record, lower.teacherRate) : { ...base, salaryAmount: null }
+    result.salaryAmount = adjusted.salaryAmount
+    result.salaryRule = adjusted.salaryRule
+    result.salaryAppliedRank = lower?.rank ?? null
+    result.salaryAdjustments!.push({
+      requestId: reduction.id, type: 'salary_reduction',
+      amount: adjusted.salaryAmount == null || base.salaryAmount == null ? null : adjusted.salaryAmount - base.salaryAmount,
+      description: `${lower ? (rank === lower ? 'Đã ở bậc thấp nhất T0, không giảm thêm' : `Hạ 1 bậc ${rank!.rank} → ${lower.rank}`) : 'Chưa xác định được bậc rate chuẩn để hạ lương'} · Tháng ${reduction.payroll_month} · ${reduction.tegl_plus_note || 'Áp dụng hạ lương lớp theo phiếu đã được TEGL+ duyệt'}`,
+    })
+  }
+  for (const bonus of matching.filter((request) => request.deal_type === 'bonus')) {
+    const amount = Number(bonus.bonus_amount)
+    if (!Number.isSafeInteger(amount) || amount <= 0) continue
+    if (result.salaryAmount != null) result.salaryAmount += amount
+    result.salaryAdjustments!.push({ requestId: bonus.id, type: 'bonus', amount,
+      description: `Bonus ${amount.toLocaleString('vi-VN')}đ/buổi · Tháng ${bonus.payroll_month} · ${bonus.bonus_reason || bonus.tegl_plus_note || 'Theo phiếu đã được TEGL+ duyệt'}` })
+  }
+  if (result.salaryAdjustments!.length) {
+    result.salaryRule += ' | ' + result.salaryAdjustments!.map((item) => `Phiếu #${item.requestId}: ${item.description}`).join(' | ')
+  }
+  return result
+}
+
+/** Enrich only the visible admin page; source/import rows and caches stay untouched. */
+async function annotateAdminPayroll(records: CheckCongRecord[]) {
+  if (!records.length) return records
+  const aliases = [...new Set(records.flatMap((record) => [record.workEmail, record.personalEmail, record.username]).map(normalize).filter(Boolean))]
+  const profiles = await pool.query(
+    `SELECT code, work_email, "Work email", personal_email, user_name, "User name", rate_k12_check, rank_k12_check
+     FROM teachers WHERE LOWER(TRIM(work_email)) = ANY($1::text[])
+       OR LOWER(TRIM("Work email")) = ANY($1::text[]) OR LOWER(TRIM(personal_email)) = ANY($1::text[])
+       OR LOWER(TRIM(user_name)) = ANY($1::text[]) OR LOWER(TRIM("User name")) = ANY($1::text[])`, [aliases])
+  const requests = await loadAppliedSalaryRequests(profiles.rows.map((teacher) => teacher.code))
+  return records.map((record) => {
+    const recordAliases = new Set([record.workEmail, record.personalEmail, record.username].map(normalize).filter(Boolean))
+    const matches = profiles.rows.filter((teacher) => [teacher.work_email, teacher['Work email'], teacher.personal_email, teacher.user_name, teacher['User name']].some((value) => recordAliases.has(normalize(value))))
+    const teacher = matches.length === 1 ? matches[0] : null
+    return salaryForRecord(record, teacher ? parseSalaryRate(teacher.rate_k12_check, teacher.rank_k12_check) : null,
+      teacher ? requests.filter((request) => normalize(request.applied_teacher_code) === normalize(teacher.code)) : [])
+  })
+}
+
 export async function getTeacherCheckCong(input: {
   email: string
   sessionEmail?: string
@@ -1847,6 +1954,7 @@ export async function getTeacherCheckCong(input: {
   fullName?: string
   month?: string
   hourlyRate?: number | null
+  previewSalaryAdjustment?: boolean
 }) {
   const month = await resolveCheckCongMonth(input.month || 'all')
   const records = await loadCheckCongRecords(month)
@@ -1893,21 +2001,31 @@ export async function getTeacherCheckCong(input: {
     )
   }
 
+  const requests = await loadAppliedSalaryRequests(input.code ? [input.code] : [])
   const scoped = teacherRecords
     .filter((record) => sameMonth(record, month))
-    .map((record) => ({
-      ...record,
-      ...calculateSalary(record, input.hourlyRate ?? null),
-    }))
+    .map((record) => salaryForRecord(record, input.hourlyRate ?? null, requests))
     .sort((a, b) => {
       const dateA = parseSlotDate(a.slotTime)?.getTime() ?? 0
       const dateB = parseSlotDate(b.slotTime)?.getTime() ?? 0
       return dateB - dateA
     })
 
+  const exampleRecord = input.previewSalaryAdjustment ? scoped.find((record) => record.type === 'CLASS' && record.status === 'CHECKED' && record.salaryAmount != null) : undefined
+  const exampleMonth = exampleRecord ? uniqueMonthKeys([exampleRecord])[0] : null
+  const example = exampleRecord && exampleMonth ? salaryForRecord(exampleRecord, input.hourlyRate ?? null, [...requests, {
+      id: 0, deal_type: 'bonus', class_code: exampleRecord.className, payroll_month: exampleMonth,
+      bonus_amount: 20000, bonus_reason: 'Mẫu minh họa: hỗ trợ lớp học', tegl_plus_note: null,
+      salary_applied_at: new Date(), previous_rate: null, approved_rate: null, applied_teacher_code: input.code || '',
+    }]) : null
+  if (example && exampleRecord) {
+    example.salaryBaseAmount = exampleRecord.salaryAmount
+    example.salaryAdjustments = example.salaryAdjustments?.filter((item) => item.requestId === 0)
+  }
   return {
     summary: buildSummary(scoped, month),
     records: scoped,
+    adjustmentExample: example,
     totalMatchedRecords: teacherRecords.length,
     availableMonths: await getAvailableCheckCongMonths(),
   }

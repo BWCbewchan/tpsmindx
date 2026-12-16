@@ -5,6 +5,8 @@ import { useQueryState } from '@/lib/use-query-state'
 
 
 import { PageContainer } from '@/components/PageContainer'
+import { SalaryAdjustments } from '@/components/SalaryAdjustments'
+import type { SalaryAdjustment } from '@/lib/check-cong-service'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -40,6 +42,9 @@ type StatusFilter = 'all' | 'CHECKED' | 'UNCHECKED'
 type FeedbackFilter = 'all' | 'pending' | 'approved' | 'rejected'
 
 interface AdminCheckCongRecord {
+  salaryAmount?: number | null
+  salaryBaseAmount?: number | null
+  salaryAdjustments?: SalaryAdjustment[]
   checkKey: string
   centre: string
   type: string
@@ -820,6 +825,7 @@ export default function AdminCheckCongPage() {
                         <TableHead>Cơ sở</TableHead>
                         <TableHead className="text-center">Số HV</TableHead>
                         <TableHead className="text-center">Công</TableHead>
+                        <TableHead>Tiền công / điều chỉnh</TableHead>
                         <TableHead className="text-center">Trạng thái</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -827,7 +833,7 @@ export default function AdminCheckCongPage() {
                       {loadedRecords.length === 0 ? (
                         <TableRow>
                           <TableCell
-                            colSpan={10}
+                            colSpan={11}
                             className="py-8 text-center text-sm text-gray-500"
                           >
                             Không có dòng nào theo bộ lọc hiện tại.
@@ -865,6 +871,10 @@ export default function AdminCheckCongPage() {
                             <TableCell className="text-center font-semibold">
                               {record.effectiveDuration || record.slotDuration || 0}
                             </TableCell>
+                            <TableCell className="min-w-[260px] max-w-sm">
+                              <div className="font-semibold tabular-nums">{record.salaryAmount == null ? 'Chưa xác định rate' : `${record.salaryAmount.toLocaleString('vi-VN')}đ`}</div>
+                              <SalaryAdjustments items={record.salaryAdjustments} />
+                            </TableCell>
                             <TableCell className="text-center">
                               <span
                                 className={`rounded-full px-2 py-1 text-[10px] font-bold ${
@@ -882,7 +892,7 @@ export default function AdminCheckCongPage() {
                       {isLoadingMore && (
                         <TableRow>
                           <TableCell
-                            colSpan={10}
+                            colSpan={11}
                             className="py-4 text-center text-xs font-semibold text-gray-500"
                           >
                             Đang tải thêm...
@@ -892,7 +902,7 @@ export default function AdminCheckCongPage() {
                       {data.pagination.hasMore && !isLoadingMore && (
                         <TableRow>
                           <TableCell
-                            colSpan={10}
+                            colSpan={11}
                             className="py-4 text-center text-xs font-semibold text-gray-500"
                           >
                             Kéo xuống để tải thêm...

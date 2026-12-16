@@ -26,6 +26,7 @@ function serviceWithMonths(months) {
         query: async () => ({ rows: months.map((period_month, index) => ({ id: index + 1, period_month })) }),
       } }
       if (name === '@/lib/supabase-s3') return {}
+      if (name === '@/lib/salary-rank-table') return { SALARY_RANK_TABLE: [], parseSalaryRate: () => null, salaryRankForRate: () => null }
       return require(name)
     },
   })

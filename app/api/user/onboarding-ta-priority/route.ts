@@ -124,32 +124,12 @@ export async function GET(request: NextRequest) {
         ? String(teacherRow.code).trim().toLowerCase()
         : null
 
-      let candidateId: number | null = null
-      let candidateCode = ''
-      if (teacherRow) {
-        const linkedCandidate = await client.query(
-          `SELECT id, LOWER(TRIM(candidate_code)) AS code
-           FROM hr_candidates
-           WHERE is_deleted = false AND (id = $1 OR LOWER(TRIM(email)) = $2)
-           ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END, id DESC
-           LIMIT 1`,
-          [Number(teacherRow.hr_candidate_id) || 0, email],
-        )
-        const candidate = linkedCandidate.rows[0]
-        if (candidate) {
-          candidateId = Number(candidate.id)
-          candidateCode = String(candidate.code || '').trim().toLowerCase()
-        }
-      }
-
       const codes = Array.from(
         new Set(
           [
             teacherCode || '',
             String(teacherRow?.user_name || '').trim().toLowerCase(),
             String(teacherRow?.work_email || email).split('@')[0].trim().toLowerCase(),
-            candidateCode,
-            candidateId ? `candidate-${candidateId}` : '',
           ].filter(Boolean),
         ),
       )

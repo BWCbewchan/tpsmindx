@@ -38,3 +38,25 @@ export const SALARY_RANK_TABLE: SalaryRankRow[] = rows.map(([rank, teacherRate, 
   assistantRate: Math.round(teacherRate * 0.75),
   assistantStudentLoad,
 }))
+
+export function salaryRankForRate(rate: number | null | undefined) {
+  return SALARY_RANK_TABLE.find((row) => row.teacherRate === rate) ?? null
+}
+
+export function parseSalaryRate(value: unknown, rank?: unknown): number | null {
+  const raw = String(value ?? '').trim().toUpperCase()
+  const byRank = SALARY_RANK_TABLE.find((row) => row.rank === raw)
+  if (byRank) return byRank.teacherRate
+  const normalized = raw.replace(/[\s\u00a0]/g, '')
+  let numeric = NaN
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(normalized) || /^\d+(\.\d{1,2})?$/.test(normalized)) {
+    numeric = Number(normalized.replace(/,/g, ''))
+  } else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(normalized)) {
+    numeric = Number(normalized.replace(/\./g, '').replace(',', '.'))
+  } else if (/^\d+,\d{1,2}$/.test(normalized)) {
+    numeric = Number(normalized.replace(',', '.'))
+  }
+  if (raw && Number.isFinite(numeric) && numeric > 1000) return numeric
+  const rankText = (String(rank ?? '').trim() || raw).toUpperCase().replace(/^T?/, 'T')
+  return SALARY_RANK_TABLE.find((row) => row.rank === rankText)?.teacherRate ?? null
+}

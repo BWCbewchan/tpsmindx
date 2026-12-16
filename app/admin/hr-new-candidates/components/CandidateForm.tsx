@@ -79,12 +79,12 @@ export function CandidateForm({ candidate, references, canManage, onClose, onSav
           <FormField label="Thời gian phỏng vấn"><Time24Select id="candidate-interview-time" groupAriaLabel="Thời gian phỏng vấn" value={draft.interview_time || null} onChange={value => set('interview_time', value || '')} disabled={disabled} className="h-10 min-h-10 w-full border-border sm:max-w-none [&>input]:h-full [&>input]:py-0 [&>input]:shadow-none [&>input:focus-visible]:shadow-none" /></FormField>
         </div>
       </section>
-      <section aria-label={candidate ? 'Tiến trình tuyển dụng' : 'Thông tin bổ sung'} className="space-y-4 border-t border-border pt-5">
-        {candidate && <><h3 className="flex items-center gap-2 font-semibold"><FileText className="size-4 text-primary" />Quy trình tuyển dụng</h3>
-        <div className="flex flex-wrap items-center gap-4"><CandidateProgress name={draft.full_name} value={draft} disabled={saving} onChange={progress => setDraft(current => ({ ...current, ...progress }))} /><CandidateStatusBadge value={draft} /></div></>}
+      {candidate && <section aria-label="Tiến trình tuyển dụng" className="space-y-4 border-t border-border pt-5">
+        <h3 className="flex items-center gap-2 font-semibold"><FileText className="size-4 text-primary" />Quy trình tuyển dụng</h3>
+        <div className="flex flex-wrap items-center gap-4"><CandidateProgress name={draft.full_name} value={draft} disabled={saving} onChange={progress => setDraft(current => ({ ...current, ...progress }))} /><CandidateStatusBadge value={draft} /></div>
         <FormField label="Hành động"><SearchSelect label="Hành động" value={draft.action} disabled={disabled} onChange={value => set('action', value)} options={CANDIDATE_ACTIONS.map(value => ({ value, label: value || 'Chưa chọn hành động' }))} searchable={false} /></FormField>
         <FormField label="Ghi chú"><Textarea aria-label="Ghi chú" value={draft.note} disabled={saving} maxLength={10000} rows={4} onChange={e => set('note', e.target.value)} placeholder="Nhận xét, lưu ý hoặc thông tin cần theo dõi..." /></FormField>
-      </section>
+      </section>}
       {candidate && <p className="break-words border-t border-border pt-4 text-xs text-muted-foreground">Tạo bởi {candidate.created_by_email} · Cập nhật bởi {candidate.updated_by_email}</p>}
     </form></ModalBody>
     <ModalFooter><Button type="button" variant="outline" onClick={onClose} disabled={saving}>Đóng</Button><Button type="submit" form="candidate-form" loading={saving}>{candidate ? 'Lưu thay đổi' : 'Tạo phiếu'}</Button></ModalFooter>

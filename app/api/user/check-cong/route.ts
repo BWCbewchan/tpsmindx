@@ -2,57 +2,13 @@ import { withApiProtection } from '@/lib/api-protection'
 import { requireBearerOrSessionCookie } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
 import { getTeacherCheckCong } from '@/lib/check-cong-service'
+import { parseSalaryRate } from '@/lib/salary-rank-table'
 import {
   getCheckCongFeedbackSetting,
   getFeedbacksForKeys,
   submitCheckCongFeedback,
 } from '@/lib/check-cong-feedback'
 import { NextRequest, NextResponse } from 'next/server'
-
-const RATE_TABLE = new Map(
-  [
-    ['T0', 45000],
-    ['T1', 50000],
-    ['T2', 55000],
-    ['T3', 60000],
-    ['T4', 65000],
-    ['T5', 70000],
-    ['T6', 75000],
-    ['T7', 80000],
-    ['T8', 85000],
-    ['T9', 90000],
-    ['T10', 95000],
-    ['T11', 100000],
-    ['T12', 105000],
-    ['T13', 110000],
-    ['T14', 115000],
-    ['T15', 120000],
-    ['T16', 125000],
-    ['T17', 130000],
-    ['T18', 135000],
-    ['T19', 140000],
-    ['T20', 145000],
-  ].map(([level, rate]) => [String(level), Number(rate)]),
-)
-
-function parseRate(value: unknown): number | null {
-  const raw = String(value ?? '').trim().toUpperCase()
-  if (!raw) return null
-  const tableRate = RATE_TABLE.get(raw)
-  if (tableRate) return tableRate
-
-  const normalized = raw.replace(/\s/g, '').replace(/\u00A0/g, '')
-  let parsed: number | null = null
-  if (/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(normalized)) {
-    parsed = Number(normalized.replace(/,/g, ''))
-  } else if (/^\d{1,3}(\.\d{3})+$/.test(normalized)) {
-    parsed = Number(normalized.replace(/\./g, ''))
-  } else if (/^\d+$/.test(normalized)) {
-    parsed = Number(normalized)
-  }
-
-  return parsed && Number.isFinite(parsed) ? parsed : null
-}
 
 function textValue(value: unknown): string {
   return String(value ?? '').trim()
@@ -114,7 +70,7 @@ function buildTeacherCheckCongInput(
     code: textValue(teacher.code),
     fullName: textValue(teacher.full_name),
     month,
-    hourlyRate: parseRate(teacher.rate_k12_check),
+    hourlyRate: parseSalaryRate(teacher.rate_k12_check, teacher.rank_k12_check),
   }
 }
 
@@ -133,9 +89,10 @@ export const GET = withApiProtection(async (request: NextRequest) => {
       )
     }
 
-    const rate = parseRate(teacher.rate_k12_check)
+    const rate = parseSalaryRate(teacher.rate_k12_check, teacher.rank_k12_check)
     const checkCong = await getTeacherCheckCong(
-      buildTeacherCheckCongInput(auth.sessionEmail, teacher, month),
+      { ...buildTeacherCheckCongInput(auth.sessionEmail, teacher, month),
+        previewSalaryAdjustment: request.nextUrl.searchParams.get('salaryPreview') === '1' },
     )
 
     const feedbacks = await getFeedbacksForKeys(

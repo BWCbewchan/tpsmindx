@@ -50,6 +50,9 @@ export type NewCandidate = CandidateFields & {
   id: number
   version: number
   center_name: string
+  center_region: string
+  center_tag: string
+  center_short_code: string
   interviewer_name: string
   interviewer_email: string
   created_at: string
@@ -145,10 +148,13 @@ export function validateCandidate(input: Record<string, unknown>): CandidateFiel
   return result
 }
 
-export function candidateEmailRecipients(candidate: Pick<NewCandidate, 'email'>, type: CandidateEmailType): string[] {
+export function candidateEmailRecipients(candidate: Pick<NewCandidate, 'email' | 'interviewer_email'>, type: CandidateEmailType): string[] {
   if (!CANDIDATE_EMAIL_TYPES.some(item => item.value === type)) throw new CandidateValidationError('Loại email không hợp lệ.')
-  // HR has supplied the candidate templates only. Interviewer mail will be separate.
   const email = candidate.email?.trim().toLowerCase()
   if (!email || !isEmail(email)) throw new CandidateValidationError('Thiếu email hợp lệ của ứng viên.')
-  return [email]
+  if (type !== 'interview') return [email]
+  const interviewerEmail = candidate.interviewer_email?.trim().toLowerCase()
+  if (!interviewerEmail || !isEmail(interviewerEmail)) throw new CandidateValidationError('Vui lòng phân công người phỏng vấn có email hợp lệ.')
+  if (interviewerEmail === email) throw new CandidateValidationError('Email ứng viên và người phỏng vấn phải khác nhau.')
+  return [email, interviewerEmail]
 }

@@ -336,6 +336,9 @@ function LessonContent() {
   // auto-play — even if isPlayingRef is still false (user hasn't pressed Play yet on
   // the resumed lesson).
   const pendingResumePlayRef = useRef(false)
+  const isPlayingRef = useRef(false)
+  /** false after tab hide / blur — blocks segment switch, loadedmetadata, canplay from calling play() until user clicks Play */
+  const playbackAllowedRef = useRef(false)
 
   const [videoPaused, setVideoPaused] = useState(false)
   const [showResult, setShowResult] = useState(false)
@@ -378,18 +381,39 @@ function LessonContent() {
       try {
         if (isCandidatePortalLesson || isTeacherOnboardingLesson) {
           const learnerCode = encodeURIComponent(resolvedTeacherCode)
-          const [videosRes, assignmentsRes] = await Promise.all([
+          const [videosRes, assignmentsRes, theoryRes] = await Promise.all([
             fetch(isTeacherOnboardingLesson ? '/api/hr/onboarding/videos?stage=teacher_onboarding' : '/api/hr/onboarding/videos', { headers: authHeaders(token) }),
             fetch(`${isCandidatePortalLesson ? '/api/candidate/training-assignments' : '/api/training-assignments'}?assignment_context=all&learner_code=${learnerCode}`, { headers: authHeaders(token) }),
+            isTeacherOnboardingLesson
+              ? fetch('/api/user/onboarding-theory', { headers: authHeaders(token), cache: 'no-store' })
+              : Promise.resolve(null),
           ])
           const videosData = await videosRes.json()
           const assignmentsData = await assignmentsRes.json()
+          const theoryData = theoryRes && theoryRes.ok ? await theoryRes.json().catch(() => null) : null
+          const completedByVideoId = new Map<number, boolean>()
+          if (Array.isArray(theoryData?.lessons)) {
+            for (const lessonProgress of theoryData.lessons as Array<{ id?: number; complete?: boolean }>) {
+              if (lessonProgress?.id != null && lessonProgress.complete) {
+                completedByVideoId.set(Number(lessonProgress.id), true)
+              }
+            }
+          }
           if (videosRes.ok && Array.isArray(videosData?.data)) {
-            setAllLessons(videosData.data.map((video: Record<string, unknown>) => ({
-              ...video,
-              name: video.title || video.name,
-              link: video.video_link || video.link,
-            })))
+            const mappedLessons = videosData.data.map((video: Record<string, unknown>) => {
+              const idNum = Number(video.id)
+              const isCreditedComplete = isTeacherOnboardingLesson && completedByVideoId.get(idNum) === true
+              return {
+                ...video,
+                name: video.title || video.name,
+                link: video.video_link || video.link,
+                completion_status: isCreditedComplete ? 'completed' : video.completion_status,
+              }
+            })
+            setAllLessons(mappedLessons)
+            if (isTeacherOnboardingLesson && lessonIdParam && completedByVideoId.get(Number(lessonIdParam)) === true) {
+              setVideoCompleted(true)
+            }
           }
           if (isCandidatePortalLesson && assignmentsRes.ok && Array.isArray(assignmentsData?.data)) setAllAssignments(assignmentsData.data)
           return
@@ -796,9 +820,6 @@ function LessonContent() {
 
   // Ref to track if we are in quiz mode (to prevent auto-resume)
   const isQuizActiveRef = useRef(false)
-  const isPlayingRef = useRef(false)
-  /** false after tab hide / blur — blocks segment switch, loadedmetadata, canplay from calling play() until user clicks Play */
-  const playbackAllowedRef = useRef(false)
   useEffect(() => {
     isQuizActiveRef.current = videoPaused || currentQuestionIdx !== null
   }, [videoPaused, currentQuestionIdx])

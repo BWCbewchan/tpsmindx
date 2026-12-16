@@ -63,6 +63,7 @@ export async function onboardingProgressForCodes(
   stage: 'pedagogy_training' | 'teacher_onboarding',
 ) {
   const normalizedCodes = codes.map((code) => code.trim().toLowerCase()).filter(Boolean)
+  const usesLectureReviewCredit = stage === 'teacher_onboarding' && normalizedCodes.length > 0
   const [result, reviewResult, exemption] = await Promise.all([
     client.query(
       `WITH current_videos AS (
@@ -89,7 +90,7 @@ export async function onboardingProgressForCodes(
        ORDER BY v.lesson_number`,
       [normalizedCodes, stage],
     ),
-    normalizedCodes.length > 0
+    usesLectureReviewCredit
       ? client
           .query<{ max_total_lesson: number | null }>(
             `SELECT MAX(COALESCE(total_lesson, 0))::int AS max_total_lesson
@@ -99,27 +100,12 @@ export async function onboardingProgressForCodes(
           )
           .catch(() => ({ rows: [{ max_total_lesson: 0 }] }))
       : Promise.resolve({ rows: [{ max_total_lesson: 0 }] }),
-    normalizedCodes.length > 0
+    usesLectureReviewCredit
       ? client.query<{ completed: boolean }>(
           `SELECT EXISTS (
              SELECT 1 FROM lecture_review_applications app
              WHERE app.teaching_block = 'age_4_plus'
-               AND (
-                 LOWER(TRIM(app.lms_code)) = ANY($1::text[])
-                 OR EXISTS (
-                   SELECT 1 FROM teachers teacher
-                   JOIN hr_candidates candidate ON candidate.is_deleted = false
-                     AND (teacher.hr_candidate_id = candidate.id OR (
-                       TRIM(COALESCE(candidate.email, '')) <> '' AND
-                       LOWER(TRIM(candidate.email)) IN (
-                         LOWER(TRIM(COALESCE(teacher.work_email, ''))),
-                         LOWER(TRIM(COALESCE(teacher.personal_email, '')))
-                     )))
-                   WHERE LOWER(TRIM(teacher.code)) = LOWER(TRIM(app.lms_code))
-                     AND (LOWER(TRIM(candidate.candidate_code)) = ANY($1::text[])
-                       OR 'candidate-' || candidate.id = ANY($1::text[]))
-                 )
-               )
+               AND LOWER(TRIM(app.lms_code)) = ANY($1::text[])
            ) AS completed`,
           [normalizedCodes],
         )
@@ -196,43 +182,43 @@ export async function closeTheoryAttempt(
      WHERE id = $1 AND status = 'in_progress' RETURNING *`,
     [attemptId, JSON.stringify(answers), grading.normalizedScore],
   )
-  if (attempt.candidate_id != null) {
-    const candidateCode = await candidateCodeForExam(client, Number(attempt.candidate_id))
-    const progress = await onboardingProgressForCodes(
-      client, [candidateCode, `candidate-${attempt.candidate_id}`], 'pedagogy_training',
-    )
-    const completedLessons = progress.unlocked ? 4 : progress.lessons.filter((lesson) => lesson.complete).length
-    await client.query(
-    `UPDATE lecture_review_applications
-     SET theory_score = $2, total_lesson = NULLIF($4, 0),
-       training_status = CASE WHEN $4 >= 4 AND evaluation_score > 0
-         THEN 'Đã hoàn thành tập huấn' ELSE 'Chưa hoàn thành tập huấn' END,
-       updated_at = NOW()
-     WHERE LOWER(TRIM(lms_code)) = $1
-        OR LOWER(TRIM(lms_code)) IN (
-          SELECT LOWER(TRIM(t.code)) FROM teachers t
-          JOIN hr_candidates c ON c.id = $3
-          WHERE t.hr_candidate_id = c.id
-             OR (TRIM(COALESCE(c.email, '')) <> '' AND
-                 LOWER(TRIM(c.email)) IN (
-                   LOWER(TRIM(COALESCE(t.work_email, ''))),
-                   LOWER(TRIM(COALESCE(t.personal_email, '')))
-                 ))
-        )`,
-      [candidateCode, grading.normalizedScore, attempt.candidate_id, completedLessons],
-    )
-  } else if (attempt.teacher_code) {
+  if (attempt.candidate_id == null && attempt.teacher_code) {
     const teacherCode = String(attempt.teacher_code).trim().toLowerCase()
-    const progress = await onboardingProgressForCodes(client, [teacherCode], 'teacher_onboarding')
+    const teacherRowRes = await client.query<{
+      code: string | null
+      user_name: string | null
+      work_email: string | null
+    }>(
+      `SELECT code, user_name, work_email
+       FROM teachers
+       WHERE LOWER(TRIM(code)) = $1
+          OR LOWER(TRIM(COALESCE(user_name, ''))) = $1
+          OR LOWER(SPLIT_PART(TRIM(COALESCE(work_email, '')), '@', 1)) = $1
+       LIMIT 1`,
+      [teacherCode],
+    )
+    const teacherRow = teacherRowRes.rows[0]
+    const matchCodes = Array.from(
+      new Set(
+        [
+          teacherCode,
+          String(teacherRow?.code || '').trim().toLowerCase(),
+          String(teacherRow?.user_name || '').trim().toLowerCase(),
+          String(teacherRow?.work_email || '').split('@')[0].trim().toLowerCase(),
+        ].filter(Boolean),
+      ),
+    )
+    const progress = await onboardingProgressForCodes(client, matchCodes, 'teacher_onboarding')
     const completedLessons = progress.unlocked ? 4 : progress.lessons.filter((lesson) => lesson.complete).length
     await client.query(
       `UPDATE lecture_review_applications
-       SET theory_score = $2, total_lesson = NULLIF($3, 0),
-         training_status = CASE WHEN $3 >= 4 AND evaluation_score > 0
+       SET theory_score = $2,
+         total_lesson = NULLIF(GREATEST(COALESCE(total_lesson, 0), $3), 0),
+         training_status = CASE WHEN GREATEST(COALESCE(total_lesson, 0), $3) >= 4 AND evaluation_score > 0
            THEN 'Đã hoàn thành tập huấn' ELSE 'Chưa hoàn thành tập huấn' END,
          updated_at = NOW()
-       WHERE LOWER(TRIM(lms_code)) = $1`,
-      [teacherCode, grading.normalizedScore, completedLessons],
+       WHERE LOWER(TRIM(lms_code)) = ANY($1::text[])`,
+      [matchCodes, grading.normalizedScore, completedLessons],
     )
   }
   return closed.rows[0]

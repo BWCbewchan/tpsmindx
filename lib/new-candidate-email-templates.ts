@@ -1,9 +1,10 @@
 import { isDateOnly, isWebUrl, type CandidateEmailType, type NewCandidate } from '@/lib/new-candidates'
 import { MINDX_AI_EMAIL_LOGO_PUBLIC_PATH, MINDX_EMAIL_LOGO_CID } from '@/lib/email-branding'
+import type { RecruitmentHrContact } from '@/lib/new-candidate-hr-contacts'
 
 export const CANDIDATE_EMAIL_SENDER = { name: 'TPS HR Teaching', email: 'hr-teaching@mindx.edu.vn' } as const
 export type CandidateEmailContent = { subject: string; html: string }
-export type CandidateEmailTemplate = (candidate: NewCandidate) => CandidateEmailContent
+export type CandidateEmailTemplate = (candidate: NewCandidate, contact: RecruitmentHrContact) => CandidateEmailContent
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
@@ -49,22 +50,22 @@ function officeDetails(): string {
 <span class="email-contact" style="display:inline-block;margin-left:16px;"><strong style="color:#d0021b;">W</strong> <a href="https://mindx.edu.vn" style="color:#0b63d1;">mindx.edu.vn</a></span></p>`
 }
 
-function resultFooter(): string {
+function resultFooter(contact: RecruitmentHrContact): string {
   return `<tr><td class="email-pad" style="padding:0 40px 28px;font-size:14px;color:#222222;">
 <p style="margin:0 0 10px;font-weight:bold;">MindX School - Team Teaching</p>
-<p style="margin:0 0 12px;"><span style="display:inline-block;"><strong style="color:#d32f2f;">M</strong> +84 966 834 885</span>
+<p style="margin:0 0 12px;"><span style="display:inline-block;"><strong style="color:#d32f2f;">M</strong> ${escapeHtml(contact.signaturePhone)}</span>
 <span class="email-contact" style="display:inline-block;margin-left:24px;"><strong style="color:#d32f2f;">E</strong> <a href="mailto:${CANDIDATE_EMAIL_SENDER.email}" style="color:#0b63d1;">${CANDIDATE_EMAIL_SENDER.email}</a></span></p>
 <p style="margin:0 0 14px;font-weight:bold;">--------------------------</p>
 ${logo()}<p style="margin:12px 0 28px;font-weight:bold;color:#111;">Be extraordinary</p>
 ${officeDetails()}</td></tr>`
 }
 
-function resultHtml(body: string, width = 768): string {
+function resultHtml(body: string, contact: RecruitmentHrContact, width = 768): string {
   return documentHtml('Thông báo kết quả phỏng vấn', `<tr><td class="email-pad" align="center" style="padding:32px 40px;border-bottom:2px solid #e53935;background:#ffffff;background-image:linear-gradient(135deg,#ffffff 0%,#fff5f5 100%);">
 ${logo(true)}<h1 class="email-title" style="margin:20px 0 0;font-size:24px;line-height:1.4;color:#d32f2f;">THÔNG BÁO KẾT QUẢ PHỎNG VẤN</h1>
 <p style="margin:8px 0 0;font-size:14px;">MindX Technology &amp; Startup School</p></td></tr>
 <tr><td class="email-pad" style="padding:40px 40px 12px;">${body}
-<p style="margin-bottom:0;">Trân trọng,<br><strong>Thanh Thảo</strong><br>---</p></td></tr>${resultFooter()}`, width)
+<p style="margin-bottom:0;">Trân trọng,<br><strong>${escapeHtml(contact.name)}</strong><br>---</p></td></tr>${resultFooter(contact)}`, width)
 }
 
 function resultBox(content: string): string {
@@ -72,7 +73,7 @@ function resultBox(content: string): string {
 <p style="margin:0 0 10px;font-size:16px;"><strong style="color:#e53935;">Kết quả:</strong></p>${content}</div>`
 }
 
-function interviewEmail(candidate: NewCandidate): CandidateEmailContent {
+function interviewEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
   const name = escapeHtml(candidate.full_name)
   const subject = escapeHtml(candidate.subject)
   const detailRow = (label: string, content: string) => `<tr><th class="detail-label" scope="row" align="left" style="padding:12px 16px;font-weight:bold;background:#f8f9fa;width:30%;border-bottom:1px solid #eeeeee;vertical-align:top;">${label}</th><td class="detail-value" style="padding:12px 16px;border-bottom:1px solid #eeeeee;">${content}</td></tr>`
@@ -100,13 +101,13 @@ ${detailRow('Link phỏng vấn', `Tham gia phỏng vấn trực tuyến ${link(
 <ul style="text-align:left;background:#fff2f2;padding:14px 18px 14px 30px;border-radius:10px;border:1px solid #ffcfcf;margin:0;">
 <li>Thời gian hẹn có thể thay đổi phù hợp với lịch của hai bên.</li>
 <li>Nếu không phản hồi email này, lịch hẹn của bạn sẽ bị hủy.</li>
-<li>Mọi thông tin liên hệ số điện thoại: <strong>Thanh Thảo - +84 966 834 885</strong></li>
-<li style="margin-bottom:0;">Nếu vượt qua giờ phỏng vấn 10p nhưng vẫn chưa được duyệt vào link thì vui lòng liên hệ cho <strong>Thanh Thảo</strong>.</li></ul>
-<p style="text-align:center;margin:30px 0;font-size:18px;color:#d0021b;font-weight:bold;text-transform:uppercase;">Bạn vui lòng xác nhận tham gia phỏng vấn bằng cách trả lời tất cả (Reply All) email này</p>
+<li>Mọi thông tin liên hệ số điện thoại: <strong>${escapeHtml(contact.name)} - ${escapeHtml(contact.phone)}</strong></li>
+<li style="margin-bottom:0;">Nếu vượt qua giờ phỏng vấn 10p nhưng vẫn chưa được duyệt vào link thì vui lòng liên hệ cho <strong>${escapeHtml(contact.name)}</strong>.</li></ul>
+<p style="text-align:center;margin:30px 0;font-size:18px;color:#d0021b;font-weight:bold;text-transform:uppercase;">Bạn vui lòng xác nhận tham gia phỏng vấn bằng cách trả lời email này</p>
 <p>Hẹn gặp bạn ở buổi phỏng vấn!</p><p>Trân trọng,</p>
 <p style="font-weight:bold;margin-bottom:30px;">MindX School - Team Teaching</p>
 <div style="text-align:left;background:#fafafa;padding:12px 18px;border-radius:10px;border-left:4px solid #d0021b;margin:20px 0;">
-<p style="margin:0 0 4px;"><strong style="color:#d0021b;">M</strong> +84 966 834 885</p>
+<p style="margin:0 0 4px;"><strong style="color:#d0021b;">M</strong> ${escapeHtml(contact.signaturePhone)}</p>
 <p style="margin:0;"><strong style="color:#d0021b;">E</strong> <a href="mailto:${CANDIDATE_EMAIL_SENDER.email}" style="color:#333333;text-decoration:none;">${CANDIDATE_EMAIL_SENDER.email}</a></p></div>
 <div style="margin-top:26px;padding-top:16px;border-top:1px solid #eeeeee;font-size:14px;color:#444444;line-height:1.7;">
 ${officeDetails()}<div style="margin:16px 0;">${logo(false, 100)}</div>
@@ -115,7 +116,7 @@ ${officeDetails()}<div style="margin:16px 0;">${logo(false, 100)}</div>
   }
 }
 
-function passEmail(candidate: NewCandidate): CandidateEmailContent {
+function passEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
   return {
     subject: '[MindX School] Thông báo kết quả phỏng vấn',
     html: resultHtml(`<p><strong><u>${escapeHtml(candidate.full_name)}</u></strong> thân mến,</p>
@@ -126,14 +127,14 @@ ${resultBox(`<p style="margin:0;">Xin chúc mừng! Bạn đã <strong>trúng tu
 <p>Để theo dõi nội dung đào tạo và các quy trình tiếp theo, bạn vui lòng:</p>
 <div style="margin:28px 0;padding:24px;border:1px solid #e5e7eb;border-radius:10px;background:#fcfcfc;">
 <p><strong>Kết nối công việc:</strong></p>
-<p>Liên hệ công việc qua Zalo: <strong style="color:#d32f2f;">+84 966 834 885</strong></p>
-<p style="margin-bottom:0;">Điền thông tin training tại: ${link('https://forms.gle/EvvuJMASfQc2Vua3A', 'Link biểu mẫu')}</p></div>
+<p>Liên hệ công việc qua Zalo (${escapeHtml(contact.name)}): <strong style="color:#d32f2f;">${escapeHtml(contact.phone)}</strong></p>
+<p style="margin-bottom:0;">Điền thông tin training tại: ${link('https://www.tpsmindx.com/hr-candidate-application', 'Link biểu mẫu')}</p></div>
 <p>Nếu có bất kỳ thắc mắc nào, bạn có thể phản hồi trực tiếp qua email này.</p>
-<p>Một lần nữa, MindX Teaching chúc bạn thật nhiều thành công trong chặng đường sắp tới.</p>`),
+<p>Một lần nữa, MindX Teaching chúc bạn thật nhiều thành công trong chặng đường sắp tới.</p>`, contact),
   }
 }
 
-function failEmail(candidate: NewCandidate): CandidateEmailContent {
+function failEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
   return {
     subject: '[MindX School] Thông báo kết quả phỏng vấn',
     html: resultHtml(`<p>Chào <strong><u>${escapeHtml(candidate.full_name)}</u></strong>,</p>
@@ -142,7 +143,37 @@ function failEmail(candidate: NewCandidate): CandidateEmailContent {
 ${resultBox(`<p style="margin:0;">Rất tiếc, hiện tại MindX <strong>chưa thể lựa chọn bạn trở thành Giáo viên / Trợ giảng</strong>.</p>
 <p style="margin:12px 0 0;">Những mục tiêu, định hướng và khả năng của bạn chưa thật sự phù hợp với tiêu chí được đề ra của MindX.</p>`)}
 <p>Bạn có thể liên hệ lại với MindX qua email này nếu có bất kỳ thắc mắc nào.</p>
-<p>Xin chúc bạn thật nhiều may mắn và thành công trong chặng đường sự nghiệp sắp tới.</p>`, 728),
+<p>Xin chúc bạn thật nhiều may mắn và thành công trong chặng đường sự nghiệp sắp tới.</p>`, contact, 728),
+  }
+}
+
+/** A separate message for the interviewer, with the same interview details and brand layout. */
+export function interviewerInterviewEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
+  const interviewer = escapeHtml(candidate.interviewer_name || 'anh/chị')
+  const detailRow = (label: string, value: string) => `<tr><th class="detail-label" scope="row" align="left" style="padding:12px 16px;background:#f8f9fa;width:30%;border-bottom:1px solid #eeeeee;vertical-align:top;">${label}</th><td class="detail-value" style="padding:12px 16px;border-bottom:1px solid #eeeeee;">${value}</td></tr>`
+  return {
+    subject: '[MindX School] Lịch phỏng vấn ứng viên',
+    html: documentHtml('Lịch phỏng vấn ứng viên', `<tr><td class="email-pad" style="padding:24px 32px;color:#333333;">
+<div style="text-align:center;margin-bottom:24px;">${logo(true)}<h1 class="email-title" style="font-size:22px;line-height:1.4;color:#d0021b;letter-spacing:1px;margin:24px 0 6px;">LỊCH PHỎNG VẤN ỨNG VIÊN</h1>
+<p style="font-size:14px;color:#555555;margin:4px 0 0;">Giáo Viên/ Trợ Giảng khối ${escapeHtml(candidate.subject)}</p></div>
+<p>Thân chào <strong>${interviewer}</strong>,</p>
+<p>MindX Teaching Team mời anh/chị tham gia buổi phỏng vấn ứng viên <strong>${escapeHtml(candidate.full_name)}</strong> cho vị trí Giáo Viên/ Trợ Giảng khối <strong>${escapeHtml(candidate.subject)}</strong>.</p>
+<div style="border-left:4px solid #d0021b;border-radius:10px;overflow:hidden;margin:20px 0;box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:15px;font-family:Arial,sans-serif;">
+${detailRow('Ứng viên', escapeHtml(candidate.full_name))}
+${detailRow('Bộ môn', escapeHtml(candidate.subject))}
+${detailRow('Cơ sở', escapeHtml(candidate.center_name))}
+${detailRow('Thời gian', formatCandidateInterviewTime(candidate))}
+${detailRow('CV ứng viên', link(candidate.cv_url, 'Xem tại đây'))}
+${detailRow('Link phỏng vấn', `Tham gia trực tuyến ${link(candidate.meet_url, 'tại đây')}`)}
+</table></div>
+<p>Vui lòng xem CV và tham gia đúng thời gian trên. Nếu cần điều chỉnh lịch, anh/chị phản hồi trực tiếp email này hoặc liên hệ <strong>${escapeHtml(contact.name)} - ${escapeHtml(contact.phone)}</strong>.</p>
+<p>Trân trọng,<br><strong>MindX School - Team Teaching</strong></p>
+<div style="background:#fafafa;padding:12px 18px;border-left:4px solid #d0021b;border-radius:10px;">
+<p style="margin:0 0 4px;"><strong style="color:#d0021b;">M</strong> ${escapeHtml(contact.signaturePhone)}</p>
+<p style="margin:0;"><strong style="color:#d0021b;">E</strong> <a href="mailto:${CANDIDATE_EMAIL_SENDER.email}" style="color:#333333;">${CANDIDATE_EMAIL_SENDER.email}</a></p></div>
+<div style="margin-top:26px;padding-top:16px;border-top:1px solid #eeeeee;font-size:14px;">${officeDetails()}<p style="margin:12px 0 0;"><strong>Trường học Công nghệ MindX</strong> · Be extraordinary</p></div>
+</td></tr>`, 768),
   }
 }
 

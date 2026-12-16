@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import vm from 'node:vm'
 import ts from 'typescript'
 
@@ -15,6 +16,9 @@ function load(path, dependencies = {}) {
 const domain = load('../lib/new-candidates.ts')
 const selectSearch = load('../lib/select-search.ts')
 const branding = load('../lib/email-branding.ts', { fs: { default: fs }, path: { default: path } })
+const contacts = load('../lib/new-candidate-hr-contacts.ts')
+const north = contacts.RECRUITMENT_HR_CONTACTS.north
+const south = contacts.RECRUITMENT_HR_CONTACTS.south
 const emailTemplates = load('../lib/new-candidate-email-templates.ts', { '@/lib/new-candidates': domain, '@/lib/email-branding': branding })
 const deliveryPolicy = load('../lib/email-delivery-policy.ts')
 const routes = load('../lib/admin-permission-routes.ts')
@@ -23,7 +27,7 @@ const calendar = load('../lib/lecture-review-calendar-access.ts', { '@/lib/hc-op
 const permissions = load('../lib/menu-permissions.ts', { '@/lib/admin-permission-routes': routes, '@/lib/hc-operations-access': hc, '@/lib/lecture-review-calendar-access': calendar })
 const navigation = load('../lib/navigation-search.ts')
 const valid = () => ({ ...domain.emptyCandidate(), full_name: 'Ứng viên kiểm thử', email: 'candidate@example.com', subject: 'Coding', center_id: 1 })
-const candidate = () => ({ ...valid(), id: 1, version: 2, center_name: 'Cơ sở A', interviewer_name: 'Leader A', interviewer_email: 'leader@example.com', interviewer_code: 'TE-1' })
+const candidate = () => ({ ...valid(), id: 1, version: 2, center_name: 'HN - Cơ sở A', center_tag: 'HN1', center_region: 'HN 1', center_short_code: 'HN-01', interviewer_name: 'Leader A', interviewer_email: 'leader@example.com', interviewer_code: 'TE-1' })
 const user = (role, userRoles = []) => ({ role, userRoles, isActive: true, isAdmin: true, permissions: [] })
 
 test('four stages derive statuses and transitions enforce prerequisites, exclusivity and undo', () => {
@@ -109,38 +113,66 @@ test('actual sidebar and Dock tabs are searchable by their displayed name using 
   }
 })
 
-test('all supplied templates go only to the candidate, even when interviewer email exists or is absent', () => {
-  for (const type of ['interview', 'pass', 'fail']) {
-    for (const interviewer_email of ['leader@example.com', '']) assert.deepEqual([...domain.candidateEmailRecipients({ ...candidate(), interviewer_email }, type)], ['candidate@example.com'])
-  }
-  assert.deepEqual([...domain.candidateEmailRecipients({ email: ' CANDIDATE@example.com ' }, 'interview')], ['candidate@example.com'])
+test('interview targets distinct candidate and interviewer emails; result mail targets the candidate only', () => {
+  assert.deepEqual([...domain.candidateEmailRecipients(candidate(), 'interview')], ['candidate@example.com', 'leader@example.com'])
+  for (const type of ['pass', 'fail']) assert.deepEqual([...domain.candidateEmailRecipients({ ...candidate(), interviewer_email: '' }, type)], ['candidate@example.com'])
+  assert.throws(() => domain.candidateEmailRecipients({ ...candidate(), interviewer_email: '' }, 'interview'))
+  assert.throws(() => domain.candidateEmailRecipients({ ...candidate(), interviewer_email: 'CANDIDATE@example.com' }, 'interview'))
   assert.throws(() => domain.candidateEmailRecipients({ email: 'candidate@example.com,attacker@example.com' }, 'interview'))
   assert.throws(() => domain.candidateEmailRecipients(candidate(), 'unknown'))
 })
 
+test('HR routing uses tag first, then region or city and fails closed for unknown centers', () => {
+  for (const tag of ['HN1', 'HN2', 'Tỉnh Bắc', 'Tỉnh Trung', 'Mini Hub Bắc']) assert.equal(contacts.resolveRecruitmentHrContact({ center_tag: tag })?.area, 'north', tag)
+  for (const tag of ['HCM', 'HCM1', 'HCM2', 'HCM3', 'HCM4', 'HCM5', 'Tỉnh phía Nam', 'Mini Hub Nam']) assert.equal(contacts.resolveRecruitmentHrContact({ center_tag: tag })?.area, 'south', tag)
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_region: 'TỈNH TRUNG' })?.area, 'north')
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_region: 'HCM 4' })?.area, 'south')
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_short_code: 'HN-ONLINE' })?.area, 'north')
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_short_code: 'HCM-Online' })?.area, 'south')
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_tag: 'HN1', center_region: 'HCM 1' })?.area, 'north')
+  assert.equal(contacts.resolveRecruitmentHrContact({ center_tag: 'ONLINE', center_region: 'ONLINE', center_short_code: 'DArt' }), null)
+  assert.equal(south.phone, '+84 346 489 435')
+  assert.equal(south.signaturePhone, '+84 835 220 730')
+})
+
 const NextResponse = { json: (body, init) => new Response(JSON.stringify(body), { status: init?.status || 200, headers: { 'Content-Type': 'application/json' } }) }
-function harness(role = 'hr', { row = candidate(), query: queryOverride, templates, senderAccount = { id: 1 }, sendError } = {}) {
-  const queries = [], sent = []
+function harness(role = 'hr', { row = candidate(), query: queryOverride, templates, senderAccount = { id: 1 }, sendError, leaders = [{ code: 'TE-1', full_name: 'Leader A', email: 'leader@example.com', role_code: 'TE' }] } = {}) {
+  const queries = [], sent = [], sends = new Map()
   let auth = { ok: true, sessionEmail: 'operator@example.com', resolvedAccess: user(role), accessibleCenters: [{ id: 1 }] }
   const pool = { query: async (sql, params) => {
     queries.push({ sql, params })
     if (queryOverride) return queryOverride(sql, params)
-    if (sql.includes('INSERT INTO hr_candidate_email_sends')) return { rows: [{ id: params[0] }], rowCount: 1 }
+    if (sql.includes('SELECT status FROM hr_candidate_email_sends')) {
+      const current = sends.get(`${params[1]}:${params[2]}`)
+      return { rows: current && current.status !== 'failed' ? [{ status: current.status }] : [], rowCount: current ? 1 : 0 }
+    }
+    if (sql.includes('INSERT INTO hr_candidate_email_sends')) {
+      const key = `${params[2]}:${params[3]}`
+      if (sends.get(key)?.status !== undefined && sends.get(key)?.status !== 'failed') return { rows: [], rowCount: 0 }
+      sends.set(key, { id: params[0], status: 'sending' })
+      return { rows: [{ id: params[0] }], rowCount: 1 }
+    }
+    if (sql.startsWith('UPDATE hr_candidate_email_sends')) {
+      for (const entry of sends.values()) if (entry.id === params[0]) entry.status = sql.includes("status = 'failed'") ? 'failed' : params[1]
+      return { rows: [], rowCount: 1 }
+    }
     if (sql.startsWith('UPDATE')) return { rows: [{ id: 1 }], rowCount: 1 }
     return { rows: [row], rowCount: 1 }
   } }
   const server = load('../lib/new-candidates-server.ts', { 'next/server': { NextResponse }, '@/lib/datasource-api-auth': { requireBearerSession: async () => auth }, '@/lib/menu-permissions': permissions, '@/lib/new-candidates': domain })
-  const refs = { getRecruitmentReferences: async () => ({ leaders: [{ code: 'TE-1', full_name: 'Leader A', email: 'leader@example.com', role_code: 'TE' }], centers: [{ id: 1 }] }) }
+  const refs = { getRecruitmentReferences: async () => ({ leaders, centers: [{ id: 1 }] }) }
   const dependencies = { 'next/server': { NextResponse }, '@/lib/db': { default: pool }, '@/lib/new-candidates': domain, '@/lib/new-candidates-server': server, '@/lib/recruitment-references': refs }
   const api = load('../app/api/hr/new-candidates/route.ts', dependencies)
   const email = load('../app/api/hr/new-candidates/[id]/email/route.ts', { ...dependencies,
-    '@/app/api/emails/transporter': { sendMail: async payload => { sent.push(payload); if (sendError) throw sendError; return { sent: true, messageId: 'test' } } },
+    'node:crypto': { randomUUID },
+    '@/app/api/emails/transporter': { sendMail: async payload => { sent.push(payload); const error = typeof sendError === 'function' ? sendError(payload, sent.length) : sendError; if (error) throw error; return { sent: true, messageId: 'test' } } },
     '@/lib/new-candidate-email-templates': { ...emailTemplates, ...templates },
+    '@/lib/new-candidate-hr-contacts': contacts,
     '@/lib/email-delivery-policy': deliveryPolicy,
     '@/lib/email-accounts': { getActiveEmailSenderAccountByEmail: async email => { assert.equal(email, 'hr-teaching@mindx.edu.vn'); return senderAccount } },
   })
   const request = (body = {}, query = '') => ({ text: async () => JSON.stringify(body), nextUrl: new URL(`http://localhost/api/hr/new-candidates${query}`) })
-  return { api, email, queries, sent, request, server, setAuth: value => { auth = value } }
+  return { api, email, queries, sent, sends, request, server, setAuth: value => { auth = value } }
 }
 test('API rejects unauthenticated/outsider and leader create or protected field changes before querying data', async () => {
   for (const role of ['teacher', 'admin']) {
@@ -208,7 +240,7 @@ test('configured template uses server recipients and sender, rejects recipient i
   const body = { type: 'pass', version: 2, requestId: '11111111-1111-4111-8111-111111111111' }
   assert.equal((await h.email.POST(h.request({ ...body, to: 'wrong@example.com' }), context)).status, 400)
   assert.equal((await h.email.POST(h.request(body), context)).status, 200)
-  assert.deepEqual([...h.sent[0].to], ['candidate@example.com'])
+  assert.equal(h.sent[0].to, 'candidate@example.com')
   assert.equal(h.sent[0].emailType, 'candidate_pass')
   assert.equal(h.sent[0].senderAccountEmail, 'hr-teaching@mindx.edu.vn')
   assert.equal(h.sent[0].logoVariant, 'tech-ai')
@@ -221,34 +253,34 @@ test('approved templates populate ticket data, escape HTML and preserve supplied
   const row = { ...candidate(), full_name: 'An <img src=x onerror=alert(1)> & Bình', subject: 'Coding <script>bad()</script>',
     interview_date: '2026-12-15', interview_time: '00:05', cv_url: 'https://example.com/cv?a=1&b=2', meet_url: 'https://meet.google.com/abc-defg-hij' }
   for (const type of ['interview', 'pass', 'fail']) {
-    const mail = emailTemplates.CANDIDATE_EMAIL_TEMPLATES[type](row)
+    const mail = emailTemplates.CANDIDATE_EMAIL_TEMPLATES[type](row, north)
     assert.match(mail.html, /An &lt;img src=x onerror=alert\(1\)&gt; &amp; Bình/)
     assert.doesNotMatch(mail.html, /<script>|<img src=x|Huỳnh Hải Bằng|NaN|undefined|hr-teachingk12hn/)
     assert.match(mail.html, /cid:mindxlogo/)
     assert.match(mail.html, /mailto:hr-teaching@mindx.edu.vn/)
     assert.equal(mail.subject, type === 'interview' ? '[MindX School] Xác nhận phỏng vấn' : '[MindX School] Thông báo kết quả phỏng vấn')
   }
-  const interview = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.interview(row).html
+  const interview = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.interview(row, north).html
   assert.match(interview, /00:05\. Thứ Ba, Ngày 15 Tháng 12 Năm 2026 \(giờ Việt Nam\)/)
   assert.match(interview, /href="https:\/\/example.com\/cv\?a=1&amp;b=2"/)
   assert.match(interview, /href="https:\/\/meet.google.com\/abc-defg-hij"/)
   assert.match(interview, /khối Coding &lt;script&gt;bad\(\)&lt;\/script&gt;/)
   assert.doesNotMatch(interview, /Đã set tại Google Calendar/)
-  const pass = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.pass(row).html
-  assert.match(pass, /https:\/\/forms.gle\/EvvuJMASfQc2Vua3A/)
+  const pass = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.pass(row, north).html
+  assert.match(pass, /https:\/\/www\.tpsmindx\.com\/hr-candidate-application/)
   assert.match(pass, /trúng tuyển vị trí Giảng viên\/Trợ giảng khối Coding &lt;script&gt;/)
-  assert.match(emailTemplates.CANDIDATE_EMAIL_TEMPLATES.fail(row).html, /chưa thể lựa chọn bạn/)
+  assert.match(emailTemplates.CANDIDATE_EMAIL_TEMPLATES.fail(row, north).html, /chưa thể lựa chọn bạn/)
 })
 
 test('missing or unsafe optional fields cannot produce broken dates or executable links', () => {
-  const mail = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.interview({ ...candidate(), cv_url: 'javascript:alert(1)', meet_url: 'data:text/html,test', interview_date: '2026-02-30', interview_time: '25:00' })
+  const mail = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.interview({ ...candidate(), cv_url: 'javascript:alert(1)', meet_url: 'data:text/html,test', interview_date: '2026-02-30', interview_time: '25:00' }, north)
   assert.doesNotMatch(mail.html, /javascript:|data:text|NaN|undefined|href=""/)
   assert.match(mail.html, /Chưa cập nhật/)
   assert.equal(emailTemplates.formatCandidateInterviewTime({ interview_date: '2024-02-29', interview_time: '23:59' }), '23:59. Thứ Năm, Ngày 29 Tháng 02 Năm 2024 (giờ Việt Nam)')
 })
 
 test('recruitment logo uses the transparent source as inline attachment; default branding stays unchanged', () => {
-  const html = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.pass(candidate()).html
+  const html = emailTemplates.CANDIDATE_EMAIL_TEMPLATES.pass(candidate(), north).html
   const preview = emailTemplates.candidateEmailPreviewHtml(html)
   assert.doesNotMatch(preview, /cid:/)
   assert.match(preview, /src="\/email\/mindx-logo-ai-transparent.png"/)
@@ -261,20 +293,78 @@ test('recruitment logo uses the transparent source as inline attachment; default
   assert.equal(branding.ensureEmailLogoInHtml(html), html)
 })
 
-test('invitation preview and actual send share content, candidate recipient and dedicated mailbox', async () => {
+test('invitation previews both personalized messages and sends each from the dedicated mailbox', async () => {
   const row = { ...candidate(), interviewer_email: '', interview_scheduled: true, interview_date: '2026-12-15', interview_time: '14:30', meet_url: 'https://meet.google.com/abc-defg-hij' }
   const h = harness('hr', { row })
   const context = { params: Promise.resolve({ id: '1' }) }
   const preview = await (await h.email.GET(h.request({}, '?type=interview'), context)).json()
   assert.equal(preview.ready, true)
   assert.equal(preview.sender.email, 'hr-teaching@mindx.edu.vn')
-  assert.deepEqual(preview.recipients, ['candidate@example.com'])
+  assert.deepEqual(preview.recipients, ['candidate@example.com', 'leader@example.com'])
   assert.doesNotMatch(preview.content.html, /cid:/)
+  assert.doesNotMatch(preview.interviewerContent.html, /cid:/)
+  assert.match(preview.interviewerContent.html, /Leader A/)
+  assert.doesNotMatch(preview.interviewerContent.html, /Vì bạn ứng tuyển/)
   assert.equal((await h.email.POST(h.request({ type: 'interview', version: 2, requestId: '11111111-1111-4111-8111-111111111111' }), context)).status, 200)
-  assert.deepEqual([...h.sent[0].to], ['candidate@example.com'])
+  assert.equal(h.sent.length, 2)
+  assert.equal(h.sent[0].to, 'candidate@example.com')
+  assert.equal(h.sent[1].to, 'leader@example.com')
   assert.equal(h.sent[0].cc, undefined)
   assert.equal(h.sent[0].senderAccountEmail, 'hr-teaching@mindx.edu.vn')
+  assert.equal(h.sent[1].senderAccountEmail, 'hr-teaching@mindx.edu.vn')
+  assert.equal(h.sent[1].emailType, 'interviewer_interview')
   assert.equal(emailTemplates.candidateEmailPreviewHtml(h.sent[0].html), preview.content.html)
+  assert.equal(emailTemplates.candidateEmailPreviewHtml(h.sent[1].html), preview.interviewerContent.html)
+})
+
+test('southern mail uses Thị Thảo in body, result signatures and the new training link', async () => {
+  const row = { ...candidate(), center_name: 'HCM - Lũy Bán Bích', center_tag: 'HCM4', center_region: 'HCM 4', center_short_code: '414LBB',
+    interview_date: '2026-12-21', interview_time: '10:00', meet_url: 'https://meet.google.com/abc-defg-hij', passed: true, interview_completed: true }
+  const h = harness('hr', { row })
+  const context = { params: Promise.resolve({ id: '1' }) }
+  const preview = await (await h.email.GET(h.request({}, '?type=interview'), context)).json()
+  assert.equal(preview.contact.name, 'Lê Thị Thảo')
+  assert.match(preview.content.html, /Lê Thị Thảo - \+84 346 489 435/)
+  assert.match(preview.content.html, /\+84 835 220 730/)
+  assert.match(preview.interviewerContent.html, /Lê Thị Thảo - \+84 346 489 435/)
+  const result = await (await h.email.GET(h.request({}, '?type=pass'), context)).json()
+  assert.match(result.content.html, /https:\/\/www\.tpsmindx\.com\/hr-candidate-application/)
+  assert.match(result.content.html, /Liên hệ công việc qua Zalo \(Lê Thị Thảo\).*?\+84 346 489 435/)
+  assert.match(result.content.html, /Trân trọng,<br><strong>Lê Thị Thảo<\/strong>/)
+  assert.match(result.content.html, /\+84 835 220 730/)
+  assert.doesNotMatch(result.content.html, /forms\.gle|Thanh Thảo<\/strong>/)
+  const fail = await (await h.email.GET(h.request({}, '?type=fail'), context)).json()
+  assert.match(fail.content.html, /Trân trọng,<br><strong>Lê Thị Thảo<\/strong>/)
+})
+
+test('invalid or inactive interviewer and unknown region block interview before claiming a send', async () => {
+  const row = { ...candidate(), interview_date: '2026-12-21', interview_time: '10:00', meet_url: 'https://meet.google.com/abc-defg-hij' }
+  for (const options of [{ row, leaders: [] }, { row: { ...row, center_tag: 'ONLINE', center_region: 'ONLINE', center_short_code: 'DArt', center_name: 'Digital Art' } }]) {
+    const h = harness('hr', options)
+    const context = { params: Promise.resolve({ id: '1' }) }
+    const preview = await (await h.email.GET(h.request({}, '?type=interview'), context)).json()
+    assert.equal(preview.ready, false)
+    assert.equal((await h.email.POST(h.request({ type: 'interview', version: 2, requestId: randomUUID() }), context)).status, 409)
+    assert.equal(h.sent.length, 0)
+    assert.equal(h.queries.some(q => q.sql.includes('INSERT INTO hr_candidate_email_sends')), false)
+  }
+})
+
+test('after candidate mail succeeds, retry sends only the previously failed interviewer mail', async () => {
+  const row = { ...candidate(), interview_date: '2026-12-21', interview_time: '10:00', meet_url: 'https://meet.google.com/abc-defg-hij' }
+  const h = harness('hr', { row, sendError: (_payload, call) => call === 2 ? Object.assign(new Error('SMTP auth'), { code: 'EAUTH', command: 'AUTH' }) : null })
+  const context = { params: Promise.resolve({ id: '1' }) }
+  const first = await h.email.POST(h.request({ type: 'interview', version: 2, requestId: randomUUID() }), context)
+  assert.equal(first.status, 502)
+  assert.match((await first.json()).error, /ứng viên đã gửi/i)
+  assert.equal(h.sends.get('interview:2').status, 'sent')
+  assert.equal(h.sends.get('interview_leader:2').status, 'failed')
+  const retry = await h.email.POST(h.request({ type: 'interview', version: 2, requestId: randomUUID() }), context)
+  assert.equal(retry.status, 200)
+  assert.equal(h.sent.filter(payload => payload.to === 'candidate@example.com').length, 1)
+  assert.equal(h.sent.filter(payload => payload.to === 'leader@example.com').length, 2)
+  assert.equal(h.sends.get('interview_leader:2').status, 'sent')
+  assert.equal((await h.email.POST(h.request({ type: 'interview', version: 2, requestId: randomUUID() }), context)).status, 409)
 })
 
 test('missing schedule, wrong result and missing sender cannot claim or send a message', async () => {

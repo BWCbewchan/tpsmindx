@@ -15,7 +15,10 @@ export const CANDIDATE_SELECT = `SELECT n.*,
   TO_CHAR(n.application_date, 'YYYY-MM-DD') AS application_date,
   COALESCE(TO_CHAR(n.interview_date, 'YYYY-MM-DD'), '') AS interview_date,
   COALESCE(TO_CHAR(n.interview_time, 'HH24:MI'), '') AS interview_time,
-  COALESCE(NULLIF(c.display_name, ''), c.full_name) AS center_name
+  COALESCE(NULLIF(c.display_name, ''), c.full_name) AS center_name,
+  COALESCE(c.region, '') AS center_region,
+  COALESCE(c.tag, '') AS center_tag,
+  COALESCE(c.short_code, '') AS center_short_code
   FROM hr_new_candidates n JOIN centers c ON c.id = n.center_id`
 
 export function canAccessCandidate(candidate: Pick<NewCandidate, 'center_id' | 'interviewer_email'>, access: { canManage: boolean; sessionEmail: string; accessibleCenters: { id: number }[] }): boolean {

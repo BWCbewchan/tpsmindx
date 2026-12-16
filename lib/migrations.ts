@@ -4901,6 +4901,18 @@ const migrations: Migration[] = [
 
 migrations.push({ name: 'hr_new_candidates_v154', version: 154, sql: NEW_CANDIDATES_SCHEMA })
 
+migrations.push({
+  name: 'V156_candidate_interviewer_email_delivery',
+  version: 156,
+  sql: `
+    ALTER TABLE hr_candidate_email_sends
+      DROP CONSTRAINT IF EXISTS hr_candidate_email_sends_email_type_check;
+    ALTER TABLE hr_candidate_email_sends
+      ADD CONSTRAINT hr_candidate_email_sends_email_type_check
+      CHECK (email_type IN ('interview', 'interview_leader', 'pass', 'fail'));
+  `,
+})
+
 // ========== HÀM CHẠY MIGRATIONS ==========
 
 let migrationRan = false

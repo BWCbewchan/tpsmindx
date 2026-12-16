@@ -47,6 +47,13 @@ export async function POST(request: NextRequest) {
     const values: unknown[] = []
     const assignments = Object.entries(columns).map(([column, header]) => {
       values.push(String(source[header] || '').trim())
+      if (column === 'rate_k12_check' || column === 'rank_k12_check') {
+        return `"${column}" = CASE WHEN EXISTS (
+          SELECT 1 FROM salary_deals sd WHERE sd.applied_teacher_code = teachers.code
+            AND sd.deal_type = 'salary_deal' AND sd.status = 'tegl_plus_approved'
+            AND sd.salary_applied_at IS NOT NULL
+        ) THEN "${column}" ELSE COALESCE(NULLIF($${values.length}, ''), "${column}") END`
+      }
       return `"${column}" = COALESCE(NULLIF($${values.length}, ''), "${column}")`
     })
     // Preserve existing snapshot entries when the upstream sheet has blanks.

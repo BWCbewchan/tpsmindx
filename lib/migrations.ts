@@ -4902,6 +4902,24 @@ const migrations: Migration[] = [
 migrations.push({ name: 'hr_new_candidates_v154', version: 154, sql: NEW_CANDIDATES_SCHEMA })
 
 migrations.push({
+  name: 'V155_salary_deal_payroll_application',
+  version: 155,
+  sql: `
+    ALTER TABLE salary_deals
+      ADD COLUMN IF NOT EXISTS payroll_month VARCHAR(7) CHECK (payroll_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+      ADD COLUMN IF NOT EXISTS salary_applied_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS applied_teacher_code TEXT,
+      ADD COLUMN IF NOT EXISTS previous_rate INTEGER,
+      ADD COLUMN IF NOT EXISTS approved_rate INTEGER,
+      ADD COLUMN IF NOT EXISTS previous_rank TEXT,
+      ADD COLUMN IF NOT EXISTS approved_rank TEXT;
+    CREATE INDEX IF NOT EXISTS idx_salary_deals_applied_teacher
+      ON salary_deals (LOWER(applied_teacher_code), payroll_month)
+      WHERE salary_applied_at IS NOT NULL;
+  `,
+})
+
+migrations.push({
   name: 'V156_candidate_interviewer_email_delivery',
   version: 156,
   sql: `

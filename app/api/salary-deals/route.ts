@@ -6,6 +6,8 @@ import pool from '@/lib/db';
 import { createNotification } from '@/lib/notification-service';
 import { NextRequest, NextResponse } from 'next/server';
 import type { PoolClient } from 'pg';
+import { applyApprovedSalaryDeal, SalaryApplicationError } from '@/lib/salary-deal-application';
+import { salaryRankForRate } from '@/lib/salary-rank-table';
 
 const LEADER_ROLES = ['CL', 'AL', 'RL', 'TC', 'TE'];
 const MINDX_EMAIL_RE = /^[^@\s]+@mindx\.(net|com|edu)\.vn$/i;
@@ -282,6 +284,7 @@ export async function POST(request: NextRequest) {
       deal_salary_amount,
       teacher_experience,
       teacher_certificates,
+      payroll_month,
     } = body;
 
     const teacherCode = String(teacher_codename || '').trim();
@@ -392,6 +395,12 @@ export async function POST(request: NextRequest) {
     if (deal_type === 'bonus' && !String(bonus_reason || '').trim()) {
       return NextResponse.json({ success: false, error: 'Vui lòng nhập lý do bonus.' }, { status: 400 });
     }
+    if (deal_type === 'salary_deal' && !salaryRankForRate(amount)) {
+      return NextResponse.json({ success: false, error: 'Mức deal phải khớp một bậc rate chuẩn T0–T20.' }, { status: 400 });
+    }
+    if (deal_type !== 'salary_deal' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(payroll_month || ''))) {
+      return NextResponse.json({ success: false, error: 'Vui lòng chọn tháng công áp dụng.' }, { status: 400 });
+    }
     if (deal_type === 'salary_deal' && !String(teacher_experience || '').trim()) {
       return NextResponse.json({ success: false, error: 'Vui lòng nhập kinh nghiệm giáo viên.' }, { status: 400 });
     }
@@ -408,8 +417,8 @@ export async function POST(request: NextRequest) {
         teacher_name, teacher_codename, teacher_email,
         class_code, bonus_amount, bonus_reason,
         deal_salary_amount, teacher_experience, teacher_certificates,
-        status
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')
+        status, payroll_month
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending',$17)
       RETURNING *
     `,
       [
@@ -429,10 +438,13 @@ export async function POST(request: NextRequest) {
         deal_type === 'salary_deal' ? amount : null,
         deal_type === 'salary_deal' ? String(teacher_experience).trim() : null,
         deal_type === 'salary_deal' ? String(teacher_certificates || '').trim() || null : null,
+        deal_type !== 'salary_deal' ? payroll_month : null,
       ],
     );
 
     const newDeal = result.rows[0];
+    client.release();
+    client = undefined;
 
     const requestLabel = deal_type === 'salary_reduction' ? 'Hạ lương' : deal_type === 'salary_deal' ? 'Deal lương' : 'Bonus';
     await createNotification({
@@ -441,7 +453,7 @@ export async function POST(request: NextRequest) {
       content: `${resolvedManager.full_name} đã đăng ký phiếu cho ${resolvedTeacherName}.`,
       type: 'salary_deal',
       link: `/admin/deal-luong?type=${deal_type}`,
-    });
+    }).catch(err => console.error('Notification error:', err));
 
     // Gửi thông báo trong app cho người tạo
     await createNotification({
@@ -471,6 +483,7 @@ export async function POST(request: NextRequest) {
 // PATCH: TEGL khu vực duyệt bước đầu. Phiếu cũ vẫn giữ luồng Admin để tương thích.
 export async function PATCH(request: NextRequest) {
   let client;
+  let inTransaction = false;
   try {
     const auth = await requireBearerSession(request);
     if (!auth.ok) return auth.response;
@@ -479,7 +492,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Bạn chưa được cấp quyền xác nhận thỏa thuận lương.' }, { status: 403 });
     }
     const body = await request.json();
-    const { id, action, note } = body;
+    const { id, action, note, payroll_month } = body;
 
     if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0 || !['approve', 'reject'].includes(action)) {
       return NextResponse.json(
@@ -497,8 +510,9 @@ export async function PATCH(request: NextRequest) {
     const reviewer_email = auth.sessionEmail;
 
     client = await pool.connect();
-
-    const current = await client.query('SELECT * FROM salary_deals WHERE id = $1', [
+    await client.query('BEGIN');
+    inTransaction = true;
+    const current = await client.query('SELECT * FROM salary_deals WHERE id = $1 FOR UPDATE', [
       id,
     ]);
     if (current.rowCount === 0) {
@@ -586,6 +600,11 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    if (newStatus === 'tegl_plus_approved') {
+      // Old pending forms can choose their missing payroll month at final review.
+      const effectiveMonth = deal.deal_type === 'salary_deal' ? null : (deal.payroll_month || payroll_month || null);
+      await applyApprovedSalaryDeal(client, { ...deal, payroll_month: effectiveMonth });
+    }
     const result = await client.query(
       `UPDATE salary_deals SET ${updateFields} WHERE id = $5 AND status = $6 RETURNING *`,
       [...updateValues, deal.status],
@@ -595,6 +614,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updatedDeal = result.rows[0];
+    await client.query('COMMIT');
+    inTransaction = false;
+    client.release();
+    client = undefined;
     const statusLabel = action === 'approve' ? 'xác nhận' : 'từ chối';
 
     // Xác định nội dung thông báo dựa trên trạng thái mới
@@ -635,7 +658,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (newStatus === 'tegl_approved' && isNewRequest) {
-      const finalReviewers = await client.query<{ email: string }>(
+      const finalReviewers = await pool.query<{ email: string }>(
         `SELECT DISTINCT u.email FROM app_users u JOIN user_roles ur ON ur.user_id = u.id
          WHERE ur.role_code = 'TEGL+' AND u.is_active = true`,
       );
@@ -656,10 +679,11 @@ export async function PATCH(request: NextRequest) {
   } catch (error: unknown) {
     console.error('Salary deals PATCH error:', error);
     return NextResponse.json(
-      { success: false, error: 'Lỗi máy chủ' },
-      { status: 500 },
+      { success: false, error: error instanceof SalaryApplicationError ? error.message : 'Lỗi máy chủ' },
+      { status: error instanceof SalaryApplicationError ? 400 : 500 },
     );
   } finally {
+    if (client && inTransaction) await client.query('ROLLBACK');
     client?.release();
   }
 }

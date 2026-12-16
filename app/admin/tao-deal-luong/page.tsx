@@ -27,11 +27,12 @@ type FormValues = {
   teacher_certificates: string
   bonus_amount: string
   bonus_reason: string
+  payroll_month: string
 }
 const emptyForm: FormValues = {
   teacher_name: '', teacher_codename: '', teacher_email: '', class_code: '',
   deal_salary_amount: '', teacher_experience: '', teacher_certificates: '',
-  bonus_amount: '', bonus_reason: '',
+  bonus_amount: '', bonus_reason: '', payroll_month: '',
 }
 const fieldClass = 'h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-900 outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-[#b00020] focus:ring-4 focus:ring-[#b00020]/10'
 const iconFieldClass = fieldClass.replace('px-4', 'pl-10 pr-10')
@@ -240,6 +241,7 @@ export default function SalaryRegistrationPage() {
     event.preventDefault()
     if (!managerEmail) return toast.error(leaderLoadError || 'Vui lòng chọn tên quản lý')
     if (!requestType) return toast.error('Vui lòng chọn mục đăng ký')
+    if (requestType === 'salary_deal' && !form.deal_salary_amount) return toast.error('Vui lòng chọn bậc và rate đề xuất')
     setSaving(true)
     try {
       const response = await fetch('/api/salary-deals', {
@@ -454,6 +456,13 @@ export default function SalaryRegistrationPage() {
               </div>
               {requestType !== 'salary_deal' && (
                 <div>
+                  <FieldLabel htmlFor="salary-payroll-month">Tháng công áp dụng</FieldLabel>
+                  <input id="salary-payroll-month" type="month" className={fieldClass} value={form.payroll_month} onChange={(event) => update('payroll_month', event.target.value)} required />
+                  <p className="mt-1.5 text-xs text-slate-500">Chỉ áp dụng cho lớp này trong tháng đã chọn. Bonus cộng theo từng buổi đã xác nhận.</p>
+                </div>
+              )}
+              {requestType !== 'salary_deal' && (
+                <div>
                   <FieldLabel htmlFor="salary-class-code">Mã lớp</FieldLabel>
                   <input id="salary-class-code" className={fieldClass} value={form.class_code} onChange={(event) => update('class_code', event.target.value)} placeholder="BH-C4K-GB41" required />
                 </div>
@@ -461,8 +470,9 @@ export default function SalaryRegistrationPage() {
               {requestType === 'salary_deal' && (
                 <>
                   <div>
-                    <FieldLabel htmlFor="salary-deal-amount">Mức deal đề xuất (VNĐ)</FieldLabel>
-                    <input id="salary-deal-amount" type="number" min="1" step="1" className={fieldClass} value={form.deal_salary_amount} onChange={(event) => update('deal_salary_amount', event.target.value)} placeholder="100000" required />
+                    <FieldLabel>Bậc và rate đề xuất</FieldLabel>
+                    <SearchableSelect value={form.deal_salary_amount} onChange={(value) => update('deal_salary_amount', value)} options={SALARY_RANK_TABLE.map((row) => ({ value: String(row.teacherRate), label: `${row.rank} · ${money(row.teacherRate)}/giờ` }))} placeholder="Chọn bậc rate chuẩn" searchPlaceholder="Tìm bậc hoặc mức tiền..." />
+                    <p className="mt-1.5 text-xs text-slate-500">TEGL+ xác nhận sẽ cập nhật bậc và rate mới vào hồ sơ TPS.</p>
                   </div>
                   <div className="md:col-span-2">
                     <FieldLabel htmlFor="salary-experience">Kinh nghiệm làm việc của giáo viên</FieldLabel>
@@ -478,7 +488,7 @@ export default function SalaryRegistrationPage() {
               {requestType === 'bonus' && (
                 <>
                   <div>
-                    <FieldLabel htmlFor="salary-bonus-amount">Mức bonus đề xuất (VNĐ)</FieldLabel>
+                    <FieldLabel htmlFor="salary-bonus-amount">Bonus mỗi buổi đã xác nhận (VNĐ)</FieldLabel>
                     <input id="salary-bonus-amount" type="number" min="1" step="1" className={fieldClass} value={form.bonus_amount} onChange={(event) => update('bonus_amount', event.target.value)} placeholder="20000" required />
                   </div>
                   <div className="md:col-span-2">

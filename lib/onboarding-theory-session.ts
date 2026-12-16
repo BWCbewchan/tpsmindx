@@ -53,21 +53,11 @@ export async function requireOnboardingTheoryLearner(request: NextRequest): Prom
     return { ok: false, response: NextResponse.json({ success: false, error: 'Tài khoản chưa được liên kết với hồ sơ giáo viên.' }, { status: 403 }) }
   }
 
-  const linkedCandidate = await pool.query(
-    `SELECT id, LOWER(TRIM(candidate_code)) AS code FROM hr_candidates
-     WHERE is_deleted = false AND (id = $1 OR LOWER(TRIM(email)) = $2)
-     ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END, id DESC LIMIT 1`,
-    [row.hr_candidate_id || 0, email],
-  )
-  const candidate = linkedCandidate.rows[0]
   const teacherCode = String(row.code).trim().toLowerCase()
-  const candidateId = candidate ? Number(candidate.id) : null
   const codes = new Set<string>([
     teacherCode,
     String(row.user_name || '').trim().toLowerCase(),
     String(row.work_email || '').split('@')[0].trim().toLowerCase(),
-    candidate ? String(candidate.code) : '',
-    candidateId ? `candidate-${candidateId}` : '',
   ].filter(Boolean))
-  return { ok: true, candidateId, teacherCode, codes: [...codes] }
+  return { ok: true, candidateId: null, teacherCode, codes: [...codes] }
 }

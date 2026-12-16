@@ -461,28 +461,7 @@ export async function POST(request: NextRequest) {
     )
     const newApplication = insertResult.rows[0]
 
-    // A candidate may complete the theory test before the review application exists.
-    await pool.query(
-      `UPDATE lecture_review_applications app
-       SET theory_score = attempt.score,
-           training_status = 'Chưa hoàn thành tập huấn', updated_at = NOW()
-       FROM hr_candidates candidate
-       JOIN onboarding_theory_attempts attempt ON attempt.candidate_id = candidate.id
-       WHERE app.id = $1 AND attempt.status = 'graded'
-         AND (
-           LOWER(TRIM(candidate.candidate_code)) = LOWER(TRIM(app.lms_code))
-           OR EXISTS (
-             SELECT 1 FROM teachers t WHERE LOWER(TRIM(t.code)) = LOWER(TRIM(app.lms_code))
-               AND (t.hr_candidate_id = candidate.id OR
-                 (TRIM(COALESCE(candidate.email, '')) <> '' AND
-                  LOWER(TRIM(candidate.email)) IN (
-                    LOWER(TRIM(COALESCE(t.work_email, ''))),
-                    LOWER(TRIM(COALESCE(t.personal_email, '')))
-                  )))
-           )
-         )`,
-      [newApplication.id],
-    )
+    // A teacher may complete the teacher_onboarding theory test before the review application exists.
     await pool.query(
       `UPDATE lecture_review_applications app
        SET theory_score = attempt.score,
@@ -490,7 +469,18 @@ export async function POST(request: NextRequest) {
        FROM onboarding_theory_attempts attempt
        WHERE app.id = $1 AND attempt.status = 'graded'
          AND attempt.candidate_id IS NULL
-         AND LOWER(TRIM(attempt.teacher_code)) = LOWER(TRIM(app.lms_code))`,
+         AND (
+           LOWER(TRIM(attempt.teacher_code)) = LOWER(TRIM(app.lms_code))
+           OR EXISTS (
+             SELECT 1 FROM teachers t
+             WHERE LOWER(TRIM(t.code)) = LOWER(TRIM(app.lms_code))
+               AND LOWER(TRIM(attempt.teacher_code)) IN (
+                 LOWER(TRIM(t.code)),
+                 LOWER(TRIM(COALESCE(t.user_name, ''))),
+                 LOWER(SPLIT_PART(TRIM(COALESCE(t.work_email, '')), '@', 1))
+               )
+           )
+         )`,
       [newApplication.id],
     )
     // Kế thừa điểm lý thuyết cao nhất từ phiếu duyệt giảng cũ (kể cả dữ liệu Import CSV) nếu chưa có bài thi trên hệ thống.

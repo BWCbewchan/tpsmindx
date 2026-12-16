@@ -22,6 +22,7 @@ vm.runInNewContext(compiled, {
   process: { cwd: () => process.cwd(), env: {} },
   require: name => {
     if (name === '@/lib/db' || name === '@/lib/supabase-s3') return {}
+    if (name === '@/lib/salary-rank-table') return { SALARY_RANK_TABLE: [], parseSalaryRate: () => null, salaryRankForRate: () => null }
     return require(name)
   },
 })

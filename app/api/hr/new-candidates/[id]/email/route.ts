@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { randomUUID } from 'node:crypto'
 import pool from '@/lib/db'
 import { sendMail, type MailSendResult } from '@/app/api/emails/transporter'
 import { getActiveEmailSenderAccountByEmail } from '@/lib/email-accounts'
 import { canSafelyFailoverEmail } from '@/lib/email-delivery-policy'
 import { CANDIDATE_EMAIL_TYPES, candidateEmailRecipients, CandidateValidationError, isDateOnly, isWebUrl, type CandidateEmailType, type NewCandidate } from '@/lib/new-candidates'
-import { CANDIDATE_EMAIL_SENDER, CANDIDATE_EMAIL_TEMPLATES, candidateEmailPreviewHtml } from '@/lib/new-candidate-email-templates'
+import { CANDIDATE_EMAIL_SENDER, CANDIDATE_EMAIL_TEMPLATES, candidateEmailPreviewHtml, interviewerInterviewEmail, type CandidateEmailContent } from '@/lib/new-candidate-email-templates'
+import { resolveRecruitmentHrContact } from '@/lib/new-candidate-hr-contacts'
 import { CANDIDATE_SELECT, readCandidateBody, recruitmentError, requireRecruitmentAccess } from '@/lib/new-candidates-server'
+import { getRecruitmentReferences } from '@/lib/recruitment-references'
 
 export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ id: string }> }
@@ -23,16 +26,28 @@ async function emailContext(request: NextRequest, context: Context) {
 
 async function prepare(candidate: NewCandidate, type: CandidateEmailType) {
   if (!CANDIDATE_EMAIL_TYPES.some(item => item.value === type)) throw new CandidateValidationError('Loại email không hợp lệ.')
+  const contact = resolveRecruitmentHrContact(candidate)
+  if (type === 'interview') {
+    // Resolve the assigned leader again so a changed or deactivated account cannot receive mail.
+    const references = await getRecruitmentReferences()
+    const interviewer = references.leaders.find(item => item.code === candidate.interviewer_code)
+    candidate = { ...candidate, interviewer_name: interviewer?.full_name || '', interviewer_email: interviewer?.email?.trim().toLowerCase() || '' }
+  }
   let error = ''
   let recipients: string[] = []
   try { recipients = candidateEmailRecipients(candidate, type) } catch (e) { error = (e as Error).message }
+  if (!contact) error = 'Chưa xác định được HR phụ trách khu vực của cơ sở này. Vui lòng cập nhật tag hoặc khu vực cơ sở trước khi gửi.'
   if (type === 'interview' && (!candidate.interview_scheduled || !isDateOnly(candidate.interview_date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(candidate.interview_time) || !isWebUrl(candidate.meet_url))) error = 'Vui lòng chọn Hẹn PV và bổ sung ngày, giờ, link Meet hợp lệ trước khi gửi.'
   if (type === 'pass' && !candidate.passed) error = 'Vui lòng đánh dấu Pass trước khi gửi kết quả.'
   if (type === 'fail' && !candidate.failed) error = 'Vui lòng đánh dấu Fail trước khi gửi kết quả.'
   const template = CANDIDATE_EMAIL_TEMPLATES[type]
-  const content = template?.(candidate)
-  const templateReady = Boolean(content?.subject.trim() && content?.html.trim())
-  return { recipients, error, templateReady, content, ready: !error && templateReady }
+  const content = contact ? template?.(candidate, contact) : undefined
+  const interviewerContent = type === 'interview' && contact ? interviewerInterviewEmail(candidate, contact) : undefined
+  const templateReady = Boolean(content?.subject.trim() && content?.html.trim() && (type !== 'interview' || (interviewerContent?.subject.trim() && interviewerContent.html.trim())))
+  const deliveries: { emailType: CandidateEmailType | 'interview_leader'; recipient: string; content: CandidateEmailContent; role: 'candidate' | 'interviewer' }[] = []
+  if (content && recipients[0]) deliveries.push({ emailType: type, recipient: recipients[0], content, role: 'candidate' })
+  if (interviewerContent && recipients[1]) deliveries.push({ emailType: 'interview_leader', recipient: recipients[1], content: interviewerContent, role: 'interviewer' })
+  return { recipients, error, templateReady, content, interviewerContent, contact, deliveries, ready: !error && templateReady && deliveries.length === (type === 'interview' ? 2 : 1) }
 }
 
 export async function GET(request: NextRequest, context: Context) {
@@ -43,6 +58,8 @@ export async function GET(request: NextRequest, context: Context) {
     const prepared = await prepare(access.candidate, type)
     return NextResponse.json({ ...prepared,
       content: prepared.content ? { ...prepared.content, html: candidateEmailPreviewHtml(prepared.content.html) } : undefined,
+      interviewerContent: prepared.interviewerContent ? { ...prepared.interviewerContent, html: candidateEmailPreviewHtml(prepared.interviewerContent.html) } : undefined,
+      deliveries: undefined,
       type, sender: CANDIDATE_EMAIL_SENDER, version: access.candidate.version,
       message: prepared.templateReady ? '' : 'Nội dung email đang chờ cập nhật.',
     }, { headers: { 'Cache-Control': 'no-store' } })
@@ -67,28 +84,47 @@ export async function POST(request: NextRequest, context: Context) {
     } catch {
       return NextResponse.json({ error: 'Chưa đọc được cấu hình tài khoản hr-teaching@mindx.edu.vn. Vui lòng kiểm tra mật khẩu và cấu hình gửi mail trong Giám sát Email.' }, { status: 409 })
     }
-    const claim = await pool.query(`INSERT INTO hr_candidate_email_sends (id, candidate_id, email_type, candidate_version, requested_by_email)
-      SELECT $1, id, $3, version, $5 FROM hr_new_candidates WHERE id = $2 AND version = $4
-      ON CONFLICT DO NOTHING RETURNING id`, [body.requestId, access.candidate.id, type, body.version, access.sessionEmail])
-    if (!claim.rowCount) return NextResponse.json({ error: 'Email đã được gửi/đang xử lý cho phiên bản này, hoặc hồ sơ vừa thay đổi. Hãy tải lại và kiểm tra lịch sử email.' }, { status: 409 })
-    let result: MailSendResult
-    try {
-      result = await sendMail({ to: prepared.recipients, ...prepared.content,
-        senderAccountEmail: CANDIDATE_EMAIL_SENDER.email, logoVariant: 'tech-ai',
-        emailType: `candidate_${type}`, source: '/api/hr/new-candidates',
-        metadata: { candidateId: access.candidate.id, candidateVersion: body.version, requestId: body.requestId, requestedBy: access.sessionEmail },
-      })
-    } catch (error) {
-      // Only release a claim when SMTP definitely did not accept the message.
-      // Unknown delivery outcomes stay locked; the shared transport logs provider details.
-      const safeToRetry = canSafelyFailoverEmail(error)
-      if (safeToRetry) await pool.query("UPDATE hr_candidate_email_sends SET status = 'failed', completed_at = NOW() WHERE id = $1", [body.requestId])
-      return NextResponse.json({ error: safeToRetry
-        ? 'Chưa gửi được email từ hr-teaching@mindx.edu.vn. Vui lòng kiểm tra Giám sát Email rồi thử lại.'
-        : 'Chưa xác định được kết quả gửi. Vui lòng kiểm tra Giám sát Email trước khi gửi lại để tránh trùng thư.' }, { status: 502 })
+    let alreadySent = 0
+    let sentNow = 0
+    for (const delivery of prepared.deliveries) {
+      const existing = await pool.query(`SELECT status FROM hr_candidate_email_sends
+        WHERE candidate_id = $1 AND email_type = $2 AND candidate_version = $3
+          AND status IN ('sending', 'sent') ORDER BY created_at DESC LIMIT 1`,
+      [access.candidate.id, delivery.emailType, body.version])
+      if (existing.rows[0]?.status === 'sent') { alreadySent++; continue }
+      if (existing.rows[0]?.status === 'sending') return NextResponse.json({ error: 'Email đang xử lý hoặc chưa rõ kết quả. Vui lòng kiểm tra Giám sát Email trước khi gửi lại.' }, { status: 409 })
+
+      const deliveryId = sentNow || alreadySent ? randomUUID() : body.requestId
+      const claim = await pool.query(`INSERT INTO hr_candidate_email_sends (id, candidate_id, email_type, candidate_version, requested_by_email)
+        SELECT $1, id, $3, version, $5 FROM hr_new_candidates WHERE id = $2 AND version = $4
+        ON CONFLICT DO NOTHING RETURNING id`, [deliveryId, access.candidate.id, delivery.emailType, body.version, access.sessionEmail])
+      if (!claim.rowCount) return NextResponse.json({ error: 'Email đã được gửi/đang xử lý, hoặc hồ sơ vừa thay đổi. Hãy tải lại và kiểm tra Giám sát Email.' }, { status: 409 })
+
+      let result: MailSendResult
+      try {
+        result = await sendMail({ to: delivery.recipient, ...delivery.content,
+          senderAccountEmail: CANDIDATE_EMAIL_SENDER.email, logoVariant: 'tech-ai',
+          emailType: delivery.role === 'interviewer' ? 'interviewer_interview' : `candidate_${type}`,
+          source: '/api/hr/new-candidates',
+          metadata: { candidateId: access.candidate.id, candidateVersion: body.version, requestId: deliveryId, requestedBy: access.sessionEmail, recipientRole: delivery.role, hrArea: prepared.contact?.area },
+        })
+      } catch (sendError) {
+        // A clear failure is retryable for this recipient only. An uncertain one stays locked.
+        const safeToRetry = canSafelyFailoverEmail(sendError)
+        if (safeToRetry) await pool.query("UPDATE hr_candidate_email_sends SET status = 'failed', completed_at = NOW() WHERE id = $1", [deliveryId])
+        const previousSent = sentNow + alreadySent > 0
+        return NextResponse.json({ error: previousSent
+          ? `Email ${delivery.role === 'interviewer' ? 'ứng viên' : 'trước đó'} đã gửi. Email ${delivery.role === 'interviewer' ? 'người phỏng vấn' : 'ứng viên'} chưa gửi được; ${safeToRetry ? 'có thể thử lại để chỉ gửi phần còn thiếu.' : 'vui lòng kiểm tra Giám sát Email trước khi thử lại.'}`
+          : safeToRetry ? 'Chưa gửi được email từ hr-teaching@mindx.edu.vn. Vui lòng kiểm tra Giám sát Email rồi thử lại.'
+            : 'Chưa xác định được kết quả gửi. Vui lòng kiểm tra Giám sát Email trước khi gửi lại để tránh trùng thư.' }, { status: 502 })
+      }
+      await pool.query(`UPDATE hr_candidate_email_sends SET status = $2, message_id = $3, completed_at = NOW() WHERE id = $1`, [deliveryId, result.sent ? 'sent' : 'failed', result.messageId || null])
+      if (!result.sent) return NextResponse.json({ error: sentNow + alreadySent > 0
+        ? 'Email ứng viên đã gửi; email người phỏng vấn chưa gửi. Vui lòng kiểm tra Giám sát Email rồi thử lại để chỉ gửi phần còn thiếu.'
+        : 'Chưa gửi được email từ hr-teaching@mindx.edu.vn. Vui lòng kiểm tra cấu hình trong Giám sát Email.' }, { status: 502 })
+      sentNow++
     }
-    await pool.query(`UPDATE hr_candidate_email_sends SET status = $2, message_id = $3, completed_at = NOW() WHERE id = $1`, [body.requestId, result.sent ? 'sent' : 'failed', result.messageId || null])
-    if (!result.sent) return NextResponse.json({ error: 'Chưa gửi được email từ hr-teaching@mindx.edu.vn. Vui lòng kiểm tra cấu hình trong Giám sát Email.' }, { status: 502 })
+    if (!sentNow) return NextResponse.json({ error: 'Email đã gửi cho các người nhận ở phiên bản phiếu này.' }, { status: 409 })
     return NextResponse.json({ sent: true })
   } catch (error) { return recruitmentError(error) }
 }

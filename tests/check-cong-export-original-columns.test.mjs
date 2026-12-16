@@ -50,6 +50,7 @@ test('Approved export copies Class Site columns from the selected payroll month'
     require: name => {
       if (name === 'fs') return { promises: { readFile: async () => { const error = new Error('missing'); error.code = 'ENOENT'; throw error } } }
       if (name === '@/lib/db') return { query: async () => ({ rows: files }) }
+      if (name === '@/lib/salary-rank-table') return { SALARY_RANK_TABLE: [], parseSalaryRate: () => null, salaryRankForRate: () => null }
       if (name === '@/lib/supabase-s3') return {
         createSupabaseS3Client: () => ({ send: async command => ({
           Body: (async function* () {

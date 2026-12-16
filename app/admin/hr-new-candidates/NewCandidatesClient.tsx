@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import useSWR from 'swr'
-import { Eye, Mail, Plus, RefreshCw, Search, UsersRound, Video, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Eye, FileText, Mail, Plus, RefreshCw, Search, UsersRound, Video, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
 import { newCandidatePermissions } from '@/lib/menu-permissions'
@@ -22,7 +22,7 @@ import { CandidateEmailModal } from './components/CandidateEmailModal'
 import { CandidateNote } from './components/CandidateNote'
 
 type ListResult = { data: NewCandidate[]; total: number; pageSize: number; canManage: boolean }
-const TABLE_HEADERS = ['Tên ứng viên', 'Bộ môn', 'Cơ sở', 'Quy trình tuyển dụng', 'Hiện trạng', 'Hành động', 'Note', 'Người phỏng vấn', 'Ngày PV', 'Thời gian PV', 'Meet', 'Thao tác']
+const TABLE_HEADERS = ['Tên ứng viên', 'Bộ môn', 'Cơ sở', 'Quy trình tuyển dụng', 'Hiện trạng', 'Hành động', 'Note', 'Người phỏng vấn', 'Ngày PV', 'Thời gian PV', 'Link CV', 'Meet', 'Thao tác']
 const ACTION_OPTIONS = CANDIDATE_ACTIONS.map(value => ({ value, label: value || 'Chưa chọn' }))
 const dateLabel = (value: string) => value ? value.split('-').reverse().join('/') : 'Chưa hẹn'
 
@@ -78,6 +78,9 @@ export function NewCandidatesClient() {
   function meet(candidate: NewCandidate) {
     return candidate.meet_url ? <a href={candidate.meet_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary underline-offset-4 hover:underline" aria-label={`Mở Meet — ${candidate.full_name}`}><Video className="size-4" />Mở Meet</a> : <span className="text-muted-foreground">—</span>
   }
+  function cv(candidate: NewCandidate) {
+    return candidate.cv_url ? <a href={candidate.cv_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary underline-offset-4 hover:underline" aria-label={`Mở CV — ${candidate.full_name}`}><FileText className="size-4" />Mở CV</a> : <span className="text-muted-foreground">—</span>
+  }
   if (authLoading) return <LoadingSpinner>Đang kiểm tra quyền truy cập...</LoadingSpinner>
   if (!permission.allowed) return <EmptyState icon={UsersRound} title="Bạn không có quyền truy cập" description="Chức năng dành cho HR, Super Admin và Leader phụ trách." />
   return <PageLayout maxWidth="full" padding="responsive" background="none"><PageLayoutContent spacing="lg">
@@ -104,7 +107,7 @@ export function NewCandidatesClient() {
               <TableCell className="px-2"><CandidateNote name={candidate.full_name} value={candidate.note} disabled={busyIds.has(candidate.id)} onSave={note => patch(candidate, { note })} /></TableCell>
               <TableCell className="max-w-48 px-4"><p className="truncate" title={candidate.interviewer_name}>{candidate.interviewer_name || 'Chưa phân công'}</p></TableCell>
               <TableCell className="whitespace-nowrap px-4 tabular-nums">{dateLabel(candidate.interview_date)}</TableCell><TableCell className="px-4 tabular-nums">{candidate.interview_time || '—'}</TableCell>
-              <TableCell className="px-4">{meet(candidate)}</TableCell><TableCell className="sticky right-0 z-sticky bg-card px-4 shadow-sm">{actions(candidate)}</TableCell>
+              <TableCell className="px-4">{cv(candidate)}</TableCell><TableCell className="px-4">{meet(candidate)}</TableCell><TableCell className="sticky right-0 z-sticky bg-card px-4 shadow-sm">{actions(candidate)}</TableCell>
             </TableRow>)}
           </TableBody></Table></div>
           <div className="divide-y divide-border lg:hidden">{rows.map(candidate => <article key={candidate.id} className="space-y-4 p-4">
@@ -114,7 +117,7 @@ export function NewCandidatesClient() {
             <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted-foreground">Người phỏng vấn</dt><dd>{candidate.interviewer_name || 'Chưa phân công'}</dd></div><div><dt className="text-xs text-muted-foreground">Lịch PV · giờ Việt Nam</dt><dd>{dateLabel(candidate.interview_date)} {candidate.interview_time}</dd></div></dl>
             {canManage ? <SearchSelect label={`Hành động — ${candidate.full_name}`} value={candidate.action} onChange={value => { void patch(candidate, { action: value }).catch(() => {}) }} options={ACTION_OPTIONS} disabled={busyIds.has(candidate.id)} searchable={false} /> : <p className="text-sm">Hành động: {candidate.action || 'Chưa chọn'}</p>}
             <CandidateNote name={candidate.full_name} value={candidate.note} disabled={busyIds.has(candidate.id)} onSave={note => patch(candidate, { note })} />
-            <div className="flex flex-wrap items-center justify-between gap-2">{actions(candidate)}{meet(candidate)}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">{actions(candidate)}<div className="flex flex-wrap items-center gap-3">{cv(candidate)}{meet(candidate)}</div></div>
           </article>)}</div>
         </>}
       {Boolean(data?.total) && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 text-sm"><p className="text-muted-foreground">{data?.total} ứng viên · Trang {page}/{totalPages}</p><div className="flex gap-2"><Button variant="outline" aria-label="Trang trước" disabled={page <= 1 || isValidating} onClick={() => setPage(value => value - 1)}><ChevronLeft className="size-4" /></Button><Button variant="outline" aria-label="Trang sau" disabled={page >= totalPages || isValidating} onClick={() => setPage(value => value + 1)}><ChevronRight className="size-4" /></Button></div></footer>}

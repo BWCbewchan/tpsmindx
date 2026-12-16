@@ -31,6 +31,12 @@ type Deal = {
   class_code?: string | null
   bonus_amount?: number | null
   bonus_reason?: string | null
+  payroll_month?: string | null
+  salary_applied_at?: string | null
+  previous_rank?: string | null
+  approved_rank?: string | null
+  previous_rate?: number | null
+  approved_rate?: number | null
   deal_salary_amount?: number | null
   teacher_experience?: string | null
   teacher_certificates?: string | null
@@ -126,6 +132,7 @@ export default function SalaryManagementPage() {
   const [search, setSearch] = useQueryState<string>('search', '')
   const [selected, setSelected] = useState<Deal | null>(null)
   const [note, setNote] = useState('')
+  const [payrollMonth, setPayrollMonth] = useState('')
   const [reviewing, setReviewing] = useState(false)
   const roleCodes = new Set((user?.userRoles || []).map((code: string) => code.toUpperCase()))
   const canManage = checkHrefPermission('/admin/deal-luong', user)
@@ -167,18 +174,20 @@ export default function SalaryManagementPage() {
   async function review(action: 'approve' | 'reject') {
     if (!selected) return
     if (action === 'reject' && !note.trim()) return toast.error('Vui lòng nhập lý do từ chối')
+    if (action === 'approve' && selected.status === 'tegl_approved' && selected.assigned_tegl_email && selected.deal_type !== 'salary_deal' && !selected.payroll_month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth)) return toast.error('Vui lòng chọn tháng công áp dụng')
     setReviewing(true)
     try {
       const response = await fetch('/api/salary-deals', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-        body: JSON.stringify({ id: selected.id, action, note }),
+        body: JSON.stringify({ id: selected.id, action, note, payroll_month: payrollMonth }),
       })
       const data = await response.json()
       if (!response.ok || !data.success) throw new Error(data.error || 'Không xử lý được phiếu')
       toast.success(data.message)
       setSelected(null)
       setNote('')
+      setPayrollMonth('')
       await load()
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Không xử lý được phiếu')
@@ -222,11 +231,11 @@ export default function SalaryManagementPage() {
                   <td className="px-4 py-3"><p className="font-semibold text-slate-900">#{deal.id}</p><p className="mt-1 whitespace-nowrap text-xs text-slate-500">{date(deal.created_at)}</p></td>
                   <td className="px-4 py-3"><p className="font-medium text-slate-900">{deal.manager_name || deal.submitter_name}</p><p className="text-xs text-slate-500">{deal.request_area || '—'}</p></td>
                   <td className="px-4 py-3"><p className="font-medium text-slate-900">{deal.teacher_name}</p><p className="text-xs text-slate-500">{deal.teacher_codename || '—'}</p></td>
-                  <td className="px-4 py-3"><p className="font-medium text-slate-800">{deal.deal_type === 'salary_reduction' ? 'Giảm 1 bậc rate' : money(deal.deal_type === 'bonus' ? deal.bonus_amount : deal.deal_salary_amount)}</p><p className="text-xs text-slate-500">{deal.class_code || '—'}</p></td>
+                  <td className="px-4 py-3"><p className="font-medium text-slate-800">{deal.deal_type === 'salary_reduction' ? 'Giảm 1 bậc rate' : money(deal.deal_type === 'bonus' ? deal.bonus_amount : deal.deal_salary_amount)}{deal.deal_type === 'bonus' ? '/buổi' : ''}</p><p className="text-xs text-slate-500">{deal.class_code || '—'}{deal.payroll_month ? ` · Tháng ${deal.payroll_month}` : ''}</p></td>
                   <td className="px-4 py-3 text-center"><ReviewMark state={reviewState(deal, 'tegl')} label="TEGL" /></td>
                   <td className="px-4 py-3 text-center"><ReviewMark state={reviewState(deal, 'tegl_plus')} label="TEGL+" /></td>
                   <td className="px-4 py-3"><span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">{statusLabel(deal)}</span></td>
-                  <td className="px-4 py-3"><Button type="button" variant="outline" onClick={() => { setSelected(deal); setNote('') }} className="gap-2"><Eye className="h-4 w-4" />{canReview(deal) ? 'Xác nhận' : 'Chi tiết'}</Button></td>
+                  <td className="px-4 py-3"><Button type="button" variant="outline" onClick={() => { setSelected(deal); setNote(''); setPayrollMonth('') }} className="gap-2"><Eye className="h-4 w-4" />{canReview(deal) ? 'Xác nhận' : 'Chi tiết'}</Button></td>
                 </tr>
               ))}
             </tbody>
@@ -234,7 +243,7 @@ export default function SalaryManagementPage() {
         </div>
       </div>
 
-      <Modal open={Boolean(selected)} onClose={() => { setSelected(null); setNote('') }} title={selected ? 'Chi tiết phiếu #' + selected.id : 'Chi tiết phiếu'} size="4xl">
+      <Modal open={Boolean(selected)} onClose={() => { setSelected(null); setNote(''); setPayrollMonth('') }} title={selected ? 'Chi tiết phiếu #' + selected.id : 'Chi tiết phiếu'} size="4xl">
         {selected && <div className="space-y-5">
           <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-4">
             <Stepper steps={getWorkflowSteps(selected)} tone="brand" />
@@ -252,7 +261,9 @@ export default function SalaryManagementPage() {
             <Detail label="Giáo viên" value={selected.teacher_name} />
             <Detail label="Mã LMS" value={selected.teacher_codename} />
             <Detail label="Gmail MindX" value={selected.teacher_email} />
-            {selected.deal_type !== 'salary_deal' && <Detail label="Mã lớp" value={selected.class_code} />}
+            {selected.deal_type !== 'salary_deal' && <><Detail label="Mã lớp" value={selected.class_code} /><Detail label="Tháng công áp dụng" value={selected.payroll_month} /></>}
+            {selected.salary_applied_at && <Detail label="Đã áp dụng trên TPS" value={date(selected.salary_applied_at)} />}
+            {selected.approved_rank && <Detail label="Bậc và rate cập nhật" value={`${selected.previous_rank || 'Chưa có bậc'} (${money(selected.previous_rate)}) → ${selected.approved_rank} (${money(selected.approved_rate)}/giờ)`} />}
             {selected.deal_type === 'salary_reduction' && <Detail label="Áp dụng" value="Giảm 1 bậc rate chuẩn" />}
             {selected.deal_type === 'salary_deal' && <>
               <Detail label="Mức deal đề xuất" value={money(selected.deal_salary_amount)} />
@@ -260,7 +271,7 @@ export default function SalaryManagementPage() {
               <Detail label="Chứng chỉ / bằng cấp" value={selected.teacher_certificates} />
             </>}
             {selected.deal_type === 'bonus' && <>
-              <Detail label="Mức bonus đề xuất" value={money(selected.bonus_amount)} />
+              <Detail label="Bonus mỗi buổi đã xác nhận" value={money(selected.bonus_amount)} />
               <Detail label="Lý do xin Bonus" value={selected.bonus_reason} />
             </>}
             {selected.tegl_note && <Detail label="Ghi chú TEGL" value={selected.tegl_note} />}
@@ -281,6 +292,12 @@ export default function SalaryManagementPage() {
             <label className="block text-sm font-semibold text-slate-700">Ghi chú / lý do từ chối
               <textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/10" placeholder="Bắt buộc khi từ chối" />
             </label>
+            {selected.status === 'tegl_approved' && selected.assigned_tegl_email && selected.deal_type !== 'salary_deal' && !selected.payroll_month && (
+              <label className="block text-sm font-semibold text-slate-700">Tháng công áp dụng
+                <input type="month" value={payrollMonth} onChange={(event) => setPayrollMonth(event.target.value)} className="mt-1.5 block rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+              </label>
+            )}
+            {selected.status === 'tegl_approved' && selected.assigned_tegl_email && <p className="text-xs text-slate-600">{selected.deal_type === 'salary_deal' ? 'Xác nhận sẽ cập nhật bậc và rate lương mới trong hồ sơ TPS.' : 'Xác nhận sẽ áp dụng điều chỉnh cho đúng giáo viên, mã lớp và tháng công đã chọn.'}</p>}
             <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={reviewing} onClick={() => review('reject')} className="gap-2 text-rose-700"><X className="h-4 w-4" />Từ chối</Button><Button type="button" disabled={reviewing} onClick={() => review('approve')} className="gap-2"><Check className="h-4 w-4" />{reviewing ? 'Đang xử lý...' : 'Xác nhận'}</Button></div>
           </div>}
         </div>}

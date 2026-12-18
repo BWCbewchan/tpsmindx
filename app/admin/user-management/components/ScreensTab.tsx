@@ -63,7 +63,7 @@ const emptyForm = (): ScreenFormState => ({
 const DISPLAY_MODE_STORAGE_KEY = 'user-management-screens-display-mode';
 
 export default function ScreensTab() {
-    const { token } = useAuth();
+    const { user, token, isLoading: isAuthLoading } = useAuth();
     const [screens, setScreens] = useState<ScreenRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -91,8 +91,8 @@ export default function ScreensTab() {
     }, [confirmHide.open, showForm]);
 
     useEffect(() => {
-        if (token) void loadScreens();
-    }, [token]);
+        if (!isAuthLoading && user) void loadScreens();
+    }, [isAuthLoading, user?.email, token]);
 
     useEffect(() => {
         const savedMode = window.localStorage.getItem(DISPLAY_MODE_STORAGE_KEY);
@@ -106,7 +106,7 @@ export default function ScreensTab() {
     }, [displayMode]);
 
     async function loadScreens() {
-        if (!token) return;
+        if (isAuthLoading || !user) return;
         try {
             setLoading(true);
             const res = await fetch('/api/app-auth/screens?includeInactive=true', { headers: authHeaders(token) });

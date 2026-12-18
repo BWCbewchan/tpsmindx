@@ -1984,8 +1984,8 @@ export default function Page1() {
               <TeacherPortfolioTab teacher={teacher} />
             ) : teacherInfoTab === 'checkCong' ? (
               <div className="space-y-4 p-3 sm:p-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0">
                     <h3 className="text-sm font-bold text-gray-900">
                       Bảng công của bạn
                     </h3>
@@ -1994,7 +1994,7 @@ export default function Page1() {
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <div className="flex rounded-lg border border-gray-200 bg-white p-1">
+                    <div className="grid grid-cols-3 rounded-lg border border-gray-200 bg-white p-1 sm:inline-flex">
                       {[
                         { value: 'all' as const, label: 'Tất cả' },
                         { value: 'CHECKED' as const, label: 'Đã xác nhận' },
@@ -2004,7 +2004,7 @@ export default function Page1() {
                           key={option.value}
                           type="button"
                           onClick={() => setCheckCongStatusFilter(option.value)}
-                          className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          className={`whitespace-nowrap rounded-md px-2.5 py-1.5 text-center text-xs font-semibold transition-colors sm:px-3 ${
                             checkCongStatusFilter === option.value
                               ? 'bg-[#a1001f] text-white shadow-sm'
                               : 'text-gray-600 hover:bg-gray-50 hover:text-[#a1001f]'
@@ -2020,11 +2020,11 @@ export default function Page1() {
 
                 {isLoadingCheckCong ? (
                   <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                      {Array.from({ length: 4 }).map((_, index) => (
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+                      {Array.from({ length: 5 }).map((_, index) => (
                         <div
                           key={index}
-                          className="h-20 animate-pulse rounded-lg bg-gray-100"
+                          className={`h-20 animate-pulse rounded-lg bg-gray-100 ${index === 4 ? 'col-span-2 lg:col-span-1' : ''}`}
                         />
                       ))}
                     </div>
@@ -2052,62 +2052,64 @@ export default function Page1() {
                         <SalaryAdjustments items={checkCongData.adjustmentExample.salaryAdjustments} reveal={isSalaryRevealed} />
                       </div>
                     </details>}
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
                       <button
                         type="button"
                         onClick={() => setCheckCongStatusFilter('all')}
-                        className={`rounded-lg border-2 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+                        className={`min-w-0 rounded-lg border-2 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
                           checkCongStatusFilter === 'all'
                             ? 'border-blue-500 shadow-blue-100'
                             : 'border-gray-200 hover:border-blue-300'
                         }`}
                       >
-                        <div className="text-xs text-gray-500">Tổng số</div>
-                        <div className="mt-1 text-2xl font-bold text-gray-950">
+                        <div className="truncate text-xs text-gray-500">Tổng số</div>
+                        <div className="mt-1 text-2xl font-bold tabular-nums text-gray-950">
                           {checkCongData.summary.totalRecords}
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => setCheckCongStatusFilter('CHECKED')}
-                        className={`rounded-lg border bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+                        className={`min-w-0 rounded-lg border bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
                           checkCongStatusFilter === 'CHECKED'
                             ? 'border-green-500 ring-2 ring-green-100'
                             : 'border-gray-200 hover:border-green-300'
                         }`}
                       >
-                        <div className="text-xs text-gray-500">Đã xác nhận</div>
-                        <div className="mt-1 text-2xl font-bold text-gray-950">
+                        <div className="truncate text-xs text-gray-500">Đã xác nhận</div>
+                        <div className="mt-1 text-2xl font-bold tabular-nums text-gray-950">
                           {checkCongData.summary.checkedRecords}
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => setCheckCongStatusFilter('UNCHECKED')}
-                        className={`rounded-lg border bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+                        className={`min-w-0 rounded-lg border bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
                           checkCongStatusFilter === 'UNCHECKED'
                             ? 'border-red-500 ring-2 ring-red-100'
                             : 'border-gray-200 hover:border-red-300'
                         }`}
                       >
-                        <div className="text-xs text-gray-500">Chưa xác nhận</div>
-                        <div className="mt-1 text-2xl font-bold text-gray-950">
+                        <div className="truncate text-xs text-gray-500">Chưa xác nhận</div>
+                        <div className="mt-1 text-2xl font-bold tabular-nums text-gray-950">
                           {checkCongData.summary.uncheckedRecords}
                         </div>
                       </button>
-                      <div className="rounded-lg border border-gray-200 bg-[#f3f3f3] p-3">
-                        <div className="text-xs text-gray-500">Giờ đã xác nhận</div>
-                        <div className="mt-1 text-2xl font-bold text-[#a1001f]">
+                      <div className="min-w-0 rounded-lg border border-gray-200 bg-[#f3f3f3] p-3">
+                        <div className="truncate text-xs text-gray-500">Giờ đã xác nhận</div>
+                        <div className="mt-1 text-2xl font-bold tabular-nums text-[#a1001f]">
                           {checkCongData.summary.totalEffectiveDuration.toFixed(1)}
                         </div>
                       </div>
-                      <div className="rounded-lg border border-[#a1001f]/20 bg-red-50 p-3">
-                        <div className="flex items-center justify-between text-xs text-[#a1001f]">
-                          <div className="flex items-center gap-1 font-medium">
-                            <DollarSign className="h-3.5 w-3.5" />
-                            {Number(checkCongData.salaryTaxAmount || 0) > 0
-                              ? 'Lương dự tính (đã trừ thuế)'
-                              : 'Lương dự tính'}
+                      <div className="col-span-2 min-w-0 rounded-lg border border-[#a1001f]/20 bg-red-50 p-3 lg:col-span-1">
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#a1001f]">
+                          <div className="flex min-w-0 items-center gap-1 font-medium">
+                            <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {Number(checkCongData.salaryTaxAmount || 0) > 0
+                                ? 'Lương dự tính (đã trừ thuế)'
+                                : 'Lương dự tính'}
+                            </span>
                           </div>
                           <Button
                             type="button"
@@ -2122,7 +2124,7 @@ export default function Page1() {
                           </Button>
                         </div>
                         <div className="mt-1">
-                          <span className="text-lg font-bold text-[#a1001f] font-mono">
+                          <span className="font-mono text-lg font-bold tabular-nums text-[#a1001f]">
                             {isSalaryRevealed
                               ? formatVndAmount(checkCongData.estimatedSalary)
                               : '••••••'}
@@ -2131,118 +2133,241 @@ export default function Page1() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="rounded-lg border border-gray-200 p-3 text-sm">
-                        <span className="text-gray-500">Rate theo giờ:</span>{' '}
-                        <span className="text-sm font-bold text-gray-900 font-mono">
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg border border-gray-200 p-3 text-xs sm:text-sm">
+                        <span className="text-gray-500">Rate theo giờ:</span>
+                        <span className="font-mono font-bold tabular-nums text-gray-900">
                           {isSalaryRevealed
                             ? formatVndAmount(checkCongData.teacher.rate)
                             : '••••••'}
                         </span>
                       </div>
-                      <div className="rounded-lg border border-gray-200 p-3 text-sm">
-                        <span className="text-gray-500">Lớp học:</span>{' '}
-                        <strong>{checkCongData.summary.classSessions}</strong>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg border border-gray-200 p-3 text-xs sm:text-sm">
+                        <span className="text-gray-500">Lớp học:</span>
+                        <strong className="tabular-nums text-gray-900">{checkCongData.summary.classSessions}</strong>
                       </div>
-                      <div className="rounded-lg border border-gray-200 p-3 text-sm">
-                        <span className="text-gray-500">
-                          Office hours (Makeup/Trial/Fixed):
-                        </span>{' '}
-                        <strong>{checkCongData.summary.officeHours}</strong>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg border border-gray-200 p-3 text-xs sm:text-sm">
+                        <span className="text-gray-500" title="Office hours (Makeup/Trial/Fixed)">
+                          Office hours:
+                        </span>
+                        <strong className="tabular-nums text-gray-900">{checkCongData.summary.officeHours}</strong>
                       </div>
-                      <div className="rounded-lg border border-gray-200 p-3 text-sm">
-                        <span className="text-gray-500">Tỷ lệ check:</span>{' '}
-                        <strong>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg border border-gray-200 p-3 text-xs sm:text-sm">
+                        <span className="text-gray-500">Tỷ lệ check:</span>
+                        <strong className="tabular-nums text-gray-900">
                           {checkCongData.summary.checkRate.toFixed(1)}%
                         </strong>
                       </div>
                     </div>
 
-                    <div className="max-h-[560px] overflow-auto rounded-lg border border-gray-200">
-                      <Table className="min-w-[1100px] text-xs">
-                        <TableHeader className="sticky top-0 z-10 bg-gray-50">
-                          <TableRow>
-                            <TableHead>Thời gian</TableHead>
-                            <TableHead>Loại</TableHead>
-                            <TableHead>Vai trò</TableHead>
-                            <TableHead>Lớp/OH</TableHead>
-                            <TableHead>Cơ sở</TableHead>
-                            <TableHead className="text-center">Students</TableHead>
-                            <TableHead className="text-center">Công</TableHead>
-                            <TableHead>Lương</TableHead>
-                            <TableHead className="text-center">Trạng thái</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {filteredCheckCongRecords.length === 0 ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={9}
-                                className="py-8 text-center text-sm text-gray-500"
+                    {/* Mobile card list */}
+                    <div className="space-y-2.5 md:hidden">
+                      {filteredCheckCongRecords.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                          Không có dòng nào theo bộ lọc hiện tại.
+                        </div>
+                      ) : (
+                        filteredCheckCongRecords.map((record, index) => (
+                          <div
+                            key={`${record.slotTime}-${index}-mobile`}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedCheckCongRecord(record)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault()
+                                setSelectedCheckCongRecord(record)
+                              }
+                            }}
+                            className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3.5 shadow-xs transition-colors hover:border-[#a1001f]/40 hover:bg-red-50/40 focus:border-[#a1001f] focus:outline-none"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-gray-900">
+                                  {getCheckCongTitle(record)}
+                                </p>
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500">
+                                  <span className="whitespace-nowrap font-medium tabular-nums text-gray-700">
+                                    {formatSlotTime(record.slotTime)}
+                                  </span>
+                                  <span>·</span>
+                                  <span className="whitespace-nowrap">{record.centre || '-'}</span>
+                                </p>
+                              </div>
+                              <span
+                                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                  record.status === 'CHECKED'
+                                    ? 'bg-green-100 text-green-700'
+                                    : 'bg-red-100 text-red-700'
+                                }`}
                               >
-                                Không có dòng nào theo bộ lọc hiện tại.
-                              </TableCell>
-                            </TableRow>
-                          ) : filteredCheckCongRecords.map((record, index) => (
-                            <TableRow
-                              key={`${record.slotTime}-${index}`}
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => setSelectedCheckCongRecord(record)}
-                              onKeyDown={(event) => {
-                                if (
-                                  event.key === 'Enter' ||
-                                  event.key === ' '
-                                ) {
-                                  event.preventDefault()
-                                  setSelectedCheckCongRecord(record)
-                                }
-                              }}
-                              className="cursor-pointer transition-colors hover:bg-red-50/60 focus:bg-red-50/60 focus:outline-none"
-                            >
-                              <TableCell className="font-medium text-gray-800">
-                                <div className="flex items-center gap-2">
-                                  <Eye className="h-3.5 w-3.5 text-gray-400" />
-                                  <span>{formatSlotTime(record.slotTime)}</span>
+                                {record.status === 'CHECKED'
+                                  ? 'Đã xác nhận'
+                                  : 'Chưa xác nhận'}
+                              </span>
+                            </div>
+
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
+                              <span className="rounded bg-gray-100 px-2 py-0.5 font-medium">
+                                {record.type || '-'}
+                              </span>
+                              <span className="rounded bg-gray-100 px-2 py-0.5 font-medium">
+                                {record.roleType || '-'}
+                              </span>
+                            </div>
+
+                            <div className="mt-3 grid grid-cols-3 gap-2 border-t border-gray-100 pt-2.5 text-xs">
+                              <div>
+                                <div className="text-[10px] uppercase tracking-wide text-gray-400">
+                                  Số học viên
                                 </div>
-                              </TableCell>
-                              <TableCell>{record.type || '-'}</TableCell>
-                              <TableCell>{record.roleType || '-'}</TableCell>
-                              <TableCell>
-                                {getCheckCongTitle(record)}
-                              </TableCell>
-                              <TableCell>{record.centre || '-'}</TableCell>
-                              <TableCell className="text-center font-semibold">
-                                {record.studentCount ?? '-'}
-                              </TableCell>
-                              <TableCell className="text-center font-semibold">
-                                {record.payHours || record.effectiveDuration || record.slotDuration || 0}
-                              </TableCell>
-                              <TableCell className="min-w-[240px] max-w-sm">
-                                <div className="font-semibold text-gray-900 font-mono">
+                                <div className="mt-0.5 font-semibold tabular-nums text-gray-900">
+                                  {record.studentCount ?? '-'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] uppercase tracking-wide text-gray-400">
+                                  Công
+                                </div>
+                                <div className="mt-0.5 font-semibold tabular-nums text-gray-900">
+                                  {record.payHours || record.effectiveDuration || record.slotDuration || 0}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-[10px] uppercase tracking-wide text-gray-400">
+                                  Lương
+                                </div>
+                                <div className="mt-0.5 whitespace-nowrap font-mono font-semibold tabular-nums text-gray-900">
                                   {isSalaryRevealed
                                     ? formatVndAmount(record.salaryAmount)
                                     : '••••••'}
                                 </div>
-                                <SalaryAdjustments items={record.salaryAdjustments} reveal={isSalaryRevealed} />
-                              </TableCell>
-                              <TableCell className="text-center">
-                                <span
-                                  className={`rounded-full px-2 py-1 text-[10px] font-bold ${
-                                    record.status === 'CHECKED'
-                                      ? 'bg-green-100 text-green-700'
-                                      : 'bg-red-100 text-red-700'
-                                  }`}
+                              </div>
+                            </div>
+
+                            <SalaryAdjustments items={record.salaryAdjustments} reveal={isSalaryRevealed} />
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Desktop & tablet table */}
+                    <div className="hidden max-h-[560px] overflow-auto rounded-lg border border-gray-200 bg-white md:block">
+                      <table className="w-full min-w-[880px] border-collapse text-xs">
+                        <thead className="sticky top-0 z-10 bg-gray-50 shadow-[inset_0_-1px_0_0_#e5e7eb]">
+                          <tr>
+                            <th className="whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Thời gian
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Loại
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Vai trò
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Lớp/OH
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Cơ sở
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Số học viên
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Công
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Lương
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wide text-gray-600">
+                              Trạng thái
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 bg-white">
+                          {filteredCheckCongRecords.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={9}
+                                className="px-4 py-8 text-center text-sm text-gray-500"
+                              >
+                                Không có dòng nào theo bộ lọc hiện tại.
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredCheckCongRecords.map((record, index) => (
+                              <tr
+                                key={`${record.slotTime}-${index}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setSelectedCheckCongRecord(record)}
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === 'Enter' ||
+                                    event.key === ' '
+                                  ) {
+                                    event.preventDefault()
+                                    setSelectedCheckCongRecord(record)
+                                  }
+                                }}
+                                className="cursor-pointer transition-colors hover:bg-red-50/60 focus:bg-red-50/60 focus:outline-none"
+                              >
+                                <td className="whitespace-nowrap px-3 py-3 align-middle font-medium text-gray-800">
+                                  <div className="flex items-center gap-2 tabular-nums">
+                                    <Eye className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                                    <span>{formatSlotTime(record.slotTime)}</span>
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 align-middle text-gray-700">
+                                  {record.type || '-'}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 align-middle text-gray-700">
+                                  {record.roleType || '-'}
+                                </td>
+                                <td
+                                  className="max-w-[220px] truncate px-3 py-3 align-middle font-medium text-gray-900"
+                                  title={getCheckCongTitle(record)}
                                 >
-                                  {record.status === 'CHECKED'
-                                    ? 'Đã xác nhận'
-                                    : 'Chưa xác nhận'}
-                                </span>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
+                                  {getCheckCongTitle(record)}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 align-middle text-gray-700">
+                                  {record.centre || '-'}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 text-center align-middle font-semibold tabular-nums text-gray-900">
+                                  {record.studentCount ?? '-'}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 text-center align-middle font-semibold tabular-nums text-gray-900">
+                                  {record.payHours || record.effectiveDuration || record.slotDuration || 0}
+                                </td>
+                                <td className="min-w-[130px] max-w-[240px] px-3 py-3 text-right align-middle">
+                                  <div className="whitespace-nowrap font-mono font-semibold tabular-nums text-gray-900">
+                                    {isSalaryRevealed
+                                      ? formatVndAmount(record.salaryAmount)
+                                      : '••••••'}
+                                  </div>
+                                  <div className="text-left">
+                                    <SalaryAdjustments items={record.salaryAdjustments} reveal={isSalaryRevealed} />
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-3 text-center align-middle">
+                                  <span
+                                    className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                      record.status === 'CHECKED'
+                                        ? 'bg-green-100 text-green-700'
+                                        : 'bg-red-100 text-red-700'
+                                    }`}
+                                  >
+                                    {record.status === 'CHECKED'
+                                      ? 'Đã xác nhận'
+                                      : 'Chưa xác nhận'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </>
                 )}

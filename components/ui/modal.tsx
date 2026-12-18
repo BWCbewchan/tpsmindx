@@ -53,6 +53,7 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { lockBodyScroll, unlockBodyScroll } from '@/lib/body-scroll-lock'
 import { Button } from './button'
 
 interface ModalProps {
@@ -167,15 +168,14 @@ export function Modal({
     return () => document.removeEventListener('keydown', handleEscape)
   }, [open, onClose, disableEscapeKey])
 
-  // Lock body scroll when modal is open
+  // Lock body scroll when modal is open (ref-counted so stacked modals never leave body stuck hidden)
   React.useEffect(() => {
     if (!open) return
 
-    const originalStyle = window.getComputedStyle(document.body).overflow
-    document.body.style.overflow = 'hidden'
+    lockBodyScroll()
 
     return () => {
-      document.body.style.overflow = originalStyle
+      unlockBodyScroll()
     }
   }, [open])
 

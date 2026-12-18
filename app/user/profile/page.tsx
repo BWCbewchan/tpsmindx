@@ -1,5 +1,6 @@
 'use client'
 
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageContainer } from '@/components/PageContainer'
 import { PageSkeleton } from '@/components/skeletons/PageSkeleton'
 import { Button } from '@/components/ui/button'
@@ -63,7 +64,7 @@ function isCertificatePdfUrl(url: string): boolean {
 }
 
 export default function TeacherProfilePage() {
-  const { user, token } = useAuth()
+  const { user, token, isLoading: isAuthLoading } = useAuth()
 
   const fetcher = useMemo(
     () => (url: string) =>
@@ -71,6 +72,8 @@ export default function TeacherProfilePage() {
     [token],
   )
   const [isUploadingCert, setIsUploadingCert] = useState(false)
+  const [certToDelete, setCertToDelete] = useState<Certificate | null>(null)
+  const [isDeletingCert, setIsDeletingCert] = useState(false)
   const [showCertModal, setShowCertModal] = useState(false)
   const [selectedCertImage, setSelectedCertImage] = useState<string | null>(
     null,
@@ -113,38 +116,49 @@ export default function TeacherProfilePage() {
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [isCertTypeOpen])
 
+  const canFetchProfile = !isAuthLoading && Boolean(user?.email)
+
   // Fetch certificates
-  const { data: certificatesData, mutate: mutateCertificates } = useSWR(
-    user?.email && token
+  const {
+    data: certificatesData,
+    isLoading: isCertLoading,
+    mutate: mutateCertificates,
+  } = useSWR(
+    canFetchProfile && user?.email
       ? `/api/teacher-certificates?email=${encodeURIComponent(user.email)}`
       : null,
     fetcher,
   )
 
   // Fetch privacy settings
-  const { data: privacyData, mutate: mutatePrivacy } = useSWR(
-    user?.email && token
+  const {
+    data: privacyData,
+    isLoading: isPrivacyLoading,
+    mutate: mutatePrivacy,
+  } = useSWR(
+    canFetchProfile && user?.email
       ? `/api/teacher-privacy?email=${encodeURIComponent(user.email)}`
       : null,
     fetcher,
   )
 
   // Fetch teacher info from DB
-  const { data: rawTeacherData } = useSWR(
-    user?.email && token
+  const { data: rawTeacherData, isLoading: isTeacherLoading } = useSWR(
+    canFetchProfile && user?.email
       ? `/api/teachers/info?email=${encodeURIComponent(user.email)}`
       : null,
     fetcher,
   )
 
   const { data: avatarData, mutate: mutateAvatar } = useSWR(
-    user?.email && token ? '/api/teacher-avatar' : null,
+    canFetchProfile ? '/api/teacher-avatar' : null,
     fetcher,
   )
 
   const certificates = certificatesData?.data || []
   const privacySettings = privacyData?.data
   const teacherInfo = parseLegacyTeacherFromInfoJson(rawTeacherData)?.teacher || null
+  const teacherBlock = teacherInfo?.programCurrent || teacherInfo?.programIn || ''
   const avatarUrl = avatarData?.data?.avatar_url || null
 
   // Handle privacy setting toggle
@@ -479,19 +493,21 @@ export default function TeacherProfilePage() {
   }
 
   // Handle delete certificate
-  const handleDeleteCertificate = async (certId: number) => {
+  const handleConfirmDeleteCertificate = async () => {
+    if (!certToDelete || isDeletingCert) return
     if (!user?.email) {
       toast.error('Phiên đăng nhập không hợp lệ, vui lòng đăng nhập lại')
+      setCertToDelete(null)
       return
     }
 
-    if (!confirm('Bạn có chắc muốn xóa chứng chỉ này?')) return
-
+    const targetCert = certToDelete
+    setIsDeletingCert(true)
     const toastId = toast.loading('Đang xóa...')
 
     try {
       const response = await fetch(
-        `/api/teacher-certificates?id=${certId}&email=${encodeURIComponent(user.email)}`,
+        `/api/teacher-certificates?id=${targetCert.id}&email=${encodeURIComponent(user.email)}`,
         {
           method: 'DELETE',
           headers: authHeaders(token),
@@ -501,10 +517,13 @@ export default function TeacherProfilePage() {
       if (!response.ok) throw new Error('Failed to delete')
 
       toast.success('Đã xóa chứng chỉ', { id: toastId })
+      setCertToDelete(null)
       mutateCertificates()
     } catch (error) {
       console.error('Delete error:', error)
       toast.error('Lỗi khi xóa chứng chỉ', { id: toastId })
+    } finally {
+      setIsDeletingCert(false)
     }
   }
 
@@ -526,7 +545,8 @@ export default function TeacherProfilePage() {
   if (!user) return null
 
   // Show skeleton while loading data
-  const isLoading = !certificatesData || !privacyData || !rawTeacherData
+  const isLoading =
+    isAuthLoading || isCertLoading || isPrivacyLoading || isTeacherLoading
 
   if (isLoading) {
     return <PageSkeleton variant="form" itemCount={8} showHeader={true} />
@@ -576,11 +596,11 @@ export default function TeacherProfilePage() {
                   <Award className="w-5 h-5" />
                   <span className="font-semibold capitalize">{user.role}</span>
                 </div>
-                {teacherInfo?.status && (
+                {teacherBlock && (
                   <div className="flex items-center gap-2 justify-center md:justify-start">
                     <BookOpen className="w-5 h-5" />
                     <span className="font-semibold">
-                      Khối: {teacherInfo.status}
+                      Khối: {teacherBlock}
                     </span>
                   </div>
                 )}
@@ -606,8 +626,8 @@ export default function TeacherProfilePage() {
               </div>
             </div>
 
-            <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
+            <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">Mã GV</p>
                 <p
                   className="font-bold text-gray-900 truncate"
@@ -616,7 +636,7 @@ export default function TeacherProfilePage() {
                   {teacherInfo.code || '---'}
                 </p>
               </div>
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">
                   Chức vụ
                 </p>
@@ -627,7 +647,7 @@ export default function TeacherProfilePage() {
                   {teacherInfo.position || '---'}
                 </p>
               </div>
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">
                   Ngày bắt đầu
                 </p>
@@ -638,16 +658,16 @@ export default function TeacherProfilePage() {
                   {teacherInfo.startDate || '---'}
                 </p>
               </div>
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">Khối</p>
                 <p
                   className="font-bold text-gray-900 truncate"
-                  title={teacherInfo.status}
+                  title={teacherBlock}
                 >
-                  {teacherInfo.status || '---'}
+                  {teacherBlock || '---'}
                 </p>
               </div>
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">
                   Cơ sở ban đầu
                 </p>
@@ -658,7 +678,7 @@ export default function TeacherProfilePage() {
                   {teacherInfo.branchIn || '---'}
                 </p>
               </div>
-              <div className="bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors md:col-span-2">
+              <div className="min-w-0 bg-[#fff5f7] rounded-xl p-4 border border-[#f6e3e7] hover:border-[#d47a8b] transition-colors">
                 <p className="text-sm text-gray-500 font-medium mb-1">
                   Email cá nhân
                 </p>
@@ -924,7 +944,9 @@ export default function TeacherProfilePage() {
                           {cert.certificate_name}
                         </h3>
                         <button
-                          onClick={() => handleDeleteCertificate(cert.id)}
+                          type="button"
+                          onClick={() => setCertToDelete(cert)}
+                          aria-label={`Xóa chứng chỉ ${cert.certificate_name}`}
                           className="shrink-0 w-8 h-8 bg-red-50 text-red-600 rounded-lg hover:bg-red-600 hover:text-white transition-colors flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1327,6 +1349,26 @@ export default function TeacherProfilePage() {
           </div>
         </div>
       )}
+      {/* Delete Certificate Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(certToDelete)}
+        onClose={() => {
+          if (!isDeletingCert) setCertToDelete(null)
+        }}
+        onConfirm={() => {
+          void handleConfirmDeleteCertificate()
+        }}
+        title="Xóa chứng chỉ"
+        message={
+          certToDelete
+            ? `Bạn có chắc chắn muốn xóa chứng chỉ "${certToDelete.certificate_name}"?\nHành động này không thể hoàn tác.`
+            : ''
+        }
+        confirmText={isDeletingCert ? 'Đang xóa...' : 'Xóa chứng chỉ'}
+        cancelText="Hủy"
+        type="danger"
+        icon="delete"
+      />
     </PageContainer>
   )
 }

@@ -34,11 +34,13 @@ import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
 import {
   buildGenName,
+  GEN_REGION_OPTIONS,
   formatDesiredCampusDisplay,
   formatGenDisplayLabel,
   getGenDedupeKey,
   hasHrOrSuperAdminRole,
   normalizeGenNumberInput,
+  parseGenName,
   suggestNextGenNumber,
   type GenType,
 } from '@/lib/hr-gen-utils'
@@ -336,7 +338,7 @@ export default function HrGenPlannerPage() {
   const [availableGenEntries, setAvailableGenEntries] = useState<GenEntry[]>([])
   const [targetGen, setTargetGen] = useState('')
   const [targetGenId, setTargetGenId] = useState<number | null>(null)
-  const [newGenType, setNewGenType] = useState<GenType>('GEN')
+  const [newGenType, setNewGenType] = useState<GenType>('HCM')
   const [newGenNumber, setNewGenNumber] = useState('')
   const [isCreatingTargetGen, setIsCreatingTargetGen] = useState(false)
   const [deletingGen, setDeletingGen] = useState<GenEntry | null>(null)
@@ -466,10 +468,21 @@ export default function HrGenPlannerPage() {
           session_count?: number
         }> = genData.catalog || []
         const entries: GenEntry[] = catalog.map((g) => {
+          const parsedGen = parseGenName(g.gen_name)
           const genKey = normalizeGenCountKey(g.gen_name)
           const trainingProgress = buildGenTrainingProgress(
             schedulesByGenId.get(g.id) ?? schedulesByGenCode.get(genKey) ?? [],
           )
+          const entryRegionCode =
+            parsedGen.type === 'HCM' ? 'south' : parsedGen.type === 'HN' ? 'north' : 'all'
+          const entryRegionLabel =
+            parsedGen.type === 'HCM'
+              ? 'Miền Nam (HCM)'
+              : parsedGen.type === 'HN'
+                ? 'Miền Bắc (HN)'
+                : parsedGen.type === 'TINH'
+                  ? 'Tỉnh'
+                  : 'Tất cả khu vực'
 
           return {
             key: `all::${g.gen_name}`,
@@ -478,8 +491,8 @@ export default function HrGenPlannerPage() {
             count: byGen[genKey] || 0,
             totalCandidates: typeof g.candidate_count === 'number' ? g.candidate_count : (byGen[genKey] || 0),
             totalSessions: typeof g.session_count === 'number' ? g.session_count : trainingProgress.sessionCount,
-            regionCode: 'all',
-            regionLabel: 'Tất cả khu vực',
+            regionCode: entryRegionCode,
+            regionLabel: entryRegionLabel,
             isTeacher4Plus: false,
             note: '',
             trainingProgress,
@@ -551,10 +564,7 @@ export default function HrGenPlannerPage() {
     { value: 'assigned', label: 'Đã có GEN' },
   ]
 
-  const genTypeSelectOptions: SearchableSelectOption[] = [
-    { value: 'GEN', label: 'GEN', searchText: 'gen' },
-    { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
-  ]
+  const genTypeSelectOptions = [...GEN_REGION_OPTIONS]
 
   const targetGenSelectOptions = useMemo<SearchableSelectOption[]>(() => {
     const sorted = [...availableGenEntries].sort((a, b) =>
@@ -563,8 +573,8 @@ export default function HrGenPlannerPage() {
       }),
     )
     return [
-      { value: '', label: 'Chọn GEN / Tỉnh đích' },
-      { value: '__new__', label: '+ Tạo GEN / Tỉnh mới', searchText: 'tao gen tinh moi' },
+      { value: '', label: 'Chọn HCM / HN / Tỉnh đích' },
+      { value: '__new__', label: '+ Tạo GEN mới (HCM / HN / Tỉnh)', searchText: 'tao gen hcm hn tinh moi' },
       ...sorted.map((entry) => {
         const displayLabel = formatGenDisplayLabel(entry.genCode)
         return {
@@ -627,7 +637,7 @@ export default function HrGenPlannerPage() {
   )
 
   const suggestedNextGen = useMemo(
-    () => buildGenName(newGenType, suggestedNextNumber) ?? (newGenType === 'TINH' ? 'Tỉnh 1' : 'GEN 1'),
+    () => buildGenName(newGenType, suggestedNextNumber) ?? buildGenName(newGenType, 1) ?? '',
     [newGenType, suggestedNextNumber],
   )
 
@@ -759,7 +769,9 @@ export default function HrGenPlannerPage() {
       setIsCreatingTargetGen(false)
       if (selectedRows.length === 0) {
         setSourceGenFilter(entry.genCode)
-        setSourceGenRegionFilter(entry.regionCode as '1' | '2' | '3' | '4' | '5')
+        setSourceGenRegionFilter(
+          (['1', '2', '3', '4', '5'].includes(entry.regionCode) ? entry.regionCode : 'all') as 'all' | '1' | '2' | '3' | '4' | '5',
+        )
       }
       if (activeTab === 'planner') setStatusFilter('all')
     }
@@ -1116,7 +1128,9 @@ export default function HrGenPlannerPage() {
                           Nguồn GEN đào tạo:{' '}
                           {sourceGenFilter === 'all'
                             ? 'Tất cả'
-                            : `${formatGenDisplayLabel(sourceGenFilter)} (${sourceGenRegionFilter})`}
+                            : sourceGenRegionFilter !== 'all'
+                              ? `${formatGenDisplayLabel(sourceGenFilter)} (KV ${sourceGenRegionFilter})`
+                              : formatGenDisplayLabel(sourceGenFilter)}
                         </span>
                         <span className="rounded-full bg-white px-2 py-1 text-gray-700 ring-1 ring-gray-200">
                           Trạng thái:{' '}
@@ -1366,7 +1380,7 @@ export default function HrGenPlannerPage() {
                               disabled={creatingGen}
                               className="w-24 shrink-0"
                               menuMinWidth={150}
-                              ariaLabel="Chọn loại GEN hoặc Tỉnh"
+                              ariaLabel="Chọn khu vực GEN"
                             />
                             <input
                               type="text"

@@ -34,6 +34,7 @@ export type CandidateFields = RecruitmentProgress & {
   application_date: string
   full_name: string
   email: string
+  phone: string
   cv_url: string
   birth_year: number | null
   gender: string
@@ -49,6 +50,7 @@ export type CandidateFields = RecruitmentProgress & {
 export type NewCandidate = CandidateFields & {
   id: number
   version: number
+  calendar_url?: string | null
   center_name: string
   center_region: string
   center_tag: string
@@ -95,7 +97,7 @@ export function toggleRecruitmentStep(progress: RecruitmentProgress, key: Recrui
 
 export function emptyCandidate(): CandidateFields {
   const application_date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
-  return { application_date, full_name: '', email: '', cv_url: '', birth_year: null, gender: '', subject: '', center_id: 0,
+  return { application_date, full_name: '', email: '', phone: '', cv_url: '', birth_year: null, gender: '', subject: '', center_id: 0,
     action: '', note: '', interviewer_code: '', interview_date: '', interview_time: '', meet_url: '',
     ...INITIAL_CANDIDATE_PROGRESS }
 }
@@ -123,6 +125,7 @@ export function validateCandidate(input: Record<string, unknown>): CandidateFiel
   }
   const result = {
     application_date: text('application_date', 10), full_name: text('full_name', 200), email: text('email', 254).toLowerCase(),
+    phone: input.phone === undefined ? '' : text('phone', 32),
     cv_url: text('cv_url', 2000), gender: text('gender', 20), subject: text('subject', 30), action: text('action', 100),
     note: text('note', 10000), interviewer_code: text('interviewer_code', 100), interview_date: text('interview_date', 10),
     interview_time: text('interview_time', 5), meet_url: text('meet_url', 2000), center_id: input.center_id,
@@ -133,6 +136,8 @@ export function validateCandidate(input: Record<string, unknown>): CandidateFiel
     result[key] = input[key] as boolean
   }
   if (!result.full_name || !isEmail(result.email)) fail('Vui lòng nhập tên và email ứng viên hợp lệ.')
+  if (result.phone && !/^\+?[\d ().-]+$/.test(result.phone)) fail('Số điện thoại không hợp lệ.')
+  if (result.phone && !/^\d{7,16}$/.test(result.phone.replace(/\D/g, ''))) fail('Số điện thoại cần có từ 7 đến 16 chữ số.')
   if (!isDateOnly(result.application_date)) fail('Ngày ứng tuyển không hợp lệ.')
   if (!CANDIDATE_SUBJECTS.includes(result.subject as typeof CANDIDATE_SUBJECTS[number])) fail('Vui lòng chọn bộ môn.')
   if (result.gender && !CANDIDATE_GENDERS.includes(result.gender as typeof CANDIDATE_GENDERS[number])) fail('Giới tính không hợp lệ.')
@@ -146,6 +151,25 @@ export function validateCandidate(input: Record<string, unknown>): CandidateFiel
   if ((result.passed || result.failed) && !result.interview_completed) fail('Cần đánh dấu Đã PV trước khi chọn kết quả.')
   if (result.interview_completed && !result.interview_scheduled) fail('Cần đánh dấu Hẹn PV trước khi chọn Đã PV.')
   return result
+}
+
+export const RICH_CANDIDATE_NOTE = '<!--candidate-note-->'
+
+export function candidateNoteText(note: string): string {
+  const visible = note.startsWith(RICH_CANDIDATE_NOTE) ? note.slice(RICH_CANDIDATE_NOTE.length)
+    .replace(/<\/(?:p|li|h[1-6]|blockquote)>|<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(?:nbsp|#160|#x0*a0);/gi, ' ')
+    .replace(/&(amp|lt|gt|quot|apos|#39);/g, entity =>
+      ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&#39;': "'" })[entity] ?? entity)
+    : note
+  return visible.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+export function requiresInterviewNote(next: CandidateFields, previous: CandidateFields): boolean {
+  return (next.passed || next.failed) &&
+    (next.passed !== previous.passed || next.failed !== previous.failed || next.note !== previous.note.trim()) &&
+    !candidateNoteText(next.note)
 }
 
 export function candidateEmailRecipients(candidate: Pick<NewCandidate, 'email' | 'interviewer_email'>, type: CandidateEmailType): string[] {

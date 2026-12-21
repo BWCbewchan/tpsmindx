@@ -1,13 +1,26 @@
 export type RecruitmentHrContact = {
   area: 'north' | 'south'
   name: string
+  email: string
   phone: string
   signaturePhone: string
 }
 
 export const RECRUITMENT_HR_CONTACTS: Record<RecruitmentHrContact['area'], RecruitmentHrContact> = {
-  north: { area: 'north', name: 'Thanh Thảo', phone: '+84 966 834 885', signaturePhone: '+84 966 834 885' },
-  south: { area: 'south', name: 'Lê Thị Thảo', phone: '+84 346 489 435', signaturePhone: '+84 835 220 730' },
+  north: {
+    area: 'north',
+    name: 'Thanh Thảo',
+    email: 'thaolt01@mindx.com.vn',
+    phone: '+84 966 834 885',
+    signaturePhone: '+84 966 834 885',
+  },
+  south: {
+    area: 'south',
+    name: 'Lê Thị Thảo',
+    email: 'thaolt02@mindx.com.vn',
+    phone: '+84 346 489 435',
+    signaturePhone: '+84 835 220 730',
+  },
 }
 
 type CenterLocation = {

@@ -10,7 +10,7 @@ import { CANDIDATE_EMAIL_TYPES, NEW_CANDIDATES_API, type CandidateEmailType, typ
 import { authHeaders } from '@/lib/auth-headers'
 import { toast } from '@/lib/app-toast'
 
-type Preview = { type: CandidateEmailType; recipients: string[]; sender: { name: string; email: string }; contact?: { name: string; phone: string; area: string }; error: string; message: string; ready: boolean; version: number; content?: { subject: string; html: string }; interviewerContent?: { subject: string; html: string } }
+type Preview = { type: CandidateEmailType; recipients: string[]; cc?: string[]; sender: { name: string; email: string }; contact?: { name: string; email?: string; phone: string; area: string }; error: string; message: string; ready: boolean; version: number; templateVersion: number; content?: { subject: string; html: string }; interviewerContent?: { subject: string; html: string } }
 
 export function CandidateEmailModal({ candidate, token, onClose }: { candidate: NewCandidate; token: string | null; onClose: () => void }) {
   const [type, setType] = useState<CandidateEmailType>('interview')
@@ -33,7 +33,7 @@ export function CandidateEmailModal({ candidate, token, onClose }: { candidate: 
     if (!preview?.ready || sending) return
     setSending(true); setError('')
     try {
-      const response = await fetch(`${NEW_CANDIDATES_API}/${candidate.id}/email`, { method: 'POST', headers: { ...authHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ type, version: preview.version, requestId: crypto.randomUUID() }) })
+      const response = await fetch(`${NEW_CANDIDATES_API}/${candidate.id}/email`, { method: 'POST', headers: { ...authHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ type, version: preview.version, templateVersion: preview.templateVersion, requestId: crypto.randomUUID() }) })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Không thể gửi email.')
       toast.success('Đã gửi email thành công.'); onClose()
@@ -43,11 +43,13 @@ export function CandidateEmailModal({ candidate, token, onClose }: { candidate: 
     <ModalHeader><ModalTitle>Gửi Gmail · {candidate.full_name}</ModalTitle><ModalClose onClick={() => { if (!sending) onClose() }} /></ModalHeader>
     <ModalBody><div className="space-y-4">
       <SearchSelect label="Loại email" value={type} onChange={value => setType(value as CandidateEmailType)} options={[...CANDIDATE_EMAIL_TYPES]} disabled={sending} searchable={false} />
-      <p className="text-sm text-muted-foreground">{type === 'interview' ? 'Thư hẹn phỏng vấn gửi riêng cho ứng viên và người phỏng vấn.' : 'Thư kết quả chỉ gửi đến ứng viên.'}</p>
+      <p className="text-sm text-muted-foreground">{type === 'interview' ? 'Thư hẹn phỏng vấn gửi riêng cho ứng viên và người phỏng vấn, đồng thời CC cho HR phụ trách khu vực.' : 'Thư kết quả chỉ gửi đến ứng viên.'}</p>
       {loading ? <LoadingSpinner size="sm">Đang kiểm tra người nhận...</LoadingSpinner> : preview && <>
         <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2">
           <div><p className="mb-2 text-sm font-semibold">Từ · {preview.sender.name}</p><p className="break-all text-sm text-muted-foreground">{preview.sender.email}</p></div>
-          <div><p className="mb-2 text-sm font-semibold">Người nhận</p>{preview.recipients.length ? preview.recipients.map((email, index) => <p key={email} className="flex items-center gap-2 break-all text-sm"><Mail className="size-4 shrink-0 text-muted-foreground" />{index === 0 ? 'Ứng viên' : 'Người phỏng vấn'} · {email}</p>) : <p className="text-sm text-muted-foreground">Chưa đủ thông tin email.</p>}</div>
+          <div className="space-y-1"><p className="mb-2 text-sm font-semibold">Người nhận</p>{preview.recipients.length ? preview.recipients.map((email, index) => <p key={email} className="flex items-center gap-2 break-all text-sm"><Mail className="size-4 shrink-0 text-muted-foreground" />{index === 0 ? 'Ứng viên' : 'Người phỏng vấn'} · {email}</p>) : <p className="text-sm text-muted-foreground">Chưa đủ thông tin email.</p>}
+            {Boolean(preview.cc?.length) && preview.cc!.map(email => <p key={`cc-${email}`} className="flex items-center gap-2 break-all text-sm text-muted-foreground"><Mail className="size-4 shrink-0 text-primary" />CC HR ({preview.contact?.name || 'HR phụ trách'}) · {email}</p>)}
+          </div>
         </div>
         {preview.contact && <p className="text-xs text-muted-foreground">HR phụ trách: {preview.contact.name} · {preview.contact.phone}</p>}
         {preview.error && <p role="alert" className="text-sm text-destructive">{preview.error}</p>}

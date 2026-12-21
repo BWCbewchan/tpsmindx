@@ -1,6 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
+import { useSearchParams } from 'next/navigation';
+import { isDateOnly, isWebUrl } from '@/lib/new-candidates';
 import { toast } from '@/lib/app-toast';
 import { 
   Calendar, 
@@ -16,12 +20,18 @@ import {
   Users,
   Edit3,
   X,
-  ExternalLink
+  ExternalLink,
+  Settings2
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { authHeaders } from '@/lib/auth-headers';
-import { formatGenDisplayLabel } from '@/lib/hr-gen-utils';
+import { formatGenDisplayLabel, hasHrOrSuperAdminRole, parseGenName } from '@/lib/hr-gen-utils';
 import { GenEntry } from '../types';
+
+const HrCalendarSettingsModal = dynamic(
+  () => import('@/app/admin/hr-new-candidates/components/HrCalendarSettingsModal').then(m => m.HrCalendarSettingsModal),
+  { ssr: false },
+);
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 const SESSION_STYLES = [
@@ -62,6 +72,8 @@ function ScheduleRowsSkeleton() {
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type SessionSchedule = {
+  title?: string;
+  status?: string;
   date: string;
   startTime: string;
   endTime: string;
@@ -73,6 +85,7 @@ type SessionSchedule = {
   mentorName: string;
   mentorEmail: string;
   trainingMode: 'offline' | 'online';
+  calendarUrl?: string;
 };
 
 type CenterOption = {
@@ -96,6 +109,9 @@ type MentorOption = {
 
 type ApiSchedule = {
   session: number;
+  title?: string;
+  status?: string;
+  calendarUrl?: string | null;
   date: string | null;
   startTime: string;
   endTime: string;
@@ -124,10 +140,37 @@ export default function GenSchedulingTab({
   activeGenInfo,
   onSelectGen
 }: GenSchedulingTabProps) {
-  const { token } = useAuth();
+  const { user, token } = useAuth();
+  const canManageCalendar = hasHrOrSuperAdminRole(user);
+  const searchParams = useSearchParams();
+  const requestedGen = searchParams.get('activeGen');
+  const requestedDate = searchParams.get('trainingDate');
+  const requestedSession = Number(searchParams.get('session'));
   const [schedules, setSchedules] = useState<Record<string, Record<number, SessionSchedule>>>({});
   const [centers, setCenters] = useState<CenterOption[]>([]);
   const [mentors, setMentors] = useState<MentorOption[]>([]);
+  const [calendarConfigured, setCalendarConfigured] = useState(false);
+  const [calendarSettingsOpen, setCalendarSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('calendarStatus');
+    if (!status) return;
+    const message = params.get('calendarMessage');
+    if (status === 'connected') {
+      toast.success(message || 'Đã kết nối Google Calendar thành công.');
+      setCalendarSettingsOpen(true);
+    } else if (status === 'error') {
+      toast.error(message || 'Không thể kết nối Google Calendar.');
+      setCalendarSettingsOpen(true);
+    }
+    params.delete('calendarStatus');
+    params.delete('calendarMessage');
+    const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, []);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingSessionNumber, setEditingSessionNumber] = useState<number | null>(null);
@@ -138,13 +181,17 @@ export default function GenSchedulingTab({
   }, [activeGenKey, genEntries]);
 
   const headerRegionLabel = useMemo(() => {
+    const parsedType = parseGenName(activeGenInfo?.genCode).type;
+    if (parsedType === 'HCM') return 'Miền Nam (HCM)';
+    if (parsedType === 'HN') return 'Miền Bắc (HN)';
+    if (parsedType === 'TINH') return 'Tỉnh';
     const code = activeGenInfo?.regionCode?.toLowerCase();
     if (code === 'south' || code === '1' || code === '3') return 'Miền Nam';
     if (code === 'north' || code === '2' || code === '4' || code === '5') return 'Miền Bắc';
     if (regionFilter === 'south') return 'Miền Nam';
     if (regionFilter === 'north') return 'Miền Bắc';
     return 'Tất cả khu vực';
-  }, [activeGenInfo?.regionCode, regionFilter]);
+  }, [activeGenInfo?.genCode, activeGenInfo?.regionCode, regionFilter]);
 
   const activeSessionNumbers = useMemo(() => {
     const numbers = Object.keys(schedules[activeGenKey] ?? {})
@@ -225,8 +272,9 @@ export default function GenSchedulingTab({
   };
 
   const handleAddSession = () => {
-    if (!activeGenKey) return;
-    const nextSessionNumber = Math.max(0, ...activeSessionNumbers) + 1;
+    if (!activeGenKey || activeSessionNumbers.length >= 24) return;
+    const nextSessionNumber = Array.from({ length: 24 }, (_, index) => index + 1).find(number => !activeSessionNumbers.includes(number));
+    if (!nextSessionNumber) return;
     setSchedules((prev) => ({
       ...prev,
       [activeGenKey]: {
@@ -235,6 +283,18 @@ export default function GenSchedulingTab({
       },
     }));
     setEditingSessionNumber(nextSessionNumber);
+  };
+
+  const handleUseTemplate = () => {
+    const firstDay = getSchedule(activeGenKey, 1);
+    setSchedules(prev => ({
+      ...prev,
+      [activeGenKey]: {
+        1: { ...firstDay, startTime: '10:00', endTime: '12:00' },
+        2: { ...getSchedule(activeGenKey, 2), startTime: '10:00', endTime: '12:00' },
+      },
+    }));
+    setEditingSessionNumber(1);
   };
 
   const handleRemoveSession = (sessionNumber: number) => {
@@ -248,22 +308,13 @@ export default function GenSchedulingTab({
       const nextGenSchedules = { ...materializeCurrentSchedules() };
       delete nextGenSchedules[sessionNumber];
 
-      const renumbered = Object.keys(nextGenSchedules)
-        .map(Number)
-        .sort((a, b) => a - b)
-        .map((key) => nextGenSchedules[key])
-        .reduce<Record<number, SessionSchedule>>((acc, schedule, index) => {
-        acc[index + 1] = schedule;
-        return acc;
-      }, {});
-
-      return { ...prev, [activeGenKey]: renumbered };
+      return { ...prev, [activeGenKey]: nextGenSchedules };
     });
     setEditingSessionNumber(null);
   };
 
   const handleSave = async () => {
-    if (!selectedGen) return;
+    if (!selectedGen || loadError || loading) return;
 
     setSaving(true);
     try {
@@ -273,9 +324,9 @@ export default function GenSchedulingTab({
           const missingFields = [
             !schedule.date ? 'ngày học' : '',
             !schedule.startTime ? 'giờ bắt đầu' : '',
-            !schedule.endTime ? 'giờ kết thúc' : '',
+            !schedule.endTime ? 'giờ kết thúc' : schedule.endTime <= schedule.startTime ? 'giờ kết thúc sau giờ bắt đầu' : '',
             !schedule.trainingMode ? 'hình thức training' : '',
-            !schedule.location ? (schedule.trainingMode === 'online' ? 'link học online' : 'địa điểm/room') : '',
+            schedule.trainingMode === 'online' ? (!isWebUrl(schedule.location) ? 'link học online hợp lệ' : '') : (!schedule.location ? 'địa điểm/room' : ''),
             !schedule.mentorCode ? 'mentor/người phụ trách' : '',
           ].filter(Boolean);
 
@@ -298,7 +349,7 @@ export default function GenSchedulingTab({
           const schedule = getSchedule(activeGenKey, sessionNumber);
           return {
             sessionNumber,
-            title: `Buổi ${sessionNumber}`,
+            title: schedule.title || `Training Day ${sessionNumber}`,
             date: schedule.date || null,
             startTime: schedule.startTime,
             endTime: schedule.endTime,
@@ -308,7 +359,7 @@ export default function GenSchedulingTab({
             mentorName: schedule.mentorName || null,
             mentorEmail: schedule.mentorEmail || null,
             trainingMode: schedule.trainingMode,
-            status: 'scheduled',
+            status: schedule.status && schedule.status !== 'draft' ? schedule.status : 'scheduled',
           };
         }),
       };
@@ -326,7 +377,15 @@ export default function GenSchedulingTab({
 
       window.dispatchEvent(new CustomEvent('hr-training-schedules-updated'));
       toast.success(`Đã lưu lịch training cho ${formatGenDisplayLabel(selectedGen.genCode)}`);
+      if (data.calendarFailed > 0) toast.error('Lịch đã lưu. Một số buổi chưa đồng bộ Google Calendar. Lưu lại để thử đồng bộ.')
       setEditingSessionNumber(null);
+      if (requestedDate || requestedSession) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('trainingDate');
+        url.searchParams.delete('session');
+        window.history.replaceState(null, '', url);
+      }
+      setReloadKey(key => key + 1);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không thể lưu lịch training.');
     } finally {
@@ -344,6 +403,7 @@ export default function GenSchedulingTab({
     if (regionFilter !== 'all') params.set('region', regionFilter);
 
     setLoading(true);
+    setLoadError('');
     fetch(`/api/hr/training-schedules?${params.toString()}`, {
       headers: authHeaders(token),
     })
@@ -356,11 +416,15 @@ export default function GenSchedulingTab({
         if (cancelled) return;
         setCenters(Array.isArray(data.centers) ? data.centers : []);
         setMentors(Array.isArray(data.mentors) ? data.mentors : []);
+        setCalendarConfigured(Boolean(data.calendarConfigured));
 
         const next: Record<number, SessionSchedule> = {};
         for (const item of (Array.isArray(data.schedules) ? data.schedules : []) as ApiSchedule[]) {
           next[item.session] = {
             date: item.date || '',
+            title: item.title,
+            status: item.status,
+            calendarUrl: item.calendarUrl || '',
             startTime: item.startTime || '18:30',
             endTime: item.endTime || '21:00',
             centerId: item.centerId ? String(item.centerId) : '',
@@ -374,13 +438,24 @@ export default function GenSchedulingTab({
           };
         }
         if (Object.keys(next).length === 0) {
-          next[1] = getSchedule(activeGenKey, 1);
+          next[1] = { ...getSchedule(activeGenKey, 1), date: '' };
+        }
+        let editSession: number | null = null;
+        if (requestedGen === activeGenKey && requestedDate && isDateOnly(requestedDate)) {
+          const numbers = Object.keys(next).map(Number);
+          const existing = numbers.find(number => next[number].date === requestedDate);
+          const empty = numbers.find(number => !next[number].date);
+          const available = Array.from({ length: 24 }, (_, index) => index + 1).find(number => !next[number]);
+          editSession = existing ?? empty ?? available ?? null;
+          if (editSession) next[editSession] = { ...(next[editSession] || getSchedule(activeGenKey, editSession)), date: requestedDate };
+        } else if (requestedGen === activeGenKey && next[requestedSession]) {
+          editSession = requestedSession;
         }
         setSchedules((prev) => ({ ...prev, [activeGenKey]: next }));
-        setEditingSessionNumber(null);
+        setEditingSessionNumber(editSession);
       })
       .catch((error) => {
-        if (!cancelled) toast.error(error instanceof Error ? error.message : 'Không thể tải lịch training.');
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Không thể tải lịch training.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -389,7 +464,7 @@ export default function GenSchedulingTab({
     return () => {
       cancelled = true;
     };
-  }, [activeGenKey, selectedGen, regionFilter, token]);
+  }, [activeGenKey, selectedGen, regionFilter, token, requestedGen, requestedDate, requestedSession, reloadKey]);
 
   return (
     <div className="w-full">
@@ -421,37 +496,61 @@ export default function GenSchedulingTab({
                     <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mt-0.5">
                       Khu vực: {headerRegionLabel}
                     </p>
+                    {calendarConfigured && <p className="mt-1 text-xs text-gray-500">Đồng bộ Google Calendar khi lưu lịch</p>}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={saving || loading}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#a1001f] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-[#a1001f]/25 transition-all hover:bg-[#87001a] disabled:opacity-60"
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Lưu lịch training
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canManageCalendar && (
+                    <button
+                      type="button"
+                      onClick={() => setCalendarSettingsOpen(true)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs font-bold text-gray-700 shadow-sm transition hover:bg-gray-50 sm:text-sm"
+                    >
+                      <Settings2 className="h-4 w-4 text-gray-500" />
+                      <span>Google Calendar</span>
+                      <span className={`h-2 w-2 rounded-full ${calendarConfigured ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={saving || loading || Boolean(loadError)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#a1001f] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-[#a1001f]/25 transition-all hover:bg-[#87001a] disabled:opacity-60"
+                  >
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Lưu lịch training
+                  </button>
+                </div>
               </div>
             </div>
 
+            {loadError && <div role="alert" className="mx-6 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+              {loadError}<button type="button" className="font-semibold underline" onClick={() => setReloadKey(key => key + 1)}>Tải lại lịch</button>
+            </div>}
             {/* Sessions Grid */}
-            <div className="p-6">
-              <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="p-4 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-black text-gray-900">Danh sách buổi training</h3>
                   <p className="text-xs font-medium text-gray-500">Thêm hoặc bỏ từng buổi theo lộ trình thực tế của GEN.</p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                {!loading && !loadError && activeSessionNumbers.length === 1 && activeSessionNumbers[0] === 1 && !getSchedule(activeGenKey, 1).mentorCode &&
+                  <button type="button" onClick={handleUseTemplate}
+                    className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+                    <Calendar className="size-4" />Dùng mẫu Day 1 &amp; Day 2
+                  </button>}
                 <button
                   type="button"
                   onClick={handleAddSession}
-                  disabled={loading}
+                  disabled={loading || Boolean(loadError) || activeSessionNumbers.length >= 24}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#a1001f] px-4 py-2 text-xs font-black text-white shadow-sm shadow-[#a1001f]/20 transition hover:bg-[#87001a]"
                 >
                   <Plus className="h-4 w-4" />
                   Thêm buổi
                 </button>
+                </div>
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -479,7 +578,8 @@ export default function GenSchedulingTab({
 
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-black text-gray-900">Buổi {sessionNumber}</span>
+                          <span className="text-sm font-black text-gray-900">Training Day {sessionNumber}</span>
+                          {schedule.calendarUrl && <a href={schedule.calendarUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#a1001f] hover:underline"><ExternalLink className="size-3" />Calendar</a>}
                           <span className="rounded-full bg-gray-50 px-2 py-0.5 text-[10px] font-black uppercase text-gray-500 ring-1 ring-gray-200 sm:hidden">
                             {schedule.trainingMode === 'online' ? 'Online' : 'Offline'}
                           </span>
@@ -721,6 +821,15 @@ export default function GenSchedulingTab({
           </>
         )}
       </section>
+      {canManageCalendar && calendarSettingsOpen && typeof document !== 'undefined' && createPortal(
+        <HrCalendarSettingsModal
+          token={token || null}
+          returnTo="/admin/hr-candidates/gen-planner?tab=scheduling"
+          onClose={() => setCalendarSettingsOpen(false)}
+          onChanged={() => setReloadKey(key => key + 1)}
+        />,
+        document.body,
+      )}
     </div>
   );
 }

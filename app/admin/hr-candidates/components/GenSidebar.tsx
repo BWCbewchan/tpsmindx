@@ -15,9 +15,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   buildGenName,
+  GEN_REGION_OPTIONS,
   formatGenDisplayLabel,
   getGenDedupeKey,
   type GenType,
@@ -46,11 +47,6 @@ interface GenSidebarProps {
 }
 
 const GEN_PAGE_SIZE = 5;
-
-const GEN_TYPE_OPTIONS: SearchableSelectOption[] = [
-  { value: 'GEN', label: 'GEN', searchText: 'gen' },
-  { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
-];
 
 function normalizeSearchStr(value: string) {
   return value
@@ -112,7 +108,7 @@ export default function GenSidebar({
   activeGenKey,
   onSelectGen,
   showCreateGen,
-  newGenType = 'GEN',
+  newGenType = 'HCM',
   onNewGenTypeChange,
   newGenNumber = '',
   onNewGenNumberChange,
@@ -209,7 +205,7 @@ export default function GenSidebar({
             {showCreateGen && (
               <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-900">Tạo GEN / Tỉnh mới</p>
+                  <p className="text-sm font-bold text-gray-900">Tạo GEN theo khu vực</p>
                   <button
                     type="button"
                     onClick={onToggle}
@@ -224,13 +220,13 @@ export default function GenSidebar({
                     <SearchableSelect
                       value={newGenType}
                       onChange={(val) => onNewGenTypeChange?.(val as GenType)}
-                      options={GEN_TYPE_OPTIONS}
+                      options={[...GEN_REGION_OPTIONS]}
                       placeholder="Loại"
                       searchPlaceholder="Tìm loại..."
                       disabled={creatingGen}
                       className="w-24 shrink-0"
                       menuMinWidth={160}
-                      ariaLabel="Chọn loại GEN hoặc Tỉnh"
+                      ariaLabel="Chọn khu vực GEN"
                     />
                     <input
                       type="text"
@@ -296,7 +292,7 @@ export default function GenSidebar({
             {/* GEN List Section */}
             <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm flex flex-col flex-1 min-h-0">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold text-gray-900">Bộ lọc GEN / Tỉnh</p>
+                <p className="text-sm font-bold text-gray-900">Bộ lọc GEN (HCM / HN / Tỉnh)</p>
                 <div className="flex items-center gap-2">
                   <span className="whitespace-nowrap rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-400">
                     {genEntries.length} mục
@@ -318,7 +314,7 @@ export default function GenSidebar({
                   <input
                     value={genSearchInput}
                     onChange={(e) => setGenSearchInput(e.target.value)}
-                    placeholder="Tìm GEN hoặc Tỉnh..."
+                    placeholder="Tìm HCM, HN, Tỉnh hoặc GEN..."
                     className="w-full rounded-xl border border-gray-300 bg-white py-2 pl-9 pr-14 text-sm outline-none focus:border-[#a1001f] focus:ring-4 focus:ring-[#a1001f]/10"
                   />
                   <button
@@ -409,7 +405,7 @@ export default function GenSidebar({
                   );
                 })}
                 {filteredGens.length === 0 && (
-                  <p className="py-8 text-center text-xs text-gray-400 font-medium italic">Không tìm thấy GEN / Tỉnh phù hợp</p>
+                  <p className="py-8 text-center text-xs text-gray-400 font-medium italic">Không tìm thấy GEN (HCM / HN / Tỉnh) phù hợp</p>
                 )}
               </div>
 

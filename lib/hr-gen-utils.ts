@@ -1,4 +1,10 @@
-export type GenType = 'GEN' | 'TINH';
+export const GEN_REGION_OPTIONS = [
+  { value: 'HCM', label: 'HCM', searchText: 'hcm ho chi minh' },
+  { value: 'HN', label: 'HN', searchText: 'hn ha noi' },
+  { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
+] as const;
+
+export type GenType = 'GEN' | typeof GEN_REGION_OPTIONS[number]['value'];
 
 export interface ParsedGenName {
   type: GenType;
@@ -27,7 +33,7 @@ export function normalizeGenNumberInput(raw: string | number | null | undefined)
 export function buildGenName(type: GenType, rawNumber: string | number | null | undefined): string | null {
   const num = normalizeGenNumberInput(rawNumber);
   if (num === null) return null;
-  return type === 'TINH' ? `Tỉnh ${num}` : `GEN ${num}`;
+  return `${type === 'TINH' ? 'Tỉnh' : type} ${num}`;
 }
 
 export function parseGenName(raw: string | null | undefined): ParsedGenName {
@@ -67,6 +73,14 @@ export function parseGenName(raw: string | null | undefined): ParsedGenName {
       displayLabel: `GEN ${num}`,
       dedupeKey: `GEN:${num}`,
     };
+  }
+
+  const regionalMatch = asciiUpper.match(/^(HCM|HN)[\s\-_]*(?:GEN[\s\-_]*)?(\d+)$/);
+  if (regionalMatch) {
+    const type = regionalMatch[1] as 'HCM' | 'HN';
+    const num = Number.parseInt(regionalMatch[2], 10);
+    const label = `${type} ${num}`;
+    return { type, number: num, canonicalName: label, displayLabel: label, dedupeKey: `${type}:${num}` };
   }
 
   // Case 3: Standard Tỉnh <number> (e.g. "Tỉnh 12", "Tỉnh-22", "TINH 12", "tinh12")

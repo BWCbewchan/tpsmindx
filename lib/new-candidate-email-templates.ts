@@ -6,7 +6,24 @@ export const CANDIDATE_EMAIL_SENDER = { name: 'TPS HR Teaching', email: 'hr-teac
 export type CandidateEmailContent = { subject: string; html: string }
 export type CandidateEmailTemplate = (candidate: NewCandidate, contact: RecruitmentHrContact) => CandidateEmailContent
 
-function escapeHtml(value: string): string {
+const BODY_START = '<!--recruitment-body-start-->'
+const BODY_END = '<!--recruitment-body-end-->'
+
+export function getCandidateEmailEditableBody(html: string): string {
+  const start = html.indexOf(BODY_START)
+  const end = html.indexOf(BODY_END)
+  if (start < 0 || end <= start) throw new Error('Missing recruitment email body')
+  return html.slice(start + BODY_START.length, end).trim()
+}
+
+export function replaceCandidateEmailEditableBody(content: CandidateEmailContent, custom: CandidateEmailContent): CandidateEmailContent {
+  const start = content.html.indexOf(BODY_START)
+  const end = content.html.indexOf(BODY_END)
+  if (start < 0 || end <= start) throw new Error('Missing recruitment email body')
+  return { subject: custom.subject, html: content.html.slice(0, start) + custom.html + content.html.slice(end + BODY_END.length) }
+}
+
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
 }
 
@@ -60,11 +77,11 @@ ${logo()}<p style="margin:12px 0 28px;font-weight:bold;color:#111;">Be extraordi
 ${officeDetails()}</td></tr>`
 }
 
-function resultHtml(body: string, contact: RecruitmentHrContact, width = 768): string {
-  return documentHtml('Thông báo kết quả phỏng vấn', `<tr><td class="email-pad" align="center" style="padding:32px 40px;border-bottom:2px solid #e53935;background:#ffffff;background-image:linear-gradient(135deg,#ffffff 0%,#fff5f5 100%);">
-${logo(true)}<h1 class="email-title" style="margin:20px 0 0;font-size:24px;line-height:1.4;color:#d32f2f;">THÔNG BÁO KẾT QUẢ PHỎNG VẤN</h1>
+export function recruitmentNoticeHtml(body: string, contact: RecruitmentHrContact, title = 'Thông báo kết quả phỏng vấn', width = 768): string {
+  return documentHtml(escapeHtml(title), `<tr><td class="email-pad" align="center" style="padding:32px 40px;border-bottom:2px solid #e53935;background:#ffffff;background-image:linear-gradient(135deg,#ffffff 0%,#fff5f5 100%);">
+${logo(true)}<h1 class="email-title" style="margin:20px 0 0;font-size:24px;line-height:1.4;color:#d32f2f;">${escapeHtml(title.toLocaleUpperCase('vi'))}</h1>
 <p style="margin:8px 0 0;font-size:14px;">MindX Technology &amp; Startup School</p></td></tr>
-<tr><td class="email-pad" style="padding:40px 40px 12px;">${body}
+<tr><td class="email-pad" style="padding:40px 40px 12px;">${BODY_START}${body}${BODY_END}
 <p style="margin-bottom:0;">Trân trọng,<br><strong>${escapeHtml(contact.name)}</strong><br>---</p></td></tr>${resultFooter(contact)}`, width)
 }
 
@@ -83,7 +100,7 @@ function interviewEmail(candidate: NewCandidate, contact: RecruitmentHrContact):
 <table role="presentation" width="100%"><tr><td align="center" style="padding-bottom:24px;">${logo(true)}
 <h1 class="email-title" style="font-size:22px;line-height:1.4;font-weight:bold;color:#d0021b;letter-spacing:1px;margin:24px 0 6px;">THƯ MỜI PHỎNG VẤN TUYỂN DỤNG</h1>
 <p style="font-size:14px;color:#555555;margin:4px 0 0;">Vị trí: Giáo Viên/ Trợ Giảng khối ${subject}</p></td></tr></table>
-<p>Thân chào <strong>${name}</strong>,</p>
+${BODY_START}<p>Thân chào <strong>${name}</strong>,</p>
 <p>MindX chân thành cảm ơn bạn vì đã quan tâm và ứng tuyển vào vị trí <strong>Giáo Viên/ Trợ Giảng khối ${subject} tại MindX</strong>. Qua xem xét CV của bạn, chúng tôi nhận thấy bạn có đủ kiến thức, kỹ năng, kinh nghiệm và rất phù hợp với vị trí mà chúng tôi đang tuyển dụng.</p>
 <p>Team MindX trân trọng mời bạn tham gia buổi meeting online để trao đổi cụ thể hơn về công việc theo thời gian dưới đây:</p>
 <div style="border-left:4px solid #d0021b;border-radius:10px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,0.06);margin:20px 0;">
@@ -104,7 +121,7 @@ ${detailRow('Link phỏng vấn', `Tham gia phỏng vấn trực tuyến ${link(
 <li>Mọi thông tin liên hệ số điện thoại: <strong>${escapeHtml(contact.name)} - ${escapeHtml(contact.phone)}</strong></li>
 <li style="margin-bottom:0;">Nếu vượt qua giờ phỏng vấn 10p nhưng vẫn chưa được duyệt vào link thì vui lòng liên hệ cho <strong>${escapeHtml(contact.name)}</strong>.</li></ul>
 <p style="text-align:center;margin:30px 0;font-size:18px;color:#d0021b;font-weight:bold;text-transform:uppercase;">Bạn vui lòng xác nhận tham gia phỏng vấn bằng cách trả lời email này</p>
-<p>Hẹn gặp bạn ở buổi phỏng vấn!</p><p>Trân trọng,</p>
+<p>Hẹn gặp bạn ở buổi phỏng vấn!</p><p>Trân trọng,</p>${BODY_END}
 <p style="font-weight:bold;margin-bottom:30px;">MindX School - Team Teaching</p>
 <div style="text-align:left;background:#fafafa;padding:12px 18px;border-radius:10px;border-left:4px solid #d0021b;margin:20px 0;">
 <p style="margin:0 0 4px;"><strong style="color:#d0021b;">M</strong> ${escapeHtml(contact.signaturePhone)}</p>
@@ -119,7 +136,7 @@ ${officeDetails()}<div style="margin:16px 0;">${logo(false, 100)}</div>
 function passEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
   return {
     subject: '[MindX School] Thông báo kết quả phỏng vấn',
-    html: resultHtml(`<p><strong><u>${escapeHtml(candidate.full_name)}</u></strong> thân mến,</p>
+    html: recruitmentNoticeHtml(`<p><strong><u>${escapeHtml(candidate.full_name)}</u></strong> thân mến,</p>
 <p>Lời đầu tiên, MindX Teaching Team xin chân thành cảm ơn bạn vì đã dành thời gian tham gia buổi phỏng vấn cho vị trí <strong>Giáo viên/Trợ giảng</strong> tại MindX.</p>
 <p>MindX đánh giá cao sự nghiêm túc, tinh thần hợp tác và những gì bạn đã thể hiện trong quá trình phỏng vấn. Sau đây, Bộ phận tuyển dụng thông báo đến bạn kết quả sau buổi phỏng vấn:</p>
 ${resultBox(`<p style="margin:0;">Xin chúc mừng! Bạn đã <strong>trúng tuyển vị trí Giảng viên/Trợ giảng khối ${escapeHtml(candidate.subject)}</strong>.</p>`)}
@@ -137,13 +154,13 @@ ${resultBox(`<p style="margin:0;">Xin chúc mừng! Bạn đã <strong>trúng tu
 function failEmail(candidate: NewCandidate, contact: RecruitmentHrContact): CandidateEmailContent {
   return {
     subject: '[MindX School] Thông báo kết quả phỏng vấn',
-    html: resultHtml(`<p>Chào <strong><u>${escapeHtml(candidate.full_name)}</u></strong>,</p>
+    html: recruitmentNoticeHtml(`<p>Chào <strong><u>${escapeHtml(candidate.full_name)}</u></strong>,</p>
 <p>Trước hết, MindX - Technology &amp; Startup School chân thành cảm ơn bạn đã dành thời gian tham gia phỏng vấn cho vị trí <strong>Giáo viên / Trợ giảng</strong>.</p>
 <p>MindX đánh giá cao sự cố gắng, nhiệt tình của bạn cùng những gì bạn đã thể hiện trong buổi phỏng vấn và cam kết đóng góp của bạn đối với mục tiêu của công ty. Chúng tôi cũng rất ấn tượng với kỹ năng và những thành tích mà bạn đã đạt được.</p>
 ${resultBox(`<p style="margin:0;">Rất tiếc, hiện tại MindX <strong>chưa thể lựa chọn bạn trở thành Giáo viên / Trợ giảng</strong>.</p>
 <p style="margin:12px 0 0;">Những mục tiêu, định hướng và khả năng của bạn chưa thật sự phù hợp với tiêu chí được đề ra của MindX.</p>`)}
 <p>Bạn có thể liên hệ lại với MindX qua email này nếu có bất kỳ thắc mắc nào.</p>
-<p>Xin chúc bạn thật nhiều may mắn và thành công trong chặng đường sự nghiệp sắp tới.</p>`, contact, 728),
+<p>Xin chúc bạn thật nhiều may mắn và thành công trong chặng đường sự nghiệp sắp tới.</p>`, contact, 'Thông báo kết quả phỏng vấn', 728),
   }
 }
 
@@ -156,7 +173,7 @@ export function interviewerInterviewEmail(candidate: NewCandidate, contact: Recr
     html: documentHtml('Lịch phỏng vấn ứng viên', `<tr><td class="email-pad" style="padding:24px 32px;color:#333333;">
 <div style="text-align:center;margin-bottom:24px;">${logo(true)}<h1 class="email-title" style="font-size:22px;line-height:1.4;color:#d0021b;letter-spacing:1px;margin:24px 0 6px;">LỊCH PHỎNG VẤN ỨNG VIÊN</h1>
 <p style="font-size:14px;color:#555555;margin:4px 0 0;">Giáo Viên/ Trợ Giảng khối ${escapeHtml(candidate.subject)}</p></div>
-<p>Thân chào <strong>${interviewer}</strong>,</p>
+${BODY_START}<p>Thân chào <strong>${interviewer}</strong>,</p>
 <p>MindX Teaching Team mời anh/chị tham gia buổi phỏng vấn ứng viên <strong>${escapeHtml(candidate.full_name)}</strong> cho vị trí Giáo Viên/ Trợ Giảng khối <strong>${escapeHtml(candidate.subject)}</strong>.</p>
 <div style="border-left:4px solid #d0021b;border-radius:10px;overflow:hidden;margin:20px 0;box-shadow:0 2px 6px rgba(0,0,0,0.06);">
 <table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:15px;font-family:Arial,sans-serif;">
@@ -168,7 +185,7 @@ ${detailRow('CV ứng viên', link(candidate.cv_url, 'Xem tại đây'))}
 ${detailRow('Link phỏng vấn', `Tham gia trực tuyến ${link(candidate.meet_url, 'tại đây')}`)}
 </table></div>
 <p>Vui lòng xem CV và tham gia đúng thời gian trên. Nếu cần điều chỉnh lịch, anh/chị phản hồi trực tiếp email này hoặc liên hệ <strong>${escapeHtml(contact.name)} - ${escapeHtml(contact.phone)}</strong>.</p>
-<p>Trân trọng,<br><strong>MindX School - Team Teaching</strong></p>
+<p>Trân trọng,<br><strong>MindX School - Team Teaching</strong></p>${BODY_END}
 <div style="background:#fafafa;padding:12px 18px;border-left:4px solid #d0021b;border-radius:10px;">
 <p style="margin:0 0 4px;"><strong style="color:#d0021b;">M</strong> ${escapeHtml(contact.signaturePhone)}</p>
 <p style="margin:0;"><strong style="color:#d0021b;">E</strong> <a href="mailto:${CANDIDATE_EMAIL_SENDER.email}" style="color:#333333;">${CANDIDATE_EMAIL_SENDER.email}</a></p></div>

@@ -4,11 +4,14 @@ import { useQueryState } from '@/lib/use-query-state'
 
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ChevronLeft,
   ChevronRight,
   Calendar as CalendarIcon,
   MapPin,
+  ExternalLink,
+  Plus,
   Clock,
   Info,
   Monitor,
@@ -42,11 +45,16 @@ export type TrainingScheduleEvent = {
   time: string;
   location: string;
   centerMapUrl?: string | null;
+  calendarUrl?: string | null;
   mentorName?: string | null;
   trainingMode?: 'offline' | 'online';
 };
 
 type CalendarViewMode = 'day' | 'week' | 'month';
+
+function schedulingHref(gen: string, selection: { trainingDate: string } | { session: string }) {
+  return `/admin/hr-candidates/gen-planner?${new URLSearchParams({ tab: 'scheduling', activeGen: `all::${gen}`, ...selection })}`;
+}
 
 // ─── Utils ──────────────────────────────────────────────────────────────────
 function startOfDay(date: Date) {
@@ -363,14 +371,19 @@ export default function GenOverviewTab({
               return (
                 <div 
                   key={idx} 
-                  className={`${viewMode === 'day' ? 'min-h-[420px]' : viewMode === 'week' ? 'min-h-[260px]' : 'min-h-[100px] sm:min-h-[140px]'} bg-white p-2 transition-colors hover:bg-gray-50/50 ${!cell.isCurrentMonth ? 'opacity-40 bg-gray-50/20' : ''}`}
+                  className={`${viewMode === 'day' ? 'min-h-[420px]' : viewMode === 'week' ? 'min-h-[260px]' : 'min-h-[100px] sm:min-h-[140px]'} min-w-0 bg-white p-1 transition-colors sm:p-2 hover:bg-gray-50/50 ${!cell.isCurrentMonth ? 'opacity-40 bg-gray-50/20' : ''}`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <span className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black ${
+                    <span className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs sm:h-7 sm:w-7 font-black ${
                       isToday ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-gray-500'
                     }`}>
                       {cell.date.getDate()}
                     </span>
+                    {selectedGen && cell.isCurrentMonth && <Link href={schedulingHref(selectedGen.genCode, { trainingDate: key })}
+                      aria-label={`Xếp lịch training ngày ${key.split('-').reverse().join('/')}`}
+                      title="Xếp lịch training" className="grid size-5 shrink-0 place-items-center sm:size-7 rounded-md text-gray-500 hover:bg-rose-50 hover:text-[#a1001f]">
+                      <Plus className="size-3.5" />
+                    </Link>}
                   </div>
 
                   <div className="space-y-1.5">
@@ -389,11 +402,11 @@ export default function GenOverviewTab({
                             }
                           }}
                           className={`group relative rounded-lg border p-1.5 text-left shadow-sm transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a1001f] focus-visible:ring-offset-1 ${style.bg} ${style.text} ${style.border}`}
-                          title={`${ev.gen} - Session ${ev.session}\nMode: ${ev.trainingMode === 'online' ? 'Online' : 'Offline'}\nTime: ${ev.time}\nLoc: ${ev.location}`}
+                          title={`${ev.gen} · Training Day ${ev.session}\n${ev.time}\n${ev.location}`}
                         >
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
+                          <div className="mb-0.5 flex flex-wrap items-center justify-between gap-x-1">
                             <span className="text-[9px] font-black truncate">{formatGenDisplayLabel(ev.gen)}</span>
-                            <span className="text-[8px] font-bold opacity-70 whitespace-nowrap">S{ev.session}</span>
+                            <span className="text-[9px] font-bold opacity-80 whitespace-nowrap">Day {ev.session}</span>
                           </div>
                           <div className="hidden sm:block">
                             <div className="mb-0.5 text-[8px] font-bold uppercase opacity-80">
@@ -428,7 +441,7 @@ export default function GenOverviewTab({
             {Object.entries(SESSION_STYLES).map(([num, style]) => (
               <div key={num} className="flex items-center gap-2">
                 <div className={`h-3 w-3 rounded-md border ${style.bg} ${style.border}`} />
-                <span className="text-xs font-bold text-gray-600">Buổi {num}</span>
+                <span className="text-xs font-bold text-gray-600">Day {num}</span>
               </div>
             ))}
           </div>
@@ -456,7 +469,7 @@ export default function GenOverviewTab({
             <div className="flex items-center justify-between bg-[#a1001f] px-5 py-4 text-white">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-white/70">Chi tiết lịch training</p>
-                <h3 className="text-lg font-black">{formatGenDisplayLabel(selectedEvent.gen)} · Buổi {selectedEvent.session}</h3>
+                <h3 className="text-lg font-black">{formatGenDisplayLabel(selectedEvent.gen)} · Training Day {selectedEvent.session}</h3>
               </div>
               <button
                 type="button"
@@ -472,7 +485,7 @@ export default function GenOverviewTab({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
                   <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-gray-400">Ngày học</p>
-                  <p className="text-sm font-black text-gray-900">{selectedEvent.date}</p>
+                  <p className="text-sm font-black text-gray-900">{selectedEvent.date.split('-').reverse().join('/')}</p>
                 </div>
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
                   <p className="mb-1 flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-gray-400">
@@ -525,6 +538,16 @@ export default function GenOverviewTab({
                   Mentor / người phụ trách
                 </p>
                 <p className="text-sm font-bold text-gray-900">{selectedEvent.mentorName || 'Chưa có thông tin'}</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <Link href={schedulingHref(selectedEvent.gen, { session: String(selectedEvent.session) })}
+                  onClick={() => setSelectedEvent(null)} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                  Chỉnh lịch
+                </Link>
+                {selectedEvent.calendarUrl && <a href={selectedEvent.calendarUrl} target="_blank" rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#a1001f] px-3 py-2 text-sm font-semibold text-white hover:bg-[#87001a]">
+                  <ExternalLink className="size-4" />Google Calendar
+                </a>}
               </div>
             </div>
           </div>

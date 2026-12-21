@@ -190,8 +190,8 @@ const handlePost = async (request: NextRequest) => {
     let canonicalGenName = '';
     if (body.genType !== undefined || body.genNumber !== undefined) {
       const rawType = normalizeValue(body.genType).toUpperCase();
-      if (rawType !== 'GEN' && rawType !== 'TINH') {
-        return NextResponse.json({ error: 'Loại phải là GEN hoặc Tỉnh.' }, { status: 400 });
+      if (!['GEN', 'HCM', 'HN', 'TINH'].includes(rawType)) {
+        return NextResponse.json({ error: 'Khu vực GEN không hợp lệ.' }, { status: 400 });
       }
       const built = buildGenName(rawType as GenType, body.genNumber);
       if (!built) {

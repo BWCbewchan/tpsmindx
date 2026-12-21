@@ -118,6 +118,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['ffprobe-static'],
   outputFileTracingIncludes: {
     '/api/hr/new-candidates/*/email': ['./public/email/mindx-logo-ai-transparent.png'],
+    '/api/hr/new-candidates/standalone-email': ['./public/email/mindx-logo-ai-transparent.png'],
   },
 
   images: {

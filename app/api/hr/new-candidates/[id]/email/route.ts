@@ -4,9 +4,10 @@ import pool from '@/lib/db'
 import { sendMail, type MailSendResult } from '@/app/api/emails/transporter'
 import { getActiveEmailSenderAccountByEmail } from '@/lib/email-accounts'
 import { canSafelyFailoverEmail } from '@/lib/email-delivery-policy'
-import { CANDIDATE_EMAIL_TYPES, candidateEmailRecipients, CandidateValidationError, isDateOnly, isWebUrl, type CandidateEmailType, type NewCandidate } from '@/lib/new-candidates'
-import { CANDIDATE_EMAIL_SENDER, CANDIDATE_EMAIL_TEMPLATES, candidateEmailPreviewHtml, interviewerInterviewEmail, type CandidateEmailContent } from '@/lib/new-candidate-email-templates'
+import { CANDIDATE_EMAIL_TYPES, candidateEmailRecipients, CandidateValidationError, isDateOnly, isEmail, isWebUrl, type CandidateEmailType, type NewCandidate } from '@/lib/new-candidates'
+import { CANDIDATE_EMAIL_SENDER, candidateEmailPreviewHtml, type CandidateEmailContent } from '@/lib/new-candidate-email-templates'
 import { resolveRecruitmentHrContact } from '@/lib/new-candidate-hr-contacts'
+import { readRecruitmentEmailSettings, renderRecruitmentEmail } from '@/lib/new-candidate-email-settings-server'
 import { CANDIDATE_SELECT, readCandidateBody, recruitmentError, requireRecruitmentAccess } from '@/lib/new-candidates-server'
 import { getRecruitmentReferences } from '@/lib/recruitment-references'
 
@@ -26,7 +27,9 @@ async function emailContext(request: NextRequest, context: Context) {
 
 async function prepare(candidate: NewCandidate, type: CandidateEmailType) {
   if (!CANDIDATE_EMAIL_TYPES.some(item => item.value === type)) throw new CandidateValidationError('Loại email không hợp lệ.')
-  const contact = resolveRecruitmentHrContact(candidate)
+  const area = resolveRecruitmentHrContact(candidate)?.area
+  const settings = area ? await readRecruitmentEmailSettings(area) : null
+  const contact = settings?.contact
   if (type === 'interview') {
     // Resolve the assigned leader again so a changed or deactivated account cannot receive mail.
     const references = await getRecruitmentReferences()
@@ -40,14 +43,16 @@ async function prepare(candidate: NewCandidate, type: CandidateEmailType) {
   if (type === 'interview' && (!candidate.interview_scheduled || !isDateOnly(candidate.interview_date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(candidate.interview_time) || !isWebUrl(candidate.meet_url))) error = 'Vui lòng chọn Hẹn PV và bổ sung ngày, giờ, link Meet hợp lệ trước khi gửi.'
   if (type === 'pass' && !candidate.passed) error = 'Vui lòng đánh dấu Pass trước khi gửi kết quả.'
   if (type === 'fail' && !candidate.failed) error = 'Vui lòng đánh dấu Fail trước khi gửi kết quả.'
-  const template = CANDIDATE_EMAIL_TEMPLATES[type]
-  const content = contact ? template?.(candidate, contact) : undefined
-  const interviewerContent = type === 'interview' && contact ? interviewerInterviewEmail(candidate, contact) : undefined
+  const content = settings ? renderRecruitmentEmail(type, candidate, settings) : undefined
+  const interviewerContent = type === 'interview' && settings ? renderRecruitmentEmail('interview_leader', candidate, settings) : undefined
   const templateReady = Boolean(content?.subject.trim() && content?.html.trim() && (type !== 'interview' || (interviewerContent?.subject.trim() && interviewerContent.html.trim())))
-  const deliveries: { emailType: CandidateEmailType | 'interview_leader'; recipient: string; content: CandidateEmailContent; role: 'candidate' | 'interviewer' }[] = []
-  if (content && recipients[0]) deliveries.push({ emailType: type, recipient: recipients[0], content, role: 'candidate' })
-  if (interviewerContent && recipients[1]) deliveries.push({ emailType: 'interview_leader', recipient: recipients[1], content: interviewerContent, role: 'interviewer' })
-  return { recipients, error, templateReady, content, interviewerContent, contact, deliveries, ready: !error && templateReady && deliveries.length === (type === 'interview' ? 2 : 1) }
+  const hrCcEmail = contact?.email?.trim().toLowerCase() || ''
+  const ccFor = (recipient: string) => (type === 'interview' && isEmail(hrCcEmail) && hrCcEmail !== recipient ? [hrCcEmail] : undefined)
+  const cc = type === 'interview' && isEmail(hrCcEmail) ? [hrCcEmail] : []
+  const deliveries: { emailType: CandidateEmailType | 'interview_leader'; recipient: string; cc?: string[]; content: CandidateEmailContent; role: 'candidate' | 'interviewer' }[] = []
+  if (content && recipients[0]) deliveries.push({ emailType: type, recipient: recipients[0], cc: ccFor(recipients[0]), content, role: 'candidate' })
+  if (interviewerContent && recipients[1]) deliveries.push({ emailType: 'interview_leader', recipient: recipients[1], cc: ccFor(recipients[1]), content: interviewerContent, role: 'interviewer' })
+  return { recipients, cc, error, templateReady, content, interviewerContent, contact, deliveries, templateVersion: settings?.version ?? 0, ready: !error && templateReady && deliveries.length === (type === 'interview' ? 2 : 1) }
 }
 
 export async function GET(request: NextRequest, context: Context) {
@@ -71,12 +76,13 @@ export async function POST(request: NextRequest, context: Context) {
     const access = await emailContext(request, context)
     if (!access.ok) return access.response
     const body = await readCandidateBody(request)
-    if (Object.keys(body).some(key => !['type', 'version', 'requestId'].includes(key))) throw new CandidateValidationError('Không được thay đổi người nhận hoặc nội dung từ trình duyệt.')
+    if (Object.keys(body).some(key => !['type', 'version', 'requestId', 'templateVersion'].includes(key))) throw new CandidateValidationError('Không được thay đổi người nhận hoặc nội dung từ trình duyệt.')
     const type = body.type as CandidateEmailType
     if (body.version !== access.candidate.version) return NextResponse.json({ error: 'Hồ sơ đã thay đổi. Vui lòng mở lại hộp gửi email.' }, { status: 409 })
     if (typeof body.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) throw new CandidateValidationError('Mã yêu cầu gửi không hợp lệ.')
     const prepared = await prepare(access.candidate, type)
     if (!prepared.ready || !prepared.content) return NextResponse.json({ error: prepared.error || 'Nội dung email đang chờ cập nhật.' }, { status: 409 })
+    if ((body.templateVersion ?? 0) !== prepared.templateVersion) return NextResponse.json({ error: 'Mẫu email vừa thay đổi. Vui lòng tải lại bản xem trước.' }, { status: 409 })
     // Resolve credentials before claiming a send, so configuration failures remain retryable.
     try {
       const account = await getActiveEmailSenderAccountByEmail(CANDIDATE_EMAIL_SENDER.email)
@@ -102,11 +108,11 @@ export async function POST(request: NextRequest, context: Context) {
 
       let result: MailSendResult
       try {
-        result = await sendMail({ to: delivery.recipient, ...delivery.content,
+        result = await sendMail({ to: delivery.recipient, ...(delivery.cc?.length ? { cc: delivery.cc } : {}), ...delivery.content,
           senderAccountEmail: CANDIDATE_EMAIL_SENDER.email, logoVariant: 'tech-ai',
           emailType: delivery.role === 'interviewer' ? 'interviewer_interview' : `candidate_${type}`,
           source: '/api/hr/new-candidates',
-          metadata: { candidateId: access.candidate.id, candidateVersion: body.version, requestId: deliveryId, requestedBy: access.sessionEmail, recipientRole: delivery.role, hrArea: prepared.contact?.area },
+          metadata: { candidateId: access.candidate.id, candidateVersion: body.version, requestId: deliveryId, requestedBy: access.sessionEmail, recipientRole: delivery.role, hrArea: prepared.contact?.area, hrCc: delivery.cc?.[0] || null },
         })
       } catch (sendError) {
         // A clear failure is retryable for this recipient only. An uncertain one stays locked.

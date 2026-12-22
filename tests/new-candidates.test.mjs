@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import vm from 'node:vm'
 import ts from 'typescript'
 import DOMPurify from 'isomorphic-dompurify'
@@ -686,4 +686,68 @@ test('calendar creates a real candidate-ready 30-minute interview with descripti
   assert.equal(requestBodies[3].method, 'DELETE')
   assert.equal(mapping, undefined)
   assert.ok(sqlQueries.some(sql => sql.includes('pg_advisory_unlock')))
+})
+
+test('calendar OAuth Client ID and Secret can be saved encrypted in DB without Vercel env vars and build OAuth URL', async () => {
+  let settingsRow = null
+  const dbPool = {
+    async query(sql, params = []) {
+      if (sql.includes('FROM hr_google_calendar_settings')) return { rows: settingsRow ? [settingsRow] : [] }
+      if (sql.includes('INSERT INTO hr_google_calendar_settings') && sql.includes('oauth_client_id')) {
+        settingsRow = {
+          ...(settingsRow || {
+            mode: 'disabled', connected_email: '', calendar_id: '', calendar_name: '',
+            encrypted_refresh_token: null, apps_script_url: '', encrypted_apps_script_secret: null,
+            connected_at: null, last_verified_at: null, last_verify_ok: null, last_verify_error: null, updated_at: null,
+          }),
+          oauth_client_id: params[0],
+          encrypted_oauth_client_secret: params[1],
+          connected_by_email: params[2],
+        }
+        return { rows: [settingsRow], rowCount: 1 }
+      }
+      return { rows: [] }
+    },
+  }
+  const gens = load('../lib/hr-gen-utils.ts')
+  const cryptoHelper = load('../lib/email-account-crypto.ts', {
+    'node:crypto': { createCipheriv, createDecipheriv, createHash, randomBytes },
+  }, { Buffer })
+  const calendarApi = load('../lib/hr-google-calendar.ts', {
+    'node:crypto': { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual },
+    '@/lib/db': { default: dbPool },
+    '@/lib/email-account-crypto': cryptoHelper,
+    '@/lib/hr-gen-utils': gens,
+    '@/lib/new-candidates': domain,
+    '@/lib/new-candidate-hr-contacts': contacts,
+  }, {
+    Buffer,
+    process: { env: { JWT_SECRET: 'test-jwt-secret-key-at-least-32-chars-long' } },
+    URLSearchParams, AbortSignal, setTimeout,
+  })
+  assert.equal(await calendarApi.getHrCalendarOAuthClient(), null)
+  const bad = await calendarApi.saveOAuthClientCredentials({ clientId: 'invalid', clientSecret: 'GOCSPX-secret-value', updatedByEmail: 'hr@mindx.com.vn' })
+  assert.equal(bad.ok, false)
+  const saved = await calendarApi.saveOAuthClientCredentials({
+    clientId: '123456-abc.apps.googleusercontent.com',
+    clientSecret: 'GOCSPX-test-secret-123456',
+    updatedByEmail: 'hr@mindx.com.vn',
+  })
+  assert.equal(saved.ok, true)
+  assert.notEqual(settingsRow.encrypted_oauth_client_secret, 'GOCSPX-test-secret-123456')
+  const client = await calendarApi.getHrCalendarOAuthClient()
+  assert.equal(client.clientId, '123456-abc.apps.googleusercontent.com')
+  assert.equal(client.clientSecret, 'GOCSPX-test-secret-123456')
+  const status = await calendarApi.getHrCalendarStatus()
+  assert.equal(status.oauthClientConfigured, true)
+  assert.equal(status.oauthClientSource, 'database')
+  assert.equal(status.oauthClientId, '123456-abc.apps.googleusercontent.com')
+  assert.equal(status.hasOAuthClientSecret, true)
+  const authUrl = await calendarApi.buildHrCalendarOAuthUrl({
+    redirectUri: 'https://www.tpsmindx.com/api/hr/calendar-settings/oauth/callback',
+    state: 'state123',
+    loginHint: 'hr-teaching@mindx.edu.vn',
+  })
+  assert.match(authUrl, /client_id=123456-abc\.apps\.googleusercontent\.com/)
+  assert.match(authUrl, /login_hint=hr-teaching%40mindx\.edu\.vn/)
 })

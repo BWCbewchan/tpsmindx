@@ -5004,6 +5004,34 @@ migrations.push({
   `,
 })
 
+migrations.push({
+  name: 'V160_hr_google_calendar_oauth_client',
+  version: 160,
+  sql: `
+    ALTER TABLE hr_google_calendar_settings
+      ADD COLUMN IF NOT EXISTS oauth_client_id TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS encrypted_oauth_client_secret TEXT;
+  `,
+})
+
+migrations.push({
+  name: 'V161_hr_gen_public_links',
+  version: 161,
+  sql: `
+    CREATE TABLE IF NOT EXISTS hr_gen_public_links (
+      id SERIAL PRIMARY KEY,
+      gen_id INTEGER NOT NULL UNIQUE REFERENCES hr_gen_catalog(id) ON DELETE CASCADE,
+      token VARCHAR(64) NOT NULL UNIQUE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by_email VARCHAR(254) NOT NULL DEFAULT '',
+      updated_by_email VARCHAR(254) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_hr_gen_public_links_token ON hr_gen_public_links(token);
+  `,
+})
+
 // ========== HÀM CHẠY MIGRATIONS ==========
 
 let migrationRan = false

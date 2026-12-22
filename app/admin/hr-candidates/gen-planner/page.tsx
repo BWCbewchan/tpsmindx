@@ -14,12 +14,14 @@ import GenSchedulingTab from '../components/GenSchedulingTab'
 import GenOverviewTab from '../components/GenOverviewTab'
 import GenSidebar from '../components/GenSidebar'
 import DeleteGenModal from '../components/DeleteGenModal'
+import ExportTrainingScheduleModal from '../components/ExportTrainingScheduleModal'
 import {
   ArrowLeft,
   ClipboardList,
   Loader2,
   Plus,
   RefreshCw,
+  Share2,
   WandSparkles,
   LayoutGrid,
   Calendar,
@@ -342,6 +344,7 @@ export default function HrGenPlannerPage() {
   const [newGenNumber, setNewGenNumber] = useState('')
   const [isCreatingTargetGen, setIsCreatingTargetGen] = useState(false)
   const [deletingGen, setDeletingGen] = useState<GenEntry | null>(null)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const [activeGenKey, setActiveGenKey] = useQueryState<string>('activeGen', '')
@@ -927,13 +930,23 @@ export default function HrGenPlannerPage() {
               <span className="hidden sm:inline">trang danh sách</span>
             </Link>
 
-            <Link
-              href="/admin/hr-candidates/input-assessment"
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#f3b4bd] bg-white px-3.5 py-2 text-xs font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5 sm:px-4 sm:text-sm xl:order-3"
-            >
-              <ClipboardList className="h-4 w-4 shrink-0" />
-              Cấu hình bảng điểm
-            </Link>
+            <div className="flex flex-wrap items-center gap-2 xl:order-3">
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(true)}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#a1001f] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#87001a] sm:px-4 sm:text-sm"
+              >
+                <Share2 className="h-4 w-4 shrink-0" />
+                Xuất lịch training
+              </button>
+              <Link
+                href="/admin/hr-candidates/input-assessment"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#f3b4bd] bg-white px-3.5 py-2 text-xs font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5 sm:px-4 sm:text-sm"
+              >
+                <ClipboardList className="h-4 w-4 shrink-0" />
+                Cấu hình bảng điểm
+              </Link>
+            </div>
           </div>
 
           {/* Tab switcher */}
@@ -1486,6 +1499,13 @@ export default function HrGenPlannerPage() {
           onBlockedRefresh={() => fetchBoardData(true)}
         />
       )}
+
+      <ExportTrainingScheduleModal
+        open={exportModalOpen}
+        token={token}
+        initialGenId={activeGenEntry?.id ?? null}
+        onClose={() => setExportModalOpen(false)}
+      />
     </PageContainer>
   )
 }

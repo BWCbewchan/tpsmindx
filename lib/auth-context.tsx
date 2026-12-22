@@ -6,7 +6,7 @@ import { authHeaders } from '@/lib/auth-headers'
 import { isUnauthorizedStatus } from '@/lib/auth-error-handling'
 import { logger } from '@/lib/logger'
 import type { TeacherSyncState } from '@/lib/teacher-session-routing'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { mutate as globalMutate } from 'swr'
 import {
     createContext,
@@ -108,8 +108,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const router = useRouter()
+  const pathname = usePathname()
+  const publicTrainingSchedule = pathname?.startsWith('/public/lich-training') ?? false
 
   useEffect(() => {
+    if (publicTrainingSchedule) {
+      setIsLoading(false)
+      return
+    }
     let cancelled = false
 
     const bootstrapAuth = async () => {
@@ -216,7 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, []) // Empty dependency array - only run once
+  }, [publicTrainingSchedule])
 
   const logout = useCallback(async (redirectPath = '/login') => {
     try {

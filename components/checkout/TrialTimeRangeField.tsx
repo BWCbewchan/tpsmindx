@@ -1,14 +1,16 @@
 'use client'
 
+import { Time24Select } from '@/components/leave-request/Time24Select'
 import { cn } from '@/lib/utils'
 import { ArrowRight, ChevronDown, Clock3 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useId, useMemo, useRef } from 'react'
 
 type TrialTimeRangeFieldProps = {
   startTime: string
   endTime: string
   onStartTimeChange: (value: string) => void
   onEndTimeChange: (value: string) => void
+  allowTimeEntry?: boolean
   hasError?: boolean
   className?: string
 }
@@ -47,9 +49,12 @@ export function TrialTimeRangeField({
   endTime,
   onStartTimeChange,
   onEndTimeChange,
+  allowTimeEntry = false,
   hasError = false,
   className,
 }: TrialTimeRangeFieldProps) {
+  const id = useId()
+  const suggestedEndRef = useRef('')
   const startMinutes = timeToMinutes(startTime)
   const endMinutes = timeToMinutes(endTime)
   const startOptions = useMemo(
@@ -64,17 +69,61 @@ export function TrialTimeRangeField({
   }, [endTime, startMinutes])
 
   function handleStartChange(nextStart: string) {
+    if (nextStart === startTime) return
     onStartTimeChange(nextStart)
     const nextStartMinutes = timeToMinutes(nextStart)
     if (nextStartMinutes == null) {
+      suggestedEndRef.current = ''
       onEndTimeChange('')
       return
     }
 
-    if (endMinutes == null || endMinutes <= nextStartMinutes) {
-      const suggestedEnd = nextStartMinutes + 60
-      onEndTimeChange(suggestedEnd <= 23 * 60 + 45 ? minutesToTime(suggestedEnd) : '')
-    }
+    const needsEnd = endMinutes == null || endMinutes <= nextStartMinutes
+    const hasSuggestedEnd = allowTimeEntry && endTime === suggestedEndRef.current
+    if (!needsEnd && !hasSuggestedEnd) return
+
+    const suggestedEnd = nextStartMinutes + 60
+    const latestEnd = 23 * 60 + (allowTimeEntry ? 59 : 45)
+    suggestedEndRef.current = suggestedEnd <= latestEnd ? minutesToTime(suggestedEnd) : ''
+    onEndTimeChange(suggestedEndRef.current || (needsEnd ? '' : endTime))
+  }
+
+  if (allowTimeEntry) {
+    const pickerClassName = cn(
+      'h-11 min-w-0 border-gray-200 shadow-none sm:max-w-none [&>input]:h-full [&>input]:py-0',
+      hasError && 'border-red-300 ring-2 ring-red-100',
+    )
+
+    return (
+      <div className={cn('grid grid-cols-2 gap-2', className)}>
+        <div className="min-w-0 space-y-1">
+          <label htmlFor={`${id}-start`} className="block text-xs font-medium text-gray-600">Giờ bắt đầu</label>
+          <Time24Select
+            id={`${id}-start`}
+            groupAriaLabel="Giờ bắt đầu trải nghiệm"
+            value={startTime || null}
+            onChange={(value) => handleStartChange(value ?? '')}
+            className={pickerClassName}
+          />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <label htmlFor={`${id}-end`} className="block text-xs font-medium text-gray-600">Giờ kết thúc</label>
+          <Time24Select
+            id={`${id}-end`}
+            groupAriaLabel="Giờ kết thúc trải nghiệm"
+            value={endTime || null}
+            onChange={(value) => {
+              const nextEnd = value ?? ''
+              if (nextEnd === endTime) return
+              suggestedEndRef.current = ''
+              onEndTimeChange(nextEnd)
+            }}
+            disabled={!startTime}
+            className={pickerClassName}
+          />
+        </div>
+      </div>
+    )
   }
 
   return (

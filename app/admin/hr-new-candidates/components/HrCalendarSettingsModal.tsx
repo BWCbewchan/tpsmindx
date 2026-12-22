@@ -37,6 +37,9 @@ type CalendarStatus = {
   appsScriptUrl: string
   hasAppsScriptSecret: boolean
   oauthClientConfigured: boolean
+  oauthClientSource?: 'database' | 'env' | 'none'
+  oauthClientId?: string
+  hasOAuthClientSecret?: boolean
   envFallbackAvailable: boolean
   connectedByEmail: string
   connectedAt: string | null
@@ -73,6 +76,9 @@ export function HrCalendarSettingsModal({
   const [error, setError] = useState('')
 
   // OAuth form state
+  const [oauthClientId, setOAuthClientId] = useState('')
+  const [oauthClientSecret, setOAuthClientSecret] = useState('')
+  const [editingOAuthApp, setEditingOAuthApp] = useState(false)
   const [gmailInput, setGmailInput] = useState('')
   const [calendars, setCalendars] = useState<WritableCalendar[]>([])
   const [loadingCalendars, setLoadingCalendars] = useState(false)
@@ -89,14 +95,17 @@ export function HrCalendarSettingsModal({
   const syncFormsFromStatus = useCallback((next: CalendarStatus) => {
     setGmailInput(current => current || next.connectedEmail || '')
     setSelectedCalendarId(next.calendarId || 'primary')
+    if (next.oauthClientId) {
+      setOAuthClientId(current => current || next.oauthClientId || '')
+    }
+    if (!next.oauthClientConfigured) {
+      setEditingOAuthApp(true)
+    }
     if (next.mode === 'apps-script') {
       setScriptEmail(next.connectedEmail || '')
       setScriptCalendarName(next.calendarName || '')
       setScriptCalendarId(next.calendarId || 'primary')
       setScriptUrl(next.appsScriptUrl || '')
-    }
-    if (!next.oauthClientConfigured && next.mode === 'apps-script') {
-      setActiveTab('apps-script')
     }
   }, [])
 
@@ -187,6 +196,18 @@ export function HrCalendarSettingsModal({
       return null
     } finally {
       setBusy(null)
+    }
+  }
+
+  async function handleSaveOAuthClient() {
+    const result = await runAction('save-oauth-client', {
+      clientId: oauthClientId.trim(),
+      clientSecret: oauthClientSecret.trim(),
+    })
+    if (result?.ok) {
+      setOAuthClientSecret('')
+      setEditingOAuthApp(false)
+      toast.success('Đã mã hóa và lưu Google Client ID & Secret vào hệ thống.')
     }
   }
 
@@ -369,15 +390,102 @@ export function HrCalendarSettingsModal({
 
             {activeTab === 'oauth' ? (
               <div className="space-y-4">
+                {/* Step 1: Google OAuth Client ID & Secret (DB-stored, no Vercel access needed) */}
+                <div className="rounded-xl border border-border p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold">Bước 1 · Google OAuth App</h3>
+                      {status.oauthClientConfigured ? (
+                        <Badge variant="success" className="gap-1">
+                          <CheckCircle2 className="size-3" />
+                          Đã cấu hình {status.oauthClientSource === 'database' ? '(Database)' : '(.env)'}
+                        </Badge>
+                      ) : (
+                        <Badge variant="warning">Chưa cấu hình</Badge>
+                      )}
+                    </div>
+                    {status.oauthClientConfigured && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={Boolean(busy)}
+                        onClick={() => setEditingOAuthApp(value => !value)}
+                      >
+                        {editingOAuthApp ? 'Thu gọn' : 'Chỉnh sửa'}
+                      </Button>
+                    )}
+                  </div>
+
+                  {!editingOAuthApp && status.oauthClientConfigured ? (
+                    <p className="break-all text-xs text-muted-foreground">
+                      Client ID: <code className="font-mono text-foreground">{status.oauthClientId}</code>
+                    </p>
+                  ) : (
+                    <div className="space-y-3 pt-1">
+                      <p className="text-xs text-muted-foreground">
+                        Dán <strong>Client ID</strong> và <strong>Client Secret</strong> lấy từ Google Cloud Console vào đây (lưu mã hóa AES-256-GCM trong Database, <strong>không cần cấu hình Vercel</strong>). Đảm bảo đã thêm Authorized Redirect URI này trên Google Cloud:
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
+                        <code className="flex-1 break-all font-mono text-[11px] text-foreground">{status.oauthRedirectUri}</code>
+                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void copyText(status.oauthRedirectUri, 'Redirect URI')}>
+                          <ClipboardCopy className="mr-1 size-3.5" />Sao chép
+                        </Button>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField label="Google Client ID" required>
+                          <Input
+                            aria-label="Google Client ID"
+                            placeholder="xxxxx.apps.googleusercontent.com"
+                            value={oauthClientId}
+                            disabled={Boolean(busy)}
+                            onChange={event => setOAuthClientId(event.target.value)}
+                          />
+                        </FormField>
+                        <FormField
+                          label="Google Client Secret"
+                          required={!status.hasOAuthClientSecret}
+                          helperText={status.hasOAuthClientSecret ? 'Để trống nếu giữ nguyên Secret đã lưu.' : undefined}
+                        >
+                          <Input
+                            type="password"
+                            autoComplete="new-password"
+                            aria-label="Google Client Secret"
+                            placeholder={status.hasOAuthClientSecret ? '•••••••••••• (đã lưu)' : 'GOCSPX-...'}
+                            value={oauthClientSecret}
+                            disabled={Boolean(busy)}
+                            onChange={event => setOAuthClientSecret(event.target.value)}
+                          />
+                        </FormField>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={busy === 'save-oauth-client'}
+                          disabled={!oauthClientId.trim() || (!oauthClientSecret.trim() && !status.hasOAuthClientSecret) || Boolean(busy)}
+                          onClick={() => void handleSaveOAuthClient()}
+                        >
+                          <KeyRound className="mr-1.5 size-4" />Lưu Client ID &amp; Secret
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Step 2: 1-click Gmail connect / switch */}
                 <div className="rounded-xl border border-border p-4 space-y-4">
                   <div>
                     <h3 className="text-sm font-semibold">
-                      {status.configured && status.mode === 'oauth'
+                      Bước 2 · {status.configured && status.mode === 'oauth'
                         ? 'Chuyển sang tài khoản Gmail khác'
-                        : 'Kết nối tài khoản Gmail với 1 chạm'}
+                        : 'Kết nối tài khoản Gmail tạo lịch'}
                     </h3>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Nhập Gmail bạn muốn dùng để tạo lịch phỏng vấn &amp; Google Meet, sau đó bấm nút bên dưới để xác nhận trực tiếp trên Google. Sau này muốn đổi sang Gmail khác chỉ cần nhập Gmail mới và bấm lại.
+                      Nhập Gmail muốn làm tài khoản tạo lịch phỏng vấn &amp; Google Meet, sau đó bấm nút bên dưới để xác nhận trên Google. Sau này muốn đổi sang Gmail khác chỉ cần nhập Gmail mới và bấm lại.
                     </p>
                   </div>
 
@@ -405,26 +513,6 @@ export function HrCalendarSettingsModal({
                       {status.configured && status.mode === 'oauth' ? 'Đổi tài khoản Google' : 'Kết nối với Google'}
                     </Button>
                   </div>
-
-                  {!status.oauthClientConfigured && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
-                      <p className="font-semibold">Cần bật Google OAuth Client 1 lần duy nhất cho hệ thống:</p>
-                      <p>
-                        Thêm 2 biến môi trường <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">HR_GOOGLE_CALENDAR_CLIENT_ID</code> và{' '}
-                        <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">HR_GOOGLE_CALENDAR_CLIENT_SECRET</code> (tạo tại Google Cloud Console → OAuth Client Web App, bật Google Calendar API) và khai báo Authorized Redirect URI:
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-white px-2.5 py-1.5">
-                        <code className="flex-1 break-all font-mono text-[11px] text-foreground">{status.oauthRedirectUri}</code>
-                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void copyText(status.oauthRedirectUri, 'Redirect URI')}>
-                          <ClipboardCopy className="mr-1 size-3.5" />Sao chép
-                        </Button>
-                      </div>
-                      <p>
-                        Sau khi cấu hình 1 lần này, HR có thể tự do kết nối hoặc đổi sang bất kỳ tài khoản Gmail nào chỉ bằng nút <strong>Kết nối với Google</strong> ở trên. Hoặc nếu chưa muốn cấu hình Google Cloud, chuyển sang tab{' '}
-                        <button type="button" className="font-semibold underline" onClick={() => setActiveTab('apps-script')}>Kết nối qua Apps Script</button>.
-                      </p>
-                    </div>
-                  )}
                 </div>
 
                 {status.configured && status.mode === 'oauth' && status.source === 'database' && (

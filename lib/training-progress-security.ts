@@ -54,16 +54,19 @@ export function calculateSecureTrainingProgress(
   let creditedSeconds = 0
   if (input.eventType !== 'start' && input.lastHeartbeatAt) {
     const lastHeartbeat = new Date(input.lastHeartbeatAt)
-    const elapsedSeconds =
-      (now.getTime() - lastHeartbeat.getTime()) / 1000
+    const nowMs = now.getTime()
+    const previousMs = lastHeartbeat.getTime()
+    const elapsedSeconds = (nowMs - previousMs) / 1000
 
     if (
       Number.isFinite(elapsedSeconds) &&
-      elapsedSeconds >= 1 &&
+      elapsedSeconds > 0 &&
       elapsedSeconds <= TRAINING_HEARTBEAT_MAX_GAP_SECONDS
     ) {
+      // Persisted credit is in whole seconds. Using clock boundaries carries
+      // the fractional remainder forward between consecutive heartbeats.
       creditedSeconds = Math.min(
-        Math.floor(elapsedSeconds),
+        Math.floor(nowMs / 1000) - Math.floor(previousMs / 1000),
         TRAINING_HEARTBEAT_MAX_CREDIT_SECONDS,
       )
     }
@@ -134,4 +137,15 @@ export function calculateSecureTrainingProgress(
     completionAccepted,
     positionJumpRejected,
   }
+}
+
+export function trainingResumePosition(position: number, serverTime: number, duration: number): number {
+  const savedPosition = finiteNonNegative(position)
+  if (!Number.isFinite(duration) || duration <= 0) return savedPosition
+
+  const minimumWatchTime = Math.ceil(duration * TRAINING_SERVER_TIME_COMPLETION_RATIO)
+  const missingWatchTime = Math.max(0, minimumWatchTime - finiteNonNegative(serverTime))
+  // Leave time to replay any uncredited seconds and ensure a new ended event.
+  // The extra time also covers a late playback-start request or final heartbeat.
+  return Math.max(0, Math.min(savedPosition, Math.floor(duration - missingWatchTime - 5)))
 }

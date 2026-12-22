@@ -6,6 +6,7 @@ import {
   getHrCalendarStatus,
   resetHrCalendarToEnv,
   saveAppsScriptCalendarConnection,
+  saveOAuthClientCredentials,
   selectOAuthCalendar,
   testHrCalendarConnection,
 } from '@/lib/hr-google-calendar'
@@ -74,6 +75,19 @@ export async function POST(request: NextRequest) {
 
     if (action === 'reset-env') {
       await resetHrCalendarToEnv()
+      const status = await getHrCalendarStatus()
+      return NextResponse.json({ ok: true, status: { ...status, oauthRedirectUri } })
+    }
+
+    if (action === 'save-oauth-client') {
+      const result = await saveOAuthClientCredentials({
+        clientId: typeof body.clientId === 'string' ? body.clientId : '',
+        clientSecret: typeof body.clientSecret === 'string' ? body.clientSecret : '',
+        updatedByEmail: access.sessionEmail,
+      })
+      if (!result.ok) {
+        return NextResponse.json({ error: result.error || 'Không thể lưu cấu hình Google OAuth.' }, { status: 400 })
+      }
       const status = await getHrCalendarStatus()
       return NextResponse.json({ ok: true, status: { ...status, oauthRedirectUri } })
     }

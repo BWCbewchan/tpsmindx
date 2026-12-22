@@ -1,0 +1,160 @@
+.studentPortal {
+  --accent: #a1001f;
+  --ink: #241d26;
+  --muted: #655967;
+  --line: #eadfe1;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: #f8f6f5;
+  color: var(--ink);
+}
+
+.studentSidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  background: white;
+  border-right: 1px solid var(--line);
+}
+
+.studentBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 72px;
+  padding: 12px 14px;
+  background: var(--accent);
+  color: white;
+  line-height: 1.2;
+}
+
+.studentBrand img { background: white; border-radius: 8px; padding: 4px; }
+.studentBrand strong { display: block; font-size: .82rem; }
+.studentBrand small { display: block; margin-top: 4px; opacity: .9; }
+.studentNav { display: grid; gap: 5px; padding: 15px 10px; }
+
+.studentNav button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: .88rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.studentNav button:hover { background: #f8f0f2; color: var(--accent); }
+.studentNav [aria-current='page'] { background: var(--accent); color: white; }
+.studentNav [aria-current='page']:hover { background: #810018; color: white; }
+
+.studentAccount {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding: 15px 10px;
+}
+
+.studentAccount button { cursor: pointer; padding: 8px; border-radius: 7px; color: var(--accent); }
+.studentAccount button:hover { background: #f8f0f2; }
+.studentAvatar { display: grid; place-items: center; width: 33px; height: 33px; flex: none; border-radius: 50%; background: #f6e3e8; color: #820b2c; font-size: .73rem; font-weight: 700; }
+.studentIdentity { flex: 1; min-width: 0; font-size: .78rem; }
+.studentIdentity strong, .studentIdentity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studentIdentity small { margin-top: 3px; color: var(--muted); }
+.studentMain { width: 100%; max-width: 1500px; min-width: 0; margin: 0 auto; padding: clamp(14px, 3vw, 38px); }
+.studentMain :where(button, input, select):focus-visible, .studentSidebar button:focus-visible { outline: 2px solid #a1001f; outline-offset: 2px; }
+
+.studentHero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 190px);
+  align-items: center;
+  min-height: 162px;
+  padding: clamp(20px, 4vw, 42px);
+  border-radius: 18px;
+  background: #401528;
+  color: white;
+}
+
+.studentHero::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 48%;
+  content: '';
+  background: repeating-linear-gradient(130deg, transparent 0 32px, #9b3e52 33px 34px);
+  opacity: .65;
+  mask-image: linear-gradient(to right, transparent, black);
+}
+
+.studentHero p { margin: 0 0 7px; font-size: .84rem; font-weight: 650; color: #f6cbd5; }
+.studentHero h1 { margin: 0; font: 700 clamp(1.65rem, 4vw, 3.1rem)/1.07 Georgia, serif; overflow-wrap: anywhere; }
+.studentHero img { justify-self: center; width: min(100%, 166px); height: auto; transform: scale(1.5); }
+.studentHero select { display: block; max-width: 100%; margin-top: 15px; padding: 7px 10px; background: white; border-radius: 7px; color: var(--ink); font-size: .85rem; }
+.studentPageHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 21px; }
+.studentPageHead h1 { margin: 0; font: 700 clamp(1.55rem, 3vw, 2.45rem)/1.15 Georgia, serif; }
+.studentSearch { display: flex; align-items: center; gap: 8px; padding: 8px 11px; background: white; border: 1px solid var(--line); border-radius: 8px; }
+.studentSearch input { min-width: 0; color: var(--ink); }
+.studentCourseGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 16px; }
+.studentCourseTile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; background: white; color: var(--ink); border: 1px solid var(--line); border-radius: 13px; padding: 13px; text-align: left; cursor: pointer; }
+.studentCourseTile:hover { border-color: #b98894; }
+.studentCourseTile > :first-child { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 8; object-fit: cover; border-radius: 8px; background: #f5e6e9; color: #741129; display: grid; place-items: center; }
+.studentCourseTile strong, .studentCourseTile small { display: block; overflow-wrap: anywhere; }
+.studentCourseTile small { color: var(--muted); }
+
+.studentDashboard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 29%); align-items: start; gap: 17px; margin-top: 20px; }
+.studentSummary { display: grid; gap: 16px; min-width: 0; }
+.studentPanel { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: white; }
+.studentPanelHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; padding: 15px 18px; border-bottom: 1px solid var(--line); }
+.studentPanelHead h2 { margin: 0; font-size: 1rem; font-weight: 750; }
+.studentPanelHead > span { font-size: .8rem; color: var(--muted); }
+.studentLessons { margin: 0; padding: 0; list-style: none; }
+.studentLessons li + li { border-top: 1px solid #f1e9ea; }
+.studentLessons button { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 17px; width: 100%; gap: 12px; padding: 11px 16px; align-items: center; text-align: left; color: var(--ink); cursor: pointer; }
+.studentLessons button:focus-visible { outline-offset: -2px; }
+.studentLessons button:not(:disabled):hover { background: #fbf3f5; }
+.studentLessons button:disabled { cursor: default; color: #665e68; }
+.studentLessonNumber { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 9px; background: #f1edef; color: #594751; font-size: .84rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.studentLessonTitle strong { display: block; font-size: .91rem; overflow-wrap: anywhere; }
+.studentLessonTitle small, .studentLessonStatus small { display: block; margin-top: 3px; color: var(--muted); font-size: .74rem; }
+.studentLessonStatus { min-width: 0; text-align: right; font-size: .75rem; font-weight: 650; color: #605163; }
+.studentLessonStatus span { display: inline-block; border-radius: 5px; padding: 4px 6px; background: #f1edef; }
+.studentLessons [data-tone='active'] .studentLessonNumber, .studentLessons [data-tone='active'] .studentLessonStatus span { background: #f8e2e7; color: #8b1231; }
+.studentLessons [data-tone='complete'] .studentLessonStatus span { background: #e5f2ea; color: #235b42; }
+.studentLessons [data-tone='redo'] .studentLessonStatus span { background: #feefd8; color: #854714; }
+.studentProgress { display: grid; gap: 10px; padding: 16px 18px; font-size: .83rem; color: var(--muted); }
+.studentProgress strong { color: var(--ink); }
+.studentProgress progress { width: 100%; height: 9px; accent-color: var(--accent); }
+.studentNotes { display: grid; gap: 10px; margin: 0; padding: 14px; list-style: none; max-height: 440px; overflow: auto; }
+.studentNotes li { background: #faf6f6; border-radius: 9px; padding: 10px; font-size: .8rem; overflow-wrap: anywhere; }
+.studentNotes strong { display: block; color: #80112d; margin-bottom: 4px; }
+.studentEmpty { padding: 16px 18px; color: var(--muted); font-size: .88rem; }
+
+@media (max-width: 1050px) {
+  .studentDashboard { grid-template-columns: minmax(0, 1fr); }
+  .studentSummary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .studentPortal { grid-template-columns: minmax(0, 1fr); }
+  .studentSidebar { position: static; height: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .studentBrand { min-height: 55px; }
+  .studentAccount { margin: 0; padding: 6px 10px; border: 0; background: var(--accent); }
+  .studentAccount button { color: white; }
+  .studentAccount button:hover { background: #790019; }
+  .studentIdentity { display: none; }
+  .studentNav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: 1fr 1fr; padding: 7px 10px; }
+  .studentNav button { justify-content: center; min-height: 40px; }
+  .studentHero { min-height: 128px; }
+  .studentLessons button { grid-template-columns: 32px minmax(0, 1fr) auto 12px; gap: 7px; padding-inline: 9px; }
+  .studentLessonNumber { width: 30px; height: 32px; }
+  .studentLessonStatus { font-size: .67rem; }
+}

@@ -50,6 +50,8 @@ type DbCalendarSettingsRow = {
   encrypted_refresh_token: string | null
   apps_script_url: string
   encrypted_apps_script_secret: string | null
+  oauth_client_id?: string | null
+  encrypted_oauth_client_secret?: string | null
   connected_by_email: string
   connected_at: string | null
   last_verified_at: string | null
@@ -68,6 +70,9 @@ export type HrCalendarStatus = {
   appsScriptUrl: string
   hasAppsScriptSecret: boolean
   oauthClientConfigured: boolean
+  oauthClientSource: 'database' | 'env' | 'none'
+  oauthClientId: string
+  hasOAuthClientSecret: boolean
   envFallbackAvailable: boolean
   connectedByEmail: string
   connectedAt: string | null
@@ -84,29 +89,78 @@ export type GoogleWritableCalendar = {
   accessRole: string
 }
 
-function getCalendarEncryptionSecret(): string {
+function getCalendarEncryptionSecrets(): string[] {
   const candidates = [
     process.env.HR_CALENDAR_ENCRYPTION_KEY?.trim(),
-    process.env.EMAIL_CREDENTIAL_ENCRYPTION_KEY?.trim(),
     process.env.JWT_SECRET?.trim(),
+    process.env.EMAIL_CREDENTIAL_ENCRYPTION_KEY?.trim(),
     process.env.API_SECRET?.trim(),
   ]
-  for (const secret of candidates) {
-    if (secret && secret.length >= 24) return secret
-  }
-  throw new Error('Thiếu khóa mã hóa trên máy chủ (cần HR_CALENDAR_ENCRYPTION_KEY hoặc JWT_SECRET >= 24 ký tự).')
+  return [...new Set(candidates.filter((value): value is string => Boolean(value && value.length >= 24)))]
 }
 
-export function getHrCalendarOAuthClient(): { clientId: string; clientSecret: string } | null {
+function getCalendarEncryptionSecret(): string {
+  const secrets = getCalendarEncryptionSecrets()
+  if (secrets.length > 0) return secrets[0]
+  throw new Error('Thiếu khóa mã hóa trên máy chủ (cần JWT_SECRET hoặc HR_CALENDAR_ENCRYPTION_KEY >= 24 ký tự).')
+}
+
+function decryptCalendarSecret(payload: string): string {
+  const secrets = getCalendarEncryptionSecrets()
+  if (!secrets.length) {
+    throw new Error('Thiếu khóa mã hóa trên máy chủ.')
+  }
+  let lastError: unknown
+  for (const secret of secrets) {
+    try {
+      return decryptEmailCredential(payload, secret)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Không giải mã được thông tin xác thực.')
+}
+
+function envOAuthClient(): { clientId: string; clientSecret: string } | null {
   const clientId = (process.env.HR_GOOGLE_CALENDAR_CLIENT_ID || process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim()
   const clientSecret = (process.env.HR_GOOGLE_CALENDAR_CLIENT_SECRET || process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim()
   if (!clientId || !clientSecret) return null
   return { clientId, clientSecret }
 }
 
+function resolveOAuthClientFromRow(row: DbCalendarSettingsRow | null): {
+  client: { clientId: string; clientSecret: string } | null
+  source: 'database' | 'env' | 'none'
+  error: string | null
+} {
+  const dbClientId = (row?.oauth_client_id || '').trim()
+  if (dbClientId && row?.encrypted_oauth_client_secret) {
+    try {
+      const clientSecret = decryptCalendarSecret(row.encrypted_oauth_client_secret).trim()
+      if (clientSecret) {
+        return { client: { clientId: dbClientId, clientSecret }, source: 'database', error: null }
+      }
+    } catch {
+      return {
+        client: null,
+        source: 'database',
+        error: 'Không giải mã được Google Client Secret đã lưu. Vui lòng nhập lại Client Secret.',
+      }
+    }
+  }
+  const fromEnv = envOAuthClient()
+  if (fromEnv) return { client: fromEnv, source: 'env', error: null }
+  return { client: null, source: 'none', error: null }
+}
+
+export async function getHrCalendarOAuthClient(): Promise<{ clientId: string; clientSecret: string } | null> {
+  const row = await readDbSettingsRow()
+  return resolveOAuthClientFromRow(row).client
+}
+
 function envCalendarConfig(): CalendarConfig | null {
   const calendarId = process.env.HR_GOOGLE_CALENDAR_ID?.trim()
-  const oauthClient = getHrCalendarOAuthClient()
+  const oauthClient = envOAuthClient()
   const refreshToken = process.env.HR_GOOGLE_CALENDAR_REFRESH_TOKEN?.trim()
   if (!calendarId) return null
   if (oauthClient && refreshToken) {
@@ -143,8 +197,8 @@ async function readDbSettingsRow(): Promise<DbCalendarSettingsRow | null> {
   try {
     const result = await pool.query<DbCalendarSettingsRow>(
       `SELECT mode, connected_email, calendar_id, calendar_name, encrypted_refresh_token,
-         apps_script_url, encrypted_apps_script_secret, connected_by_email,
-         connected_at, last_verified_at, last_verify_ok, last_verify_error, updated_at
+         apps_script_url, encrypted_apps_script_secret, oauth_client_id, encrypted_oauth_client_secret,
+         connected_by_email, connected_at, last_verified_at, last_verify_ok, last_verify_error, updated_at
        FROM hr_google_calendar_settings
        WHERE id = 1
        LIMIT 1`,
@@ -152,6 +206,21 @@ async function readDbSettingsRow(): Promise<DbCalendarSettingsRow | null> {
     return result.rows[0] ?? null
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: string }).code) : ''
+    if (code === '42703') {
+      try {
+        const legacy = await pool.query<DbCalendarSettingsRow>(
+          `SELECT mode, connected_email, calendar_id, calendar_name, encrypted_refresh_token,
+             apps_script_url, encrypted_apps_script_secret, connected_by_email,
+             connected_at, last_verified_at, last_verify_ok, last_verify_error, updated_at
+           FROM hr_google_calendar_settings
+           WHERE id = 1
+           LIMIT 1`,
+        )
+        return legacy.rows[0] ?? null
+      } catch {
+        return null
+      }
+    }
     if (code === '42P01') return null
     return null
   }
@@ -163,15 +232,18 @@ function resolveDbCalendarConfig(row: DbCalendarSettingsRow): { config: Calendar
   if (!calendarId) return { config: null, error: 'Chưa chọn Calendar ID.' }
 
   if (row.mode === 'oauth') {
-    const oauthClient = getHrCalendarOAuthClient()
-    if (!oauthClient) {
-      return { config: null, error: 'Thiếu HR_GOOGLE_CALENDAR_CLIENT_ID / HR_GOOGLE_CALENDAR_CLIENT_SECRET trên máy chủ.' }
+    const resolvedOAuth = resolveOAuthClientFromRow(row)
+    if (!resolvedOAuth.client) {
+      return {
+        config: null,
+        error: resolvedOAuth.error || 'Chưa cấu hình Google Client ID & Client Secret.',
+      }
     }
     if (!row.encrypted_refresh_token) {
       return { config: null, error: 'Tài khoản Google chưa có Refresh Token. Vui lòng bấm Kết nối lại.' }
     }
     try {
-      const refreshToken = decryptEmailCredential(row.encrypted_refresh_token, getCalendarEncryptionSecret())
+      const refreshToken = decryptCalendarSecret(row.encrypted_refresh_token)
       return {
         config: {
           mode: 'oauth',
@@ -179,8 +251,8 @@ function resolveDbCalendarConfig(row: DbCalendarSettingsRow): { config: Calendar
           calendarId,
           calendarName: row.calendar_name?.trim() || (calendarId === 'primary' ? 'Lịch chính (Primary)' : calendarId),
           connectedEmail: row.connected_email?.trim() || '',
-          clientId: oauthClient.clientId,
-          clientSecret: oauthClient.clientSecret,
+          clientId: resolvedOAuth.client.clientId,
+          clientSecret: resolvedOAuth.client.clientSecret,
           refreshToken,
         },
         error: null,
@@ -199,7 +271,7 @@ function resolveDbCalendarConfig(row: DbCalendarSettingsRow): { config: Calendar
       return { config: null, error: 'Thiếu Secret cho Apps Script.' }
     }
     try {
-      const secret = decryptEmailCredential(row.encrypted_apps_script_secret, getCalendarEncryptionSecret())
+      const secret = decryptCalendarSecret(row.encrypted_apps_script_secret)
       if (!APPS_SCRIPT_SECRET_PATTERN.test(secret)) {
         return { config: null, error: 'Secret Apps Script phải gồm 64 ký tự hex.' }
       }
@@ -236,9 +308,13 @@ export async function isHrCalendarConfigured(): Promise<boolean> {
 }
 
 export async function getHrCalendarStatus(): Promise<HrCalendarStatus> {
-  const oauthClientConfigured = getHrCalendarOAuthClient() !== null
   const envFallback = envCalendarConfig()
   const row = await readDbSettingsRow()
+  const resolvedOAuth = resolveOAuthClientFromRow(row)
+  const oauthClientConfigured = resolvedOAuth.client !== null
+  const oauthClientId = (row?.oauth_client_id || envOAuthClient()?.clientId || '').trim()
+  const hasOAuthClientSecret = Boolean(row?.encrypted_oauth_client_secret || envOAuthClient()?.clientSecret)
+
   if (row) {
     const resolved = resolveDbCalendarConfig(row)
     return {
@@ -251,13 +327,16 @@ export async function getHrCalendarStatus(): Promise<HrCalendarStatus> {
       appsScriptUrl: row.apps_script_url || '',
       hasAppsScriptSecret: Boolean(row.encrypted_apps_script_secret),
       oauthClientConfigured,
+      oauthClientSource: resolvedOAuth.source,
+      oauthClientId,
+      hasOAuthClientSecret,
       envFallbackAvailable: envFallback !== null,
       connectedByEmail: row.connected_by_email || '',
       connectedAt: row.connected_at ? String(row.connected_at) : null,
       lastVerifiedAt: row.last_verified_at ? String(row.last_verified_at) : null,
       lastVerifyOk: row.last_verify_ok === null || row.last_verify_ok === undefined ? null : Boolean(row.last_verify_ok),
       lastVerifyError: row.last_verify_error || null,
-      configurationError: resolved.error,
+      configurationError: resolved.error || resolvedOAuth.error,
     }
   }
 
@@ -272,13 +351,16 @@ export async function getHrCalendarStatus(): Promise<HrCalendarStatus> {
       appsScriptUrl: envFallback.mode === 'apps-script' ? envFallback.url : '',
       hasAppsScriptSecret: envFallback.mode === 'apps-script',
       oauthClientConfigured,
+      oauthClientSource: resolvedOAuth.source,
+      oauthClientId,
+      hasOAuthClientSecret,
       envFallbackAvailable: true,
       connectedByEmail: 'Cấu hình môi trường (.env)',
       connectedAt: null,
       lastVerifiedAt: null,
       lastVerifyOk: null,
       lastVerifyError: null,
-      configurationError: null,
+      configurationError: resolvedOAuth.error,
     }
   }
 
@@ -292,13 +374,16 @@ export async function getHrCalendarStatus(): Promise<HrCalendarStatus> {
     appsScriptUrl: '',
     hasAppsScriptSecret: false,
     oauthClientConfigured,
+    oauthClientSource: resolvedOAuth.source,
+    oauthClientId,
+    hasOAuthClientSecret,
     envFallbackAvailable: false,
     connectedByEmail: '',
     connectedAt: null,
     lastVerifiedAt: null,
     lastVerifyOk: null,
     lastVerifyError: null,
-    configurationError: null,
+    configurationError: resolvedOAuth.error,
   }
 }
 
@@ -407,10 +492,14 @@ export function verifyOAuthStateCookieValue(raw: string): { state: string; userE
   if (parts.length !== 2) return null
   const [encoded, sig] = parts
   try {
-    const expected = createHmac('sha256', getCalendarEncryptionSecret()).update(encoded).digest('base64url')
+    const secrets = getCalendarEncryptionSecrets()
     const a = Buffer.from(sig, 'utf8')
-    const b = Buffer.from(expected, 'utf8')
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return null
+    const matched = secrets.some(secret => {
+      const expected = createHmac('sha256', secret).update(encoded).digest('base64url')
+      const b = Buffer.from(expected, 'utf8')
+      return a.length === b.length && timingSafeEqual(a, b)
+    })
+    if (!matched) return null
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       state?: unknown; userEmail?: unknown; returnTo?: unknown; exp?: unknown
     }
@@ -424,9 +513,45 @@ export function verifyOAuthStateCookieValue(raw: string): { state: string; userE
   }
 }
 
-export function buildHrCalendarOAuthUrl(input: { redirectUri: string; state: string; loginHint?: string }): string {
-  const oauthClient = getHrCalendarOAuthClient()
-  if (!oauthClient) throw new Error('Máy chủ chưa cấu hình HR_GOOGLE_CALENDAR_CLIENT_ID và HR_GOOGLE_CALENDAR_CLIENT_SECRET.')
+export async function saveOAuthClientCredentials(input: {
+  clientId: string
+  clientSecret?: string
+  updatedByEmail: string
+}): Promise<{ ok: boolean; error?: string }> {
+  const clientId = input.clientId.trim()
+  if (!clientId || clientId.length > 300 || !/\.apps\.googleusercontent\.com$/i.test(clientId)) {
+    return { ok: false, error: 'Google Client ID không hợp lệ (phải kết thúc bằng .apps.googleusercontent.com).' }
+  }
+  const existing = await readDbSettingsRow()
+  let rawSecret = (input.clientSecret || '').trim()
+  if (!rawSecret && existing?.encrypted_oauth_client_secret) {
+    try {
+      rawSecret = decryptCalendarSecret(existing.encrypted_oauth_client_secret).trim()
+    } catch {
+      return { ok: false, error: 'Không đọc được Client Secret cũ. Vui lòng nhập lại Client Secret mới.' }
+    }
+  }
+  if (!rawSecret || rawSecret.length < 10 || rawSecret.length > 300) {
+    return { ok: false, error: 'Vui lòng nhập Google Client Secret hợp lệ.' }
+  }
+  const encryptedSecret = encryptEmailCredential(rawSecret, getCalendarEncryptionSecret())
+  await pool.query(
+    `INSERT INTO hr_google_calendar_settings (
+       id, mode, oauth_client_id, encrypted_oauth_client_secret, connected_by_email, updated_at
+     ) VALUES (1, 'disabled', $1, $2, $3, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       oauth_client_id = EXCLUDED.oauth_client_id,
+       encrypted_oauth_client_secret = EXCLUDED.encrypted_oauth_client_secret,
+       updated_at = NOW()`,
+    [clientId, encryptedSecret, input.updatedByEmail],
+  )
+  clearCalendarTokenCache()
+  return { ok: true }
+}
+
+export async function buildHrCalendarOAuthUrl(input: { redirectUri: string; state: string; loginHint?: string }): Promise<string> {
+  const oauthClient = await getHrCalendarOAuthClient()
+  if (!oauthClient) throw new Error('Chưa cấu hình Google Client ID và Client Secret. Vui lòng nhập ở Bước 1 trước khi kết nối.')
   const params = new URLSearchParams({
     client_id: oauthClient.clientId,
     redirect_uri: input.redirectUri,
@@ -447,8 +572,8 @@ export async function exchangeHrCalendarOAuthCode(code: string, redirectUri: str
   accessToken: string
   refreshToken: string
 }> {
-  const oauthClient = getHrCalendarOAuthClient()
-  if (!oauthClient) throw new Error('Máy chủ chưa cấu hình Google OAuth client.')
+  const oauthClient = await getHrCalendarOAuthClient()
+  if (!oauthClient) throw new Error('Chưa cấu hình Google OAuth Client ID / Client Secret.')
   const response = await fetch(OAUTH_TOKEN_URL, {
     method: 'POST',
     body: new URLSearchParams({
@@ -658,7 +783,7 @@ export async function saveAppsScriptCalendarConnection(input: {
   if (!secret) {
     const existing = await readDbSettingsRow()
     if (existing?.encrypted_apps_script_secret) {
-      secret = decryptEmailCredential(existing.encrypted_apps_script_secret, getCalendarEncryptionSecret())
+      secret = decryptCalendarSecret(existing.encrypted_apps_script_secret)
     }
   }
   if (!APPS_SCRIPT_SECRET_PATTERN.test(secret)) {

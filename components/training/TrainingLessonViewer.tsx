@@ -9,6 +9,7 @@ import { ONBOARDING_TA_PROGRESS_UPDATED_EVENT } from '@/lib/onboarding-ta-banner
 import { useAppSelector, useAppDispatch } from '@/lib/redux/hooks'
 import { setVideo } from '@/lib/redux/features/trainingSlice'
 import { useTeacher } from '@/lib/teacher-context'
+import { trainingResumePosition } from '@/lib/training-progress-security'
 import { useToast } from '@/lib/use-toast'
 import { Loader2, CheckCircle2, PlayCircle, Lock, Clock } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -59,6 +60,7 @@ interface PlaylistItemProps {
   lessonId: string | null
   isActive: boolean
   isCompleted: boolean
+  isLocked: boolean
   onClick: () => void
   assignment: any | null
   router: any
@@ -69,6 +71,7 @@ function PlaylistItem({
   lessonId,
   isActive,
   isCompleted,
+  isLocked,
   onClick,
   assignment,
   router,
@@ -84,10 +87,11 @@ function PlaylistItem({
   return (
     <div
       role="button"
-      tabIndex={0}
-      onClick={onClick}
+      aria-disabled={isLocked || undefined}
+      tabIndex={isLocked ? -1 : 0}
+      onClick={isLocked ? undefined : onClick}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (!isLocked && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
           onClick()
         }
@@ -138,7 +142,11 @@ function PlaylistItem({
         <div className="flex flex-col gap-2 mt-1.5">
           {/* Bottom Row inside info: Status Badge */}
           <div className="flex items-center justify-between">
-            {isCompleted ? (
+            {isLocked ? (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+                <Lock className="h-3.5 w-3.5" /> Chưa mở khóa
+              </span>
+            ) : isCompleted ? (
               <span className="inline-flex items-center gap-1 text-[10px] text-green-600 font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
                 Đã hoàn thành
@@ -391,27 +399,27 @@ function LessonContent() {
           const videosData = await videosRes.json()
           const assignmentsData = await assignmentsRes.json()
           const theoryData = theoryRes && theoryRes.ok ? await theoryRes.json().catch(() => null) : null
-          const completedByVideoId = new Map<number, boolean>()
+          const progressByVideoId = new Map<number, { complete?: boolean; accessible?: boolean }>()
           if (Array.isArray(theoryData?.lessons)) {
-            for (const lessonProgress of theoryData.lessons as Array<{ id?: number; complete?: boolean }>) {
-              if (lessonProgress?.id != null && lessonProgress.complete) {
-                completedByVideoId.set(Number(lessonProgress.id), true)
+            for (const lessonProgress of theoryData.lessons as Array<{ id?: number; complete?: boolean; accessible?: boolean }>) {
+              if (lessonProgress?.id != null) {
+                progressByVideoId.set(Number(lessonProgress.id), lessonProgress)
               }
             }
           }
           if (videosRes.ok && Array.isArray(videosData?.data)) {
             const mappedLessons = videosData.data.map((video: Record<string, unknown>) => {
-              const idNum = Number(video.id)
-              const isCreditedComplete = isTeacherOnboardingLesson && completedByVideoId.get(idNum) === true
+              const lessonProgress = progressByVideoId.get(Number(video.id))
               return {
                 ...video,
                 name: video.title || video.name,
                 link: video.video_link || video.link,
-                completion_status: isCreditedComplete ? 'completed' : video.completion_status,
+                completion_status: lessonProgress?.complete ? 'completed' : video.completion_status,
+                accessible: lessonProgress?.accessible,
               }
             })
             setAllLessons(mappedLessons)
-            if (isTeacherOnboardingLesson && lessonIdParam && completedByVideoId.get(Number(lessonIdParam)) === true) {
+            if (isTeacherOnboardingLesson && progressByVideoId.get(Number(lessonIdParam))?.complete) {
               setVideoCompleted(true)
             }
           }
@@ -450,8 +458,9 @@ function LessonContent() {
     fetchLessons()
   }, [candidateTrainingCode, isCandidatePortalLesson, isTeacherOnboardingLesson, isTeacherLoading, resolvedTeacherCode, token, lessonIdParam, videoCompleted])
 
-  const handleLessonClick = (lesson: any) => {
+  const handleLessonClick = useCallback((lesson: any) => {
     if (lesson.id.toString() === lessonId) return
+    if (isTeacherOnboardingLesson && lesson.accessible !== true) return
     if (lesson.link) {
       dispatch(
         setVideo({
@@ -459,12 +468,23 @@ function LessonContent() {
           link: lesson.link,
           duration: lesson.duration_minutes || 0,
           title: lesson.name,
-          segments: lesson.segments,
+          segments: lesson.segments || [{
+            id: lesson.id,
+            url: lesson.link,
+            duration_minutes: lesson.duration_minutes || 0,
+            duration_seconds: lesson.duration_seconds ?? null,
+          }],
         }),
       )
       router.push(`${isCandidatePortalLesson ? '/candidate-portal/videos/lesson' : isTeacherOnboardingLesson ? '/user/dao-tao-dau-vao/lesson' : '/user/dao-tao-nang-cao/lesson'}?id=${lesson.id}`)
     }
-  }
+  }, [dispatch, isCandidatePortalLesson, isTeacherOnboardingLesson, lessonId, router])
+
+  const onboardingLessonNumber = allLessons.find((lesson) => String(lesson.id) === lessonId)?.lesson_number
+  const nextOnboardingLesson = isTeacherOnboardingLesson && onboardingLessonNumber
+    ? allLessons.find((lesson) => lesson.accessible === true && Number(lesson.lesson_number) === Number(onboardingLessonNumber) + 1)
+    : undefined
+  const onboardingActionLabel = nextOnboardingLesson ? 'Sang video tiếp theo' : 'Quay về đào tạo đầu vào'
 
   // Ref to track user for event handlers
   const userRef = useRef(user)
@@ -520,14 +540,14 @@ function LessonContent() {
   }, [duration, overrideDurationSeconds, videoSegments.length])
 
   // Helper to save progress — dùng useCallback để reference ổn định trong event closures
-  const saveCompletion = useCallback(async (id: string | null, durationSeconds: number): Promise<boolean> => {
+  const saveCompletion = useCallback(async (id: string | null, durationSeconds: number): Promise<{ accepted: boolean; resumeAt?: number }> => {
     const currentUser = userRef.current
     const teacherCode =
       resolvedTeacherCodeRef.current ||
       (currentUser?.email
         ? currentUser.email.split('@')[0].toLowerCase().trim()
         : '')
-    if (!id || !teacherCode) return false
+    if (!id || !teacherCode) return { accepted: false }
     const safeDurationSeconds = Math.max(
       0,
       Math.floor(Number(durationSeconds) || 0),
@@ -550,10 +570,10 @@ function LessonContent() {
       })
       if (!res.ok) {
         console.error('[Lesson] saveCompletion failed:', res.status, await res.text().catch(() => ''))
-        return false
+        return { accepted: false }
       }
       const result = (await res.json()) as {
-        data?: { completion_status?: string | null }
+        data?: { completion_status?: string | null; time_spent_seconds: number; server_time_seconds: number }
         completionAccepted?: boolean
       }
       const accepted =
@@ -563,17 +583,22 @@ function LessonContent() {
         )
       if (!accepted) {
         console.warn('[Lesson] Completion rejected by server timing checks')
-        return false
+        return {
+          accepted: false,
+          resumeAt: result.data && trainingResumePosition(
+            Number(result.data.time_spent_seconds), Number(result.data.server_time_seconds), durationSeconds,
+          ),
+        }
       }
       // Signal training page để force-revalidate assignments cache
       try {
         sessionStorage.setItem('training_completion_invalidate', `${id}:${Date.now()}`)
         window.dispatchEvent(new Event(ONBOARDING_TA_PROGRESS_UPDATED_EVENT))
       } catch { /* ignore */ }
-      return true
+      return { accepted: true }
     } catch (err) {
       console.error('[Lesson] Failed to save completion:', err)
-      return false
+      return { accepted: false }
     }
   }, [isCandidatePortalLesson])
 
@@ -832,6 +857,7 @@ function LessonContent() {
   useEffect(() => {
     setProgress(0)
     setVideoCompleted(false)
+    setIsSavingCompletion(false)
     setCurrentTime(0)
     setDuration(0)
     setQuestions([])
@@ -947,12 +973,16 @@ function LessonContent() {
           success: boolean
           data?: {
             time_spent_seconds: number
+            server_time_seconds: number
             completion_status?: string | null
           }
         }
 
         if (data.success && data.data) {
-          const { time_spent_seconds, completion_status } = data.data
+          const { completion_status } = data.data
+          const time_spent_seconds = isTeacherOnboardingLesson && !['completed', 'watched'].includes(String(completion_status))
+            ? trainingResumePosition(Number(data.data.time_spent_seconds), Number(data.data.server_time_seconds), totalDurationMapRef.current)
+            : data.data.time_spent_seconds
           const currentIndexSnapshot = currentIndexRef.current
           const startTimesSnapshot = startTimesRef.current
           const totalDurationSnapshot = totalDurationMapRef.current
@@ -1054,7 +1084,7 @@ function LessonContent() {
 
     loadProgress()
     return () => controller.abort()
-  }, [lessonId, resolvedTeacherCode, token])
+  }, [isTeacherOnboardingLesson, lessonId, resolvedTeacherCode, token])
 
   // Save progress periodically (every 10 seconds)
   useEffect(() => {
@@ -1091,7 +1121,7 @@ function LessonContent() {
     }, 10000)
 
     return () => clearInterval(interval)
-  }, [getReliableLessonDurationSeconds, isPlaying, lessonId, resolvedTeacherCode])
+  }, [getReliableLessonDurationSeconds, isCandidatePortalLesson, isPlaying, lessonId, resolvedTeacherCode])
 
   // Save progress on completion (removed)
   useEffect(() => {
@@ -1371,18 +1401,27 @@ function LessonContent() {
         isPlayingRef.current = false
         setIsSavingCompletion(true)
 
-        let completionSaved = false
-        if (lessonIdRef.current && userRef.current?.email) {
-          completionSaved = await saveCompletion(
-            lessonIdRef.current,
-            getReliableLessonDurationSeconds(),
-          )
-        }
+        const completedLessonId = lessonIdRef.current
+        const completion = await saveCompletion(completedLessonId, getReliableLessonDurationSeconds())
+        if (lessonIdRef.current !== completedLessonId || videoRef.current !== video) return
 
         setIsSavingCompletion(false)
-        if (completionSaved) {
+        if (completion.accepted) {
           setProgress(100)
           setVideoCompleted(true)
+        } else if (isTeacherOnboardingLesson && videoSegments.length === 1 && completion.resumeAt !== undefined) {
+          const offset = video.seekable.length > 0 ? video.seekable.start(0) : 0
+          isReplayingRef.current = true
+          lastValidTimeRef.current = completion.resumeAt
+          lastSafePositionRef.current = completion.resumeAt
+          video.currentTime = completion.resumeAt + offset
+          resetWallClock(video)
+          setCurrentTime(completion.resumeAt)
+          setProgress(video.duration > 0 ? 100 * completion.resumeAt / video.duration : 0)
+          flatToast.error('Còn thiếu thời gian xem đã ghi nhận. Bấm phát để xem tiếp từ vị trí này.')
+          setTimeout(() => { isReplayingRef.current = false }, 3000)
+        } else if (isTeacherOnboardingLesson) {
+          flatToast.error('Chưa xác nhận được hoàn thành. Tải lại bài để tiếp tục từ tiến độ đã lưu.')
         } else {
           flatToast.error(
             'Máy chủ chưa xác nhận đủ thời gian xem. Video sẽ tiếp tục từ vị trí đã ghi nhận.',
@@ -1669,6 +1708,12 @@ function LessonContent() {
   const goToAssignmentAfterCompletion = useCallback(async () => {
     if (isSavingCompletion) return
 
+    if (isTeacherOnboardingLesson) {
+      if (nextOnboardingLesson) handleLessonClick(nextOnboardingLesson)
+      else router.push(lessonBackHref)
+      return
+    }
+
     setIsSavingCompletion(true)
     try {
       const saved = await saveCompletion(
@@ -1676,17 +1721,13 @@ function LessonContent() {
         getReliableLessonDurationSeconds(),
       )
 
-      if (!saved) {
+      if (!saved.accepted) {
         flatToast.error(
           'Chưa lưu được trạng thái hoàn thành video. Vui lòng thử lại.',
         )
         return
       }
 
-      if (isTeacherOnboardingLesson) {
-        router.push('/user/dao-tao-dau-vao')
-        return
-      }
       let assignmentId = currentAssignment?.id
       if (!assignmentId && lessonId) {
         try {
@@ -1721,8 +1762,14 @@ function LessonContent() {
   }, [
     currentAssignment?.id,
     getReliableLessonDurationSeconds,
+    handleLessonClick,
+    isCandidatePortalLesson,
     isSavingCompletion,
+    isTeacherOnboardingLesson,
+    lessonBackHref,
     lessonId,
+    nextOnboardingLesson,
+    resolvedTeacherCode,
     router,
     saveCompletion,
   ])
@@ -2301,7 +2348,7 @@ function LessonContent() {
                               d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"
                             />
                           </svg>
-                          Làm bài tập & Kiểm tra
+                          {isTeacherOnboardingLesson ? onboardingActionLabel : 'Làm bài tập & Kiểm tra'}
                         </>
                       )}
                     </div>
@@ -2405,7 +2452,7 @@ function LessonContent() {
                     clipRule="evenodd"
                   />
                 </svg>
-                <span>Làm bài tập</span>
+                <span>{isTeacherOnboardingLesson ? onboardingActionLabel : 'Làm bài tập'}</span>
               </Button>
             )}
           </div>
@@ -2453,6 +2500,7 @@ function LessonContent() {
                     lessonId={lessonId}
                     isActive={isActive}
                     isCompleted={isCompleted}
+                    isLocked={isTeacherOnboardingLesson && lesson.accessible !== true}
                     onClick={() => handleLessonClick(lesson)}
                     assignment={assignment}
                     router={router}

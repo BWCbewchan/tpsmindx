@@ -129,6 +129,7 @@ function Layout({ children }: { children: React.ReactNode }) {
 
 export function PersistentLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  if (pathname === '/hoc-vien' || pathname.startsWith('/hoc-vien/')) return children;
   if (pathname.startsWith('/public/lich-training')) return children;
 
   return (

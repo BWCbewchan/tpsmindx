@@ -109,10 +109,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
   const router = useRouter()
   const pathname = usePathname()
+  const studentPortal = pathname === '/hoc-vien' || pathname?.startsWith('/hoc-vien/') ||
+    (typeof window !== 'undefined' && window.location.hostname.startsWith('student.'))
   const publicTrainingSchedule = pathname?.startsWith('/public/lich-training') ?? false
 
   useEffect(() => {
-    if (publicTrainingSchedule) {
+    if (studentPortal || publicTrainingSchedule) {
       setIsLoading(false)
       return
     }
@@ -222,7 +224,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [publicTrainingSchedule])
+  }, [studentPortal, publicTrainingSchedule])
 
   const logout = useCallback(async (redirectPath = '/login') => {
     try {

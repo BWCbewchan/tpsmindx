@@ -48,6 +48,7 @@ import { toast } from '@/lib/app-toast'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ClassCommentsPanel } from './ClassCommentsPanel'
+import { HomeworkGradingPanel } from './HomeworkGradingPanel'
 
 const SESSION_COUNT = 14
 const PAGE_SIZE = 20
@@ -3031,7 +3032,7 @@ function ClassAttendanceDrawer({
     if (!cls) return { canGrade: false, canEdit: false, isManager: false, isLecOrJudge: false, reason: '' }
     return getGradingPermission(cls, user)
   }, [cls, user])
-  const [activeTab, setActiveTab] = useQueryState<'attendance' | 'comments'>('tab', 'attendance', { values: ["attendance","comments"], history: 'push' })
+  const [activeTab, setActiveTab] = useQueryState<'attendance' | 'comments' | 'homework'>('tab', 'attendance', { values: ['attendance', 'comments', 'homework'], history: 'push' })
   const [selectedSessionIndex, setSelectedSessionIndex] = useState<number | null>(null)
   const [selectedClassSiteId, setSelectedClassSiteId] = useState('')
   const [draftStatuses, setDraftStatuses] = useState<Record<string, AttendanceStatus>>({})
@@ -3480,6 +3481,18 @@ function ClassAttendanceDrawer({
             >
               Nhận xét
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('homework')}
+              className={cn(
+                'border-b-2 px-3 py-2 sm:py-3 font-medium transition-colors',
+                activeTab === 'homework'
+                  ? 'border-[#a1001f] text-[#a1001f]'
+                  : 'border-b-2 border-transparent hover:text-gray-900',
+              )}
+            >
+              Bài tập về nhà
+            </button>
           </nav>
         </header>
 
@@ -3535,7 +3548,9 @@ function ClassAttendanceDrawer({
             ) : null}
           </div>
 
-          {activeTab === 'comments' ? (
+          {activeTab === 'homework' ? (
+            <HomeworkGradingPanel key={classId} classId={classId} />
+          ) : activeTab === 'comments' ? (
             <ClassCommentsPanel
               classId={classId}
               selectedClassSiteId={selectedClassSiteId}

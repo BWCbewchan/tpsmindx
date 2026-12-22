@@ -175,7 +175,7 @@ export const POST = withApiProtection(async (request: NextRequest) => {
             completion_status, completed_at, updated_at, first_viewed_at,
             view_count, last_heartbeat_at)
          VALUES ($1, $2, $3, $4, $5::text,
-           CASE WHEN $5::text = 'completed' THEN NOW() ELSE NULL END,
+           CASE WHEN $5::text IN ('watched', 'completed') THEN NOW() ELSE NULL END,
            NOW(), NOW(), 1, $6)
          ON CONFLICT (teacher_code, video_id) DO UPDATE SET
            time_spent_seconds = GREATEST(
@@ -194,9 +194,8 @@ export const POST = withApiProtection(async (request: NextRequest) => {
              ELSE $5::text
            END,
            completed_at = CASE
-             WHEN training_teacher_video_scores.completion_status = 'completed'
-               THEN training_teacher_video_scores.completed_at
-             WHEN $5::text = 'completed' THEN NOW()
+             WHEN $5::text IN ('watched', 'completed')
+               THEN COALESCE(training_teacher_video_scores.completed_at, NOW())
              ELSE training_teacher_video_scores.completed_at
            END,
            updated_at = NOW()

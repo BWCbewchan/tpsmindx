@@ -1,0 +1,187 @@
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: white;
+  color: #321c2a;
+}
+
+.workArea {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #e8eef6;
+}
+
+.guide {
+  display: flex;
+  flex: 0 0 clamp(300px, 25vw, 365px);
+  flex-direction: column;
+  min-height: 0;
+  border-inline-start: 1px solid #e2d2d9;
+}
+
+.guide[hidden] { display: none; }
+
+.guideHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 12px;
+  background: #fbf4f6;
+  color: #4c1c32;
+}
+
+.guideHeader h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: .94rem; font-weight: 750; }
+.closeGuide { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 8px; cursor: pointer; }
+.closeGuide:hover { background: #f2e0e7; }
+
+.guideNavigation {
+  flex: none;
+  display: grid;
+  gap: 7px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid #eadde1;
+  background: #fbf4f6;
+}
+
+.guideActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.guideCount { color: #62515d; font-size: .75rem; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.previousStep, .nextStep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: .79rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.previousStep { color: #5d2c41; border: 1px solid #dfcbd3; background: white; }
+.nextStep { color: white; background: #8b1635; }
+.previousStep:hover:not(:disabled) { background: #f9e6ee; }
+.nextStep:hover:not(:disabled) { background: #691026; }
+.previousStep:disabled, .nextStep:disabled { color: #6b5a65; background: #ede5e9; cursor: default; }
+
+.stepList { display: flex; flex-wrap: wrap; gap: 5px; }
+.stepList button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 3px 6px;
+  border: 1px solid #e2d4dc;
+  border-radius: 7px;
+  background: white;
+  color: #4c1c32;
+  font-size: .76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.stepList button:hover { border-color: #8b1635; }
+.stepList [aria-current='step'] { color: white; border-color: #8b1635; background: #8b1635; }
+.guideBody { min-height: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.guideBody img { max-height: clamp(140px, 27svh, 245px); object-fit: contain; }
+.redoNote { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: #fff6e8; color: #623d26; font-size: .88rem; }
+
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px clamp(10px, 2vw, 24px);
+  border-bottom: 1px solid #e2d2d9;
+  background: #fcf6f7;
+  color: #4c1c32;
+}
+
+.workspaceHeading, .toolbarActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.toolbar h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: .97rem; font-weight: 750; }
+.toolbar h2 svg { flex: none; }
+.guideToggle, .submit, .retry { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; border-radius: 8px; padding: 6px 10px; font-size: .83rem; font-weight: 750; cursor: pointer; }
+.guideToggle { padding-block: 0; border: 1px solid #e1c9d4; background: #ffffff; color: #791937; }
+.guideToggle:hover, .guideToggle[aria-expanded='true'] { border-color: #a64e6b; background: #f8e4ed; }
+.guideMascot { position: relative; flex: none; width: 35px; height: 42px; overflow: hidden; }
+.guideMascot::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 90px;
+  height: 90px;
+  translate: -50% -50%;
+  background: url('/mascot/walk.webp') 50% 50% / 500% 500% no-repeat;
+  content: '';
+  animation: mascotWalkColumns .48s steps(5, end) 10, mascotWalkRows 2.4s steps(5, end) 2;
+}
+
+@keyframes mascotWalkColumns { from { background-position-x: 0; } to { background-position-x: 125%; } }
+@keyframes mascotWalkRows { from { background-position-y: 0; } to { background-position-y: 125%; } }
+@media (prefers-reduced-motion: reduce) { .guideMascot::before { animation: none; } }
+
+.submit { flex: none; background: #8b1635; color: white; }
+.submit:hover:not(:disabled) { background: #68132b; }
+.submit:disabled { background: #e7dae0; color: #6a5362; cursor: wait; }
+.retry { align-self: flex-start; margin: 10px 14px; background: #f8e2e7; color: #8b1231; }
+.error { margin: 12px; border-radius: 8px; padding: 10px; background: #fff0f2; color: #8b1231; font-size: .88rem; }
+.message { display: flex; align-items: center; gap: 8px; padding: 22px 16px; color: #655767; }
+.practiceNote { color: #695662; font-size: .75rem; }
+.canvas { width: 100%; max-height: 0; overflow: hidden; }
+.canvas[data-ready='true'] { flex: 1; min-height: 0; max-height: none; overflow: auto; }
+.canvas iframe { display: block; width: 100%; min-width: 900px; height: 100%; min-height: 535px; border: 0; }
+.workspaceFooter { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 4px 10px; color: #6a5665; font-size: .71rem; }
+.credit { text-decoration: underline; text-underline-offset: 2px; }
+.mobileHint { display: none; }
+.workspace :is(button, a, .canvas, .guideBody):focus-visible { outline: 2px solid #7e2350; outline-offset: -2px; }
+
+@media (max-width: 1199px) {
+  .workArea { flex-direction: column; }
+  .guide { flex: 0 1 auto; max-height: min(52%, 380px); border-inline-start: 0; border-top: 1px solid #e2d2d9; }
+}
+
+@media (max-width: 920px) {
+  .mobileHint { display: block; }
+}
+
+@media (max-width: 600px) {
+  .toolbar { padding-inline: 8px; }
+  .toolbar h2 { font-size: .87rem; }
+  .workspaceHeading { display: grid; }
+  .toolbarActions { gap: 4px; }
+  .guideToggle, .submit { font-size: .75rem; padding-inline: 6px; }
+  .guideBody img { max-height: min(17svh, 140px); }
+}
+
+@media (max-height: 600px) and (min-width: 700px) and (max-width: 1199px) {
+  .workArea { flex-direction: row; }
+  .guide { flex: 0 0 min(40%, 330px); max-height: none; border-top: 0; border-inline-start: 1px solid #e2d2d9; }
+}
+
+@media (max-height: 500px) and (max-width: 699px) {
+  .guide { max-height: 72%; }
+  .stepList { display: none; }
+}

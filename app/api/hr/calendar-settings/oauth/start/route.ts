@@ -29,9 +29,9 @@ export async function POST(request: NextRequest) {
     if (!access.canManage) {
       return NextResponse.json({ error: 'Chỉ HR và Super Admin được kết nối Google Calendar.' }, { status: 403 })
     }
-    if (!getHrCalendarOAuthClient()) {
+    if (!(await getHrCalendarOAuthClient())) {
       return NextResponse.json(
-        { error: 'Máy chủ chưa cấu hình HR_GOOGLE_CALENDAR_CLIENT_ID và HR_GOOGLE_CALENDAR_CLIENT_SECRET.' },
+        { error: 'Chưa cấu hình Google Client ID & Client Secret. Vui lòng nhập và lưu ở Bước 1 trước.' },
         { status: 409 },
       )
     }
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       returnTo,
       exp: Date.now() + 10 * 60 * 1000,
     })
-    const authUrl = buildHrCalendarOAuthUrl({ redirectUri, state, loginHint })
+    const authUrl = await buildHrCalendarOAuthUrl({ redirectUri, state, loginHint })
     const response = NextResponse.json({ authUrl }, { headers: { 'Cache-Control': 'no-store' } })
     response.cookies.set(OAUTH_STATE_COOKIE, cookieValue, {
       httpOnly: true,

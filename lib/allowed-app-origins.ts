@@ -5,5 +5,6 @@
 export const OFFICIAL_APP_ORIGINS = [
   'https://www.tpsmindx.com',
   'https://tpsmindx.com',
+  'https://student.tpsmindx.com',
   'https://tmsmindx.vercel.app',
 ] as const;

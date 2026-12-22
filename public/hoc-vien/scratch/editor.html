@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trình biên tập Scratch · TPS</title>
+    <style>
+      html, body, #editor { width: 100%; height: 100%; margin: 0; }
+      body { overflow: hidden; background: #f7f3f5; font: 15px system-ui, sans-serif; }
+      #error { margin: 20px; color: #8b1231; }
+    </style>
+    <script src="/hoc-vien/scratch/editor.js"></script>
+    <script defer src="https://unpkg.com/@scratch/scratch-gui@16.1.0/dist/scratch-gui-standalone.js"
+      integrity="sha256-uWSYy5pQeigIdC0WrELvZa4QEOqxtrqOmb1o8KslRxo=" crossorigin="anonymous"></script>
+  </head>
+  <body>
+    <div id="editor"></div>
+    <p id="error" role="alert" hidden></p>
+  </body>
+</html>

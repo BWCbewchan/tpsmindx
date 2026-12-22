@@ -22,6 +22,12 @@ function isK12UserDocsRoute(pathname: string): boolean {
   );
 }
 
+function isStudentSubdomainHost(host: string | null): boolean {
+  if (!host) return false;
+  const normalized = host.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  return normalized === 'student.tpsmindx.com' || normalized.startsWith('student.');
+}
+
 function isK12ProtectedApiRoute(pathname: string): boolean {
   return (
     pathname === '/api/k12-leader-docs' ||
@@ -33,6 +39,39 @@ function isK12ProtectedApiRoute(pathname: string): boolean {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+
+  if (isStudentSubdomainHost(host)) {
+    if (pathname === '/' || pathname === '') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/hoc-vien';
+      return NextResponse.rewrite(url);
+    }
+    if (pathname === '/dang-nhap' || pathname === '/login') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/hoc-vien/dang-nhap';
+      return NextResponse.rewrite(url);
+    }
+    if (
+      pathname === '/hoc-vien' ||
+      pathname.startsWith('/hoc-vien/') ||
+      pathname.startsWith('/api/homework/student') ||
+      pathname.startsWith('/api/health')
+    ) {
+      return NextResponse.next();
+    }
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'Endpoint không thuộc cổng học viên.' },
+        { status: 404 },
+      );
+    }
+    const url = request.nextUrl.clone();
+    url.pathname = '/';
+    url.search = '';
+    return NextResponse.redirect(url);
+  }
+
   const isLectureReviewCalendar = isLectureReviewCalendarPath(pathname);
   const isK12LeaderUser = isK12LeaderUserPath(pathname);
   const isK12UserDocs = isK12UserDocsRoute(pathname);

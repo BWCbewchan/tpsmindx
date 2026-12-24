@@ -17,6 +17,8 @@ function load(file, dependencies = {}) {
 const email = 'teacher@example.test';
 const active = {Code:'SOURCE', 'Work email':email, 'User name':'mylogin', 'Full name':'Teacher', 'Status (update)':'Active'};
 const existing = {code:'LEGACY', work_email:email, user_name:' MYLOGIN '};
+const pending = {...active, 'Status (update)':'', 'Status check':'#N/A'};
+const dbActive = {...existing, status:' Active '};
 for (const [name, source, teachers, expected, writes] of [
   ['different codes match by email and username', [active], [existing], true, 0],
   ['same code cannot override a username mismatch', [active], [{...existing, code:'SOURCE', user_name:'other'}], false, 0],
@@ -33,6 +35,15 @@ for (const [name, source, teachers, expected, writes] of [
   ['active new profile awaiting sheet lookup', [{...active,'Status check':'#N/A'}], [], true, 1],
   ['inactive override still blocks', [{...active,'Status check':'Inactive'}], [], false, 0],
   ['lookup error alone cannot confirm status', [{...active,'Status (update)':'','Status check':'#N/A'}], [], false, 0],
+  ['empty and N/A use matched active profile', [pending], [dbActive], true, 0],
+  ['two empty statuses use active profile', [{...pending,'Status check':''}], [dbActive], true, 0],
+  ['both N/A use active profile', [{...pending,'Status (update)':' #n/a '}], [dbActive], true, 0],
+  ['missing sheet status requires active database status', [pending], [{...existing,status:'Deactive'}], false, 0],
+  ['missing status in both sources blocks', [pending], [existing], false, 0],
+  ['fallback rejects duplicate records', [pending], [dbActive,dbActive], false, 0],
+  ['fallback rejects mismatched username', [pending], [{...dbActive,user_name:'other'}], false, 0],
+  ['fallback rejects mismatched email', [pending], [{...dbActive,work_email:'other@example.test'}], false, 0],
+  ['explicit inactive cannot use fallback', [{...pending,'Status check':'Inactive'}], [dbActive], false, 0],
   ['new active teacher', [active], [], true, 1],
   ['occupied storage key', [active], [], false, 1],
 ]) test(name, async () => {

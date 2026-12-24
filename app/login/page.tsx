@@ -350,17 +350,6 @@ export default function LoginPage() {
       if (landing.isAdminLanding) {
         toast.success(`Chào mừng Admin ${userData.displayName}!`);
       } else if (serverRole === 'teacher') {
-        if (
-          data?.teacherSync &&
-          !data.teacherSync.foundInDatabase &&
-          !data.teacherSync.awaitingProfile &&
-          !data.teacherSync.dbUnavailable
-        ) {
-          toast.info('Chưa tìm thấy thông tin giáo viên trong database.', {
-            message: 'Vui lòng kiểm tra ở bước tiếp theo.',
-            duration: 4500,
-          });
-        }
         toast.success(`Chào mừng ${userData.displayName}!`);
       } else {
         toast.success(`Chào mừng ${userData.displayName}!`, { duration: 4000 });

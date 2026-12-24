@@ -44,13 +44,15 @@ export async function linkTeacherProfile(identity: string, allowInsert = true): 
     if (row === undefined) return { exists: false, dbUnavailable: false, awaitingProfile: true }
     const username = normalize(row?.['User name'])
     if (!row || !username || repeatedUsernames.has(username)) return conflict()
-    const checked = normalize(row['Status check'])
-    const statuses = [normalize(row['Status (update)']), checked === '#n/a' ? '' : checked].filter(Boolean)
-    if (!statuses.length || statuses.some(status => status !== 'active' && status !== 'deactive')) return review('Hồ sơ chưa xác nhận trạng thái hoạt động. Vui lòng liên hệ quản lý.')
+    const statuses = [row['Status (update)'], row['Status check']]
+      .map(normalize)
+      .filter(status => status && status !== '#n/a')
+    const statusIssue = () => review('Leader đã tắt trạng thái hoạt động của bạn. Vui lòng liên hệ Leader.')
+    if (statuses.some(status => status !== 'active' && status !== 'deactive')) return statusIssue()
 
     async function lookupIdentity() {
       const result = await pool.query(
-        `SELECT work_email, "Work email" AS legacy_email, user_name, "User name" AS legacy_username
+        `SELECT status, work_email, "Work email" AS legacy_email, user_name, "User name" AS legacy_username
          FROM teachers WHERE lower(trim(work_email))=$1 OR lower(trim("Work email"))=$1
            OR lower(trim(user_name))=$2 OR lower(trim("User name"))=$2 LIMIT 2`,
         [email, username],
@@ -59,13 +61,17 @@ export async function linkTeacherProfile(identity: string, allowInsert = true): 
       const teacher = result.rows[0]
       const addresses = [teacher.work_email, teacher.legacy_email].map(normalize).filter(Boolean)
       const names = [teacher.user_name, teacher.legacy_username].map(normalize).filter(Boolean)
-      return result.rows.length === 1 && addresses.length && addresses.every(value => value === email) &&
-        names.length && names.every(value => value === username) ? 'matched' : 'conflict'
+      const matches = result.rows.length === 1 && addresses.length && addresses.every(value => value === email) &&
+        names.length && names.every(value => value === username)
+      if (!matches) return 'conflict'
+      if (!statuses.length && normalize(teacher.status) !== 'active') return 'unconfirmed'
+      return 'matched'
     }
 
     const identityState = await lookupIdentity()
     if (identityState === 'matched') return { exists: true, dbUnavailable: false }
     if (identityState === 'conflict') return conflict()
+    if (!statuses.length) return statusIssue()
     if (!allowInsert) return { exists: false, dbUnavailable: false }
     if (!row.Code || !row['Full name']) return review('Chưa đủ mã hoặc họ tên để tạo hồ sơ giáo viên.')
     const inserted = await insertMissingTeacherFromSource(pool, row)

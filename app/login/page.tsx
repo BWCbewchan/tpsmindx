@@ -13,6 +13,7 @@ import {
   type TeacherSyncState,
 } from '@/lib/teacher-session-routing';
 import { Eye, EyeOff } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from '@/components/ui/button';
@@ -349,17 +350,6 @@ export default function LoginPage() {
       if (landing.isAdminLanding) {
         toast.success(`Chào mừng Admin ${userData.displayName}!`);
       } else if (serverRole === 'teacher') {
-        if (
-          data?.teacherSync &&
-          !data.teacherSync.foundInDatabase &&
-          !data.teacherSync.awaitingProfile &&
-          !data.teacherSync.dbUnavailable
-        ) {
-          toast.info('Chưa tìm thấy thông tin giáo viên trong database.', {
-            message: 'Vui lòng kiểm tra ở bước tiếp theo.',
-            duration: 4500,
-          });
-        }
         toast.success(`Chào mừng ${userData.displayName}!`);
       } else {
         toast.success(`Chào mừng ${userData.displayName}!`, { duration: 4000 });
@@ -449,6 +439,9 @@ export default function LoginPage() {
             >
               Ứng viên
             </Button>
+            <Link href="/hoc-vien" className="inline-flex h-9 items-center rounded-md border border-[#a1001f] px-3 text-sm font-medium text-[#800000] hover:bg-red-50">
+              Học viên
+            </Link>
              
           </div>
             <div className="text-sm text-gray-500 text-center mb-3 animate-fade-in animation-delay-400">

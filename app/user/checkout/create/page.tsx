@@ -1054,10 +1054,10 @@ export default function UserCheckoutCreatePage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
+              <div className="grid gap-4 md:grid-cols-2 md:gap-y-0">
+                <div className="grid gap-2 md:row-span-3 md:grid-rows-subgrid md:gap-y-0 md:[&>*+*]:mt-2">
                   <FieldLabel>Ngày trải nghiệm (dd/mm/yyyy)</FieldLabel>
-                  <div className="relative">
+                  <div className="relative md:self-end">
                     <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                     <input
                       type="text"
@@ -1067,7 +1067,7 @@ export default function UserCheckoutCreatePage() {
                       onChange={(event) => {
                         updateField('trialDate', event.target.value)
                       }}
-                      className="h-11 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-12 text-sm text-gray-900 outline-none transition-colors focus:border-[#b00020] focus:ring-2 focus:ring-[#b00020]/10"
+                      className="block h-11 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-12 text-sm text-gray-900 outline-none transition-colors focus:border-[#b00020] focus:ring-2 focus:ring-[#b00020]/10"
                     />
                     <div className="absolute right-2 top-1/2 -translate-y-1/2">
                       <input
@@ -1095,13 +1095,14 @@ export default function UserCheckoutCreatePage() {
                   <FieldError message={errors.trialDate} />
                 </div>
 
-                <div className="space-y-2">
+                <div className="grid gap-2 md:row-span-3 md:grid-rows-subgrid md:gap-y-0 md:[&>*+*]:mt-2">
                   <FieldLabel>Khung giờ trải nghiệm</FieldLabel>
                   <TrialTimeRangeField
                     startTime={form.trialTimeStart}
                     endTime={form.trialTimeEnd}
                     onStartTimeChange={(value) => updateField('trialTimeStart', value)}
                     onEndTimeChange={(value) => updateField('trialTimeEnd', value)}
+                    allowTimeEntry
                     hasError={Boolean(errors.trialTime)}
                   />
                   <FieldError message={errors.trialTime} />

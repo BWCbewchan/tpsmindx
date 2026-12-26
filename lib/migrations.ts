@@ -4932,8 +4932,109 @@ migrations.push({
 })
 
 migrations.push({
-  name: 'V157_dangky_lich_lam_co_so_linh_hoat',
+  name: 'V157_candidate_email_settings',
   version: 157,
+  sql: `
+    CREATE TABLE IF NOT EXISTS hr_candidate_email_settings (
+      area TEXT PRIMARY KEY CHECK (area IN ('north', 'south')),
+      version INTEGER NOT NULL CHECK (version > 0),
+      contact JSONB NOT NULL,
+      templates JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_by_email TEXT NOT NULL
+    );
+  `,
+})
+
+migrations.push({
+  name: 'V158_hr_recruitment_workflow',
+  version: 158,
+  sql: `
+    ALTER TABLE hr_new_candidates ADD COLUMN IF NOT EXISTS phone VARCHAR(32) NOT NULL DEFAULT '';
+    ALTER TABLE hr_training_sessions
+      ADD COLUMN IF NOT EXISTS start_time TIME,
+      ADD COLUMN IF NOT EXISTS end_time TIME,
+      ADD COLUMN IF NOT EXISTS center_id INTEGER REFERENCES centers(id),
+      ADD COLUMN IF NOT EXISTS location TEXT,
+      ADD COLUMN IF NOT EXISTS mentor_code TEXT,
+      ADD COLUMN IF NOT EXISTS mentor_name TEXT,
+      ADD COLUMN IF NOT EXISTS mentor_email TEXT,
+      ADD COLUMN IF NOT EXISTS training_mode TEXT NOT NULL DEFAULT 'offline',
+      ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
+    CREATE TABLE IF NOT EXISTS hr_standalone_email_deliveries (
+      requested_by_email TEXT NOT NULL,
+      request_id UUID NOT NULL,
+      recipient VARCHAR(254) NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('sending', 'sent', 'failed', 'unknown')),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (requested_by_email, request_id, recipient)
+    );
+    CREATE TABLE IF NOT EXISTS hr_google_calendar_events (
+      source_key TEXT PRIMARY KEY,
+      calendar_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      event_url TEXT NOT NULL DEFAULT '',
+      generated_meet_url TEXT NOT NULL DEFAULT '',
+      event_revision TEXT NOT NULL DEFAULT '',
+      synced_at TIMESTAMPTZ
+    );
+  `,
+})
+
+migrations.push({
+  name: 'V159_hr_google_calendar_settings',
+  version: 159,
+  sql: `
+    CREATE TABLE IF NOT EXISTS hr_google_calendar_settings (
+      id SMALLINT PRIMARY KEY CHECK (id = 1),
+      mode TEXT NOT NULL DEFAULT 'disabled' CHECK (mode IN ('oauth', 'apps-script', 'disabled')),
+      connected_email VARCHAR(254) NOT NULL DEFAULT '',
+      calendar_id TEXT NOT NULL DEFAULT '',
+      calendar_name TEXT NOT NULL DEFAULT '',
+      encrypted_refresh_token TEXT,
+      apps_script_url TEXT NOT NULL DEFAULT '',
+      encrypted_apps_script_secret TEXT,
+      connected_by_email VARCHAR(254) NOT NULL DEFAULT '',
+      connected_at TIMESTAMPTZ,
+      last_verified_at TIMESTAMPTZ,
+      last_verify_ok BOOLEAN,
+      last_verify_error TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `,
+})
+
+migrations.push({
+  name: 'V160_hr_google_calendar_oauth_client',
+  version: 160,
+  sql: `
+    ALTER TABLE hr_google_calendar_settings
+      ADD COLUMN IF NOT EXISTS oauth_client_id TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS encrypted_oauth_client_secret TEXT;
+  `,
+})
+
+migrations.push({
+  name: 'V161_hr_gen_public_links',
+  version: 161,
+  sql: `
+    CREATE TABLE IF NOT EXISTS hr_gen_public_links (
+      id SERIAL PRIMARY KEY,
+      gen_id INTEGER NOT NULL UNIQUE REFERENCES hr_gen_catalog(id) ON DELETE CASCADE,
+      token VARCHAR(64) NOT NULL UNIQUE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by_email VARCHAR(254) NOT NULL DEFAULT '',
+      updated_by_email VARCHAR(254) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_hr_gen_public_links_token ON hr_gen_public_links(token);
+  `,
+})
+
+migrations.push({
+  name: 'V162_dangky_lich_lam_co_so_linh_hoat',
+  version: 162,
   sql: `
     ALTER TABLE dangky_lich_lam
       ADD COLUMN IF NOT EXISTS co_so_linh_hoat TEXT[] DEFAULT '{}';
@@ -4941,8 +5042,8 @@ migrations.push({
 })
 
 migrations.push({
-  name: 'V158_dangky_lich_lam_khoi_giang_day',
-  version: 158,
+  name: 'V163_dangky_lich_lam_khoi_giang_day',
+  version: 163,
   sql: `
     ALTER TABLE dangky_lich_lam
       ADD COLUMN IF NOT EXISTS khoi_giang_day TEXT[] DEFAULT '{}';

@@ -1,8 +1,12 @@
 import { withApiProtection } from '@/lib/api-protection';
 import { requireBearerSession } from '@/lib/datasource-api-auth';
 import pool from '@/lib/db';
+import { isDateOnly, isWebUrl } from '@/lib/new-candidates';
+import { isHrCalendarConfigured, syncGenTrainingCalendar } from '@/lib/hr-google-calendar';
 import { NextRequest, NextResponse } from 'next/server';
 import type { PoolClient } from 'pg';
+
+export const maxDuration = 120;
 
 type RegionGroup = 'south' | 'north' | 'all';
 
@@ -18,13 +22,13 @@ function normalizeValue(input: unknown): string {
 function normalizeTime(input: unknown): string | null {
   const value = normalizeValue(input);
   if (!value) return null;
-  return /^\d{2}:\d{2}$/.test(value) ? value : null;
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : null;
 }
 
 function normalizeDate(input: unknown): string | null {
   const value = normalizeValue(input);
   if (!value) return null;
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+  return isDateOnly(value) ? value : null;
 }
 
 function normalizeTrainingMode(input: unknown): 'offline' | 'online' {
@@ -93,7 +97,10 @@ async function validateHrAccess(requestEmail: string): Promise<{ ok: boolean; st
 
 async function resolveGenId(genId: unknown, genName: unknown): Promise<number | null> {
   const parsedId = Number(genId);
-  if (Number.isInteger(parsedId) && parsedId > 0) return parsedId;
+  if (Number.isSafeInteger(parsedId) && parsedId > 0) {
+    const result = await pool.query('SELECT id FROM hr_gen_catalog WHERE id = $1 AND is_active = true', [parsedId]);
+    return result.rows[0]?.id ?? null;
+  }
 
   const normalizedGenName = normalizeValue(genName).toUpperCase();
   if (!normalizedGenName) return null;
@@ -172,6 +179,7 @@ function mapScheduleRow(row: Record<string, unknown>) {
     mentorEmail: row.mentor_email,
     trainingMode: normalizeTrainingMode(row.training_mode),
     status: row.status || 'draft',
+    calendarUrl: row.calendar_url || null,
   };
 }
 
@@ -187,6 +195,9 @@ const handleGet = async (request: NextRequest) => {
 
     const searchParams = request.nextUrl.searchParams;
     const genId = await resolveGenId(searchParams.get('genId'), searchParams.get('gen'));
+    if (!genId && (searchParams.has('genId') || searchParams.has('gen'))) {
+      return NextResponse.json({ error: 'GEN không còn hoạt động.' }, { status: 404 });
+    }
     const regionCodes = resolveRegionCodes(normalizeValue(searchParams.get('region')));
 
     const params: unknown[] = [];
@@ -199,12 +210,12 @@ const handleGet = async (request: NextRequest) => {
 
     if (!genId && regionCodes) {
       params.push(regionCodes);
-      where.push(`EXISTS (
+      where.push(`(g.gen_name LIKE '${regionCodes === SOUTH_REGION_CODES ? 'HCM' : 'HN'} %' OR EXISTS (
         SELECT 1
         FROM hr_candidates hc
         WHERE hc.gen_id = g.id
           AND hc.region_code = ANY($${params.length}::text[])
-      )`);
+      ))`);
     }
 
     const [scheduleResult, references] = await Promise.all([
@@ -214,6 +225,8 @@ const handleGet = async (request: NextRequest) => {
            s.gen_id,
            g.gen_name,
            CASE
+             WHEN g.gen_name LIKE 'HCM %' THEN 'Miền Nam'
+             WHEN g.gen_name LIKE 'HN %' THEN 'Miền Bắc'
              WHEN EXISTS (SELECT 1 FROM hr_candidates hc WHERE hc.gen_id = g.id AND hc.region_code IN ('1', '3')) THEN 'Miền Nam'
              WHEN EXISTS (SELECT 1 FROM hr_candidates hc WHERE hc.gen_id = g.id AND hc.region_code IN ('2', '4', '5')) THEN 'Miền Bắc'
              ELSE ''
@@ -233,10 +246,11 @@ const handleGet = async (request: NextRequest) => {
            s.mentor_name,
            s.mentor_email,
            s.training_mode,
-           s.status
+           s.status, cal.event_url AS calendar_url
          FROM hr_training_sessions s
          JOIN hr_gen_catalog g ON g.id = s.gen_id
          LEFT JOIN centers c ON c.id = s.center_id
+         LEFT JOIN hr_google_calendar_events cal ON cal.source_key = 'training:' || s.gen_id || ':' || s.session_number
          WHERE ${where.join(' AND ')}
          ORDER BY
            s.session_date NULLS LAST,
@@ -251,6 +265,7 @@ const handleGet = async (request: NextRequest) => {
     return NextResponse.json({
       success: true,
       schedules: scheduleResult.rows.map(mapScheduleRow),
+      calendarConfigured: await isHrCalendarConfigured(),
       ...references,
     });
   } catch (error) {
@@ -279,24 +294,39 @@ const handlePut = async (request: NextRequest) => {
       return NextResponse.json({ error: 'Vui lòng chọn GEN cần xếp lịch.' }, { status: 400 });
     }
 
-    if (sessions.length === 0) {
+    if (sessions.length === 0 || sessions.length > 24 || sessions.some((session: unknown) => !session || typeof session !== 'object')) {
       return NextResponse.json({ error: 'Danh sách buổi học không hợp lệ.' }, { status: 400 });
     }
 
     client = await pool.connect();
     await client.query('BEGIN');
+    const genLock = await client.query('SELECT id FROM hr_gen_catalog WHERE id = $1 AND is_active = true FOR UPDATE', [genId]);
+    if (!genLock.rowCount) {
+      await client.query('ROLLBACK');
+      return NextResponse.json({ error: 'GEN không còn hoạt động.' }, { status: 404 });
+    }
 
     const savedSessionNumbers: number[] = [];
 
     for (const session of sessions) {
       const sessionNumber = Number(session.sessionNumber);
-      if (!Number.isInteger(sessionNumber) || sessionNumber < 1) continue;
+      if (!Number.isSafeInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 24 || savedSessionNumbers.includes(sessionNumber)) {
+        await client.query('ROLLBACK');
+        return NextResponse.json({ error: 'Số thứ tự buổi training không hợp lệ hoặc bị trùng.' }, { status: 400 });
+      }
 
       const centerId = Number(session.centerId);
       const safeCenterId = Number.isInteger(centerId) && centerId > 0 ? centerId : null;
       const mentorCode = normalizeValue(session.mentorCode) || null;
-      const mentorName = normalizeValue(session.mentorName) || null;
-      const mentorEmail = normalizeValue(session.mentorEmail) || null;
+      const mentorResult = await client.query(
+        `SELECT full_name, email FROM teaching_leaders
+         WHERE code = $1 AND COALESCE(status, 'Active') = 'Active'
+           AND (UPPER(COALESCE(role_code, '')) IN ('TE', 'TF', 'LEADER')
+             OR LOWER(COALESCE(role_name, '')) LIKE '%leader%'
+             OR LOWER(COALESCE(role_name, '')) LIKE '%te%')
+         ORDER BY full_name LIMIT 1`, [mentorCode],
+      );
+      const mentor = mentorResult.rows[0];
       const trainingMode = normalizeTrainingMode(session.trainingMode);
       const sessionDate = normalizeDate(session.date);
       const startTime = normalizeTime(session.startTime);
@@ -309,10 +339,10 @@ const handlePut = async (request: NextRequest) => {
           { status: 400 }
         );
       }
-      if (!startTime || !endTime || !location || !mentorCode) {
+      if (!startTime || !endTime || endTime <= startTime || !location || !mentor || (trainingMode === 'online' && !isWebUrl(location))) {
         await client?.query('ROLLBACK');
         return NextResponse.json(
-          { error: `Buổi ${sessionNumber} còn thiếu thời gian, địa điểm/link hoặc mentor.` },
+          { error: `Buổi ${sessionNumber} cần giờ kết thúc sau giờ bắt đầu, địa điểm/link hợp lệ và người đào tạo đang hoạt động.` },
           { status: 400 }
         );
       }
@@ -360,13 +390,26 @@ const handlePut = async (request: NextRequest) => {
           safeCenterId,
           location,
           mentorCode,
-          mentorName,
-          mentorEmail,
+          mentor.full_name,
+          mentor.email,
           trainingMode,
           normalizeValue(session.status) || 'draft',
           auth.sessionEmail,
         ]
       );
+    }
+
+    const protectedSessions = await client.query(
+      `SELECT session_number FROM hr_training_sessions s
+       WHERE s.gen_id = $1 AND NOT (s.session_number = ANY($2::int[]))
+         AND (s.video_id IS NOT NULL OR EXISTS (
+           SELECT 1 FROM hr_candidate_training_records r WHERE r.session_id = s.id
+         ))`,
+      [genId, savedSessionNumbers],
+    );
+    if (protectedSessions.rowCount) {
+      await client.query('ROLLBACK');
+      return NextResponse.json({ error: 'Không thể xóa buổi training đã gắn video hoặc có kết quả đào tạo.' }, { status: 409 });
     }
 
     await client.query(
@@ -377,8 +420,10 @@ const handlePut = async (request: NextRequest) => {
     );
 
     await client.query('COMMIT');
-
-    return NextResponse.json({ success: true });
+    client.release();
+    client = null;
+    const calendar = await syncGenTrainingCalendar(genId).catch(() => [{ status: 'failed' }]);
+    return NextResponse.json({ success: true, calendarFailed: calendar.filter(item => item.status === 'failed').length });
   } catch (error) {
     if (client) await client.query('ROLLBACK');
     console.error('HR training schedules PUT error:', error);

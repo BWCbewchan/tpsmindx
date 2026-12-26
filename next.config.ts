@@ -56,6 +56,12 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/',
+        missing: [
+          {
+            type: 'host',
+            value: 'student\\..*',
+          },
+        ],
         destination: '/login',
         permanent: false,
       },
@@ -77,6 +83,16 @@ const nextConfig: NextConfig = {
               ] as const)
             : []),
         ],
+      },
+      {
+        source: "/hoc-vien/scratch/editor.html",
+        headers: [{
+          key: "Content-Security-Policy",
+          value: contentSecurityPolicy
+            .replace("script-src ", "script-src https://unpkg.com ")
+            .replace("object-src 'none'", "object-src 'none'; worker-src 'self' blob:")
+            .replace("frame-src 'self' https:", "frame-src 'self' blob:"),
+        }],
       },
       // File tĩnh trong /public không có hash: trình duyệt cache 1 ngày, CDN cache lâu
       // (Vercel xóa CDN cache mỗi lần deploy) → giảm request lặp khi đông người dùng.
@@ -118,6 +134,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['ffprobe-static'],
   outputFileTracingIncludes: {
     '/api/hr/new-candidates/*/email': ['./public/email/mindx-logo-ai-transparent.png'],
+    '/api/hr/new-candidates/standalone-email': ['./public/email/mindx-logo-ai-transparent.png'],
   },
 
   images: {

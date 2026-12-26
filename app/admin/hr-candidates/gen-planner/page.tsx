@@ -14,12 +14,14 @@ import GenSchedulingTab from '../components/GenSchedulingTab'
 import GenOverviewTab from '../components/GenOverviewTab'
 import GenSidebar from '../components/GenSidebar'
 import DeleteGenModal from '../components/DeleteGenModal'
+import ExportTrainingScheduleModal from '../components/ExportTrainingScheduleModal'
 import {
   ArrowLeft,
   ClipboardList,
   Loader2,
   Plus,
   RefreshCw,
+  Share2,
   WandSparkles,
   LayoutGrid,
   Calendar,
@@ -34,11 +36,13 @@ import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
 import {
   buildGenName,
+  GEN_REGION_OPTIONS,
   formatDesiredCampusDisplay,
   formatGenDisplayLabel,
   getGenDedupeKey,
   hasHrOrSuperAdminRole,
   normalizeGenNumberInput,
+  parseGenName,
   suggestNextGenNumber,
   type GenType,
 } from '@/lib/hr-gen-utils'
@@ -336,10 +340,11 @@ export default function HrGenPlannerPage() {
   const [availableGenEntries, setAvailableGenEntries] = useState<GenEntry[]>([])
   const [targetGen, setTargetGen] = useState('')
   const [targetGenId, setTargetGenId] = useState<number | null>(null)
-  const [newGenType, setNewGenType] = useState<GenType>('GEN')
+  const [newGenType, setNewGenType] = useState<GenType>('HCM')
   const [newGenNumber, setNewGenNumber] = useState('')
   const [isCreatingTargetGen, setIsCreatingTargetGen] = useState(false)
   const [deletingGen, setDeletingGen] = useState<GenEntry | null>(null)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const [activeGenKey, setActiveGenKey] = useQueryState<string>('activeGen', '')
@@ -466,10 +471,21 @@ export default function HrGenPlannerPage() {
           session_count?: number
         }> = genData.catalog || []
         const entries: GenEntry[] = catalog.map((g) => {
+          const parsedGen = parseGenName(g.gen_name)
           const genKey = normalizeGenCountKey(g.gen_name)
           const trainingProgress = buildGenTrainingProgress(
             schedulesByGenId.get(g.id) ?? schedulesByGenCode.get(genKey) ?? [],
           )
+          const entryRegionCode =
+            parsedGen.type === 'HCM' ? 'south' : parsedGen.type === 'HN' ? 'north' : 'all'
+          const entryRegionLabel =
+            parsedGen.type === 'HCM'
+              ? 'Miền Nam (HCM)'
+              : parsedGen.type === 'HN'
+                ? 'Miền Bắc (HN)'
+                : parsedGen.type === 'TINH'
+                  ? 'Tỉnh'
+                  : 'Tất cả khu vực'
 
           return {
             key: `all::${g.gen_name}`,
@@ -478,8 +494,8 @@ export default function HrGenPlannerPage() {
             count: byGen[genKey] || 0,
             totalCandidates: typeof g.candidate_count === 'number' ? g.candidate_count : (byGen[genKey] || 0),
             totalSessions: typeof g.session_count === 'number' ? g.session_count : trainingProgress.sessionCount,
-            regionCode: 'all',
-            regionLabel: 'Tất cả khu vực',
+            regionCode: entryRegionCode,
+            regionLabel: entryRegionLabel,
             isTeacher4Plus: false,
             note: '',
             trainingProgress,
@@ -551,10 +567,7 @@ export default function HrGenPlannerPage() {
     { value: 'assigned', label: 'Đã có GEN' },
   ]
 
-  const genTypeSelectOptions: SearchableSelectOption[] = [
-    { value: 'GEN', label: 'GEN', searchText: 'gen' },
-    { value: 'TINH', label: 'Tỉnh', searchText: 'tinh tỉnh' },
-  ]
+  const genTypeSelectOptions = [...GEN_REGION_OPTIONS]
 
   const targetGenSelectOptions = useMemo<SearchableSelectOption[]>(() => {
     const sorted = [...availableGenEntries].sort((a, b) =>
@@ -563,8 +576,8 @@ export default function HrGenPlannerPage() {
       }),
     )
     return [
-      { value: '', label: 'Chọn GEN / Tỉnh đích' },
-      { value: '__new__', label: '+ Tạo GEN / Tỉnh mới', searchText: 'tao gen tinh moi' },
+      { value: '', label: 'Chọn HCM / HN / Tỉnh đích' },
+      { value: '__new__', label: '+ Tạo GEN mới (HCM / HN / Tỉnh)', searchText: 'tao gen hcm hn tinh moi' },
       ...sorted.map((entry) => {
         const displayLabel = formatGenDisplayLabel(entry.genCode)
         return {
@@ -627,7 +640,7 @@ export default function HrGenPlannerPage() {
   )
 
   const suggestedNextGen = useMemo(
-    () => buildGenName(newGenType, suggestedNextNumber) ?? (newGenType === 'TINH' ? 'Tỉnh 1' : 'GEN 1'),
+    () => buildGenName(newGenType, suggestedNextNumber) ?? buildGenName(newGenType, 1) ?? '',
     [newGenType, suggestedNextNumber],
   )
 
@@ -759,7 +772,9 @@ export default function HrGenPlannerPage() {
       setIsCreatingTargetGen(false)
       if (selectedRows.length === 0) {
         setSourceGenFilter(entry.genCode)
-        setSourceGenRegionFilter(entry.regionCode as '1' | '2' | '3' | '4' | '5')
+        setSourceGenRegionFilter(
+          (['1', '2', '3', '4', '5'].includes(entry.regionCode) ? entry.regionCode : 'all') as 'all' | '1' | '2' | '3' | '4' | '5',
+        )
       }
       if (activeTab === 'planner') setStatusFilter('all')
     }
@@ -915,13 +930,23 @@ export default function HrGenPlannerPage() {
               <span className="hidden sm:inline">trang danh sách</span>
             </Link>
 
-            <Link
-              href="/admin/hr-candidates/input-assessment"
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#f3b4bd] bg-white px-3.5 py-2 text-xs font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5 sm:px-4 sm:text-sm xl:order-3"
-            >
-              <ClipboardList className="h-4 w-4 shrink-0" />
-              Cấu hình bảng điểm
-            </Link>
+            <div className="flex flex-wrap items-center gap-2 xl:order-3">
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(true)}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#a1001f] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#87001a] sm:px-4 sm:text-sm"
+              >
+                <Share2 className="h-4 w-4 shrink-0" />
+                Xuất lịch training
+              </button>
+              <Link
+                href="/admin/hr-candidates/input-assessment"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#f3b4bd] bg-white px-3.5 py-2 text-xs font-bold text-[#a1001f] shadow-sm transition-colors hover:bg-[#a1001f]/5 sm:px-4 sm:text-sm"
+              >
+                <ClipboardList className="h-4 w-4 shrink-0" />
+                Cấu hình bảng điểm
+              </Link>
+            </div>
           </div>
 
           {/* Tab switcher */}
@@ -1116,7 +1141,9 @@ export default function HrGenPlannerPage() {
                           Nguồn GEN đào tạo:{' '}
                           {sourceGenFilter === 'all'
                             ? 'Tất cả'
-                            : `${formatGenDisplayLabel(sourceGenFilter)} (${sourceGenRegionFilter})`}
+                            : sourceGenRegionFilter !== 'all'
+                              ? `${formatGenDisplayLabel(sourceGenFilter)} (KV ${sourceGenRegionFilter})`
+                              : formatGenDisplayLabel(sourceGenFilter)}
                         </span>
                         <span className="rounded-full bg-white px-2 py-1 text-gray-700 ring-1 ring-gray-200">
                           Trạng thái:{' '}
@@ -1366,7 +1393,7 @@ export default function HrGenPlannerPage() {
                               disabled={creatingGen}
                               className="w-24 shrink-0"
                               menuMinWidth={150}
-                              ariaLabel="Chọn loại GEN hoặc Tỉnh"
+                              ariaLabel="Chọn khu vực GEN"
                             />
                             <input
                               type="text"
@@ -1472,6 +1499,13 @@ export default function HrGenPlannerPage() {
           onBlockedRefresh={() => fetchBoardData(true)}
         />
       )}
+
+      <ExportTrainingScheduleModal
+        open={exportModalOpen}
+        token={token}
+        initialGenId={activeGenEntry?.id ?? null}
+        onClose={() => setExportModalOpen(false)}
+      />
     </PageContainer>
   )
 }

@@ -18,8 +18,11 @@ export const CANDIDATE_SELECT = `SELECT n.*,
   COALESCE(NULLIF(c.display_name, ''), c.full_name) AS center_name,
   COALESCE(c.region, '') AS center_region,
   COALESCE(c.tag, '') AS center_tag,
-  COALESCE(c.short_code, '') AS center_short_code
-  FROM hr_new_candidates n JOIN centers c ON c.id = n.center_id`
+  COALESCE(c.short_code, '') AS center_short_code,
+  COALESCE(NULLIF(n.meet_url, ''), NULLIF(cal.generated_meet_url, ''), '') AS meet_url,
+  NULLIF(cal.event_url, '') AS calendar_url
+  FROM hr_new_candidates n JOIN centers c ON c.id = n.center_id
+  LEFT JOIN hr_google_calendar_events cal ON cal.source_key = 'interview:' || n.id::text`
 
 export function canAccessCandidate(candidate: Pick<NewCandidate, 'center_id' | 'interviewer_email'>, access: { canManage: boolean; sessionEmail: string; accessibleCenters: { id: number }[] }): boolean {
   return access.canManage || candidate.interviewer_email.toLowerCase() === access.sessionEmail.toLowerCase()

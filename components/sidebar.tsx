@@ -8,6 +8,7 @@ import { useSidebar } from '@/lib/sidebar-context'
 import {
   checkHrefPermission,
   getFilteredAdminMenuItems as getFilteredAdminMenuItemsUtil,
+  TEACHER_AVAILABILITY_MANAGEMENT_PATH,
 } from '@/lib/menu-permissions'
 import { isTempHiddenUserRoute } from '@/lib/temp-hidden-user-routes'
 import { ONBOARDING_VIDEO_STAGE_TABS } from '@/lib/onboarding-video-stages'
@@ -342,6 +343,11 @@ export function Sidebar() {
         {
           href: '/admin/schedule',
           label: 'Đăng ký lịch làm việc',
+          icon: CalendarDays,
+        },
+        {
+          href: TEACHER_AVAILABILITY_MANAGEMENT_PATH,
+          label: 'Quản lý lịch rảnh giáo viên',
           icon: CalendarDays,
         },
         {

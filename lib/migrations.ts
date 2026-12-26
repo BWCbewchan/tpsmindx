@@ -5032,6 +5032,24 @@ migrations.push({
   `,
 })
 
+migrations.push({
+  name: 'V162_dangky_lich_lam_co_so_linh_hoat',
+  version: 162,
+  sql: `
+    ALTER TABLE dangky_lich_lam
+      ADD COLUMN IF NOT EXISTS co_so_linh_hoat TEXT[] DEFAULT '{}';
+  `,
+})
+
+migrations.push({
+  name: 'V163_dangky_lich_lam_khoi_giang_day',
+  version: 163,
+  sql: `
+    ALTER TABLE dangky_lich_lam
+      ADD COLUMN IF NOT EXISTS khoi_giang_day TEXT[] DEFAULT '{}';
+  `,
+})
+
 // ========== HÀM CHẠY MIGRATIONS ==========
 
 let migrationRan = false

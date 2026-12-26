@@ -1,6 +1,8 @@
-import { requireBearerDbRoles } from '@/lib/auth-server'
 import { getAccessibleCenters } from '@/lib/center-access'
+import { requireBearerSession } from '@/lib/datasource-api-auth'
 import pool from '@/lib/db'
+import { canAccessTeacherAvailabilityManagement } from '@/lib/menu-permissions'
+import { parseTeacherTracks, type TeachingTrack } from '@/lib/work-schedule-next-week'
 import { NextRequest, NextResponse } from 'next/server'
 
 const PAIRED_REGION_GROUPS = [
@@ -28,6 +30,8 @@ type AccessibleCenter = {
 type ScheduleRow = {
   ma_gv: string
   co_so_uu_tien: string[] | null
+  co_so_linh_hoat: string[] | null
+  khoi_giang_day: string[] | null
   linh_hoat: boolean | null
   gio_bat_dau: string
   gio_ket_thuc: string
@@ -35,6 +39,17 @@ type ScheduleRow = {
   khoi_final: string | null
   main_centre: string | null
   date_key: string
+}
+
+let adminFlexibleColumnEnsured = false
+async function ensureAdminFlexibleColumn() {
+  if (adminFlexibleColumnEnsured) return
+  await pool.query(
+    `ALTER TABLE dangky_lich_lam
+       ADD COLUMN IF NOT EXISTS co_so_linh_hoat TEXT[] DEFAULT '{}',
+       ADD COLUMN IF NOT EXISTS khoi_giang_day TEXT[] DEFAULT '{}'`,
+  )
+  adminFlexibleColumnEnsured = true
 }
 
 type Mentor = {
@@ -56,6 +71,29 @@ type CenterData = {
 }
 
 type CenterAccumulator = Omit<CenterData, 'total'>
+
+type TeacherCenterTag = {
+  short_code: string
+  full_name: string
+  region: string | null
+}
+
+type TeacherDaySlot = {
+  from: string
+  to: string
+}
+
+type TeacherWeeklyRow = {
+  ma_gv: string
+  teacher_name: string
+  khoi_final: string | null
+  khoi_giang_day: TeachingTrack[]
+  main_centre: string | null
+  main_centre_region: string | null
+  days: Record<string, TeacherDaySlot[]>
+  uu_tien_centers: TeacherCenterTag[]
+  ho_tro_centers: TeacherCenterTag[]
+}
 
 function normalizeKey(value: unknown): string {
   return String(value ?? '').trim().toLowerCase()
@@ -135,12 +173,24 @@ function addMentor(target: Mentor[], mentor: Mentor) {
 
 export async function GET(request: NextRequest) {
   try {
-    const gate = await requireBearerDbRoles(request, [
-      'super_admin',
-      'admin',
-      'manager',
-    ])
-    if (!gate.ok) return gate.response
+    const auth = await requireBearerSession(request)
+    if (!auth.ok) return auth.response
+
+    if (auth.resolvedAccess.unavailable) {
+      return NextResponse.json(
+        { success: false, error: 'Tạm thời không thể kiểm tra quyền truy cập. Vui lòng thử lại.' },
+        { status: 503 },
+      )
+    }
+
+    if (!canAccessTeacherAvailabilityManagement(auth.resolvedAccess)) {
+      return NextResponse.json(
+        { success: false, error: 'Chỉ tài khoản TE, TC hoặc Super Admin mới có quyền xem lịch rảnh giáo viên.' },
+        { status: 403 },
+      )
+    }
+
+    const isSuperAdmin = auth.resolvedAccess.role === 'super_admin'
 
     const { searchParams } = new URL(request.url)
     const batchStart = searchParams.get('start')
@@ -186,22 +236,26 @@ export async function GET(request: NextRequest) {
     }
 
     const accessibleCentersPromise =
-      gate.role === 'super_admin'
+      isSuperAdmin
         ? Promise.resolve<AccessibleCenter[] | null>(null)
-        : getAccessibleCenters(gate.sessionEmail)
+        : getAccessibleCenters(auth.sessionEmail)
+
+    await ensureAdminFlexibleColumn()
 
     const [scheduleResult, centersResult, scopedCenters] = await Promise.all([
       pool.query(
         `SELECT
            d.ma_gv,
            d.co_so_uu_tien,
+           COALESCE(d.co_so_linh_hoat, '{}') AS co_so_linh_hoat,
+           COALESCE(d.khoi_giang_day, '{}') AS khoi_giang_day,
            d.linh_hoat,
            d.gio_bat_dau,
            d.gio_ket_thuc,
            TO_CHAR(d.ngay, 'YYYY-MM-DD') AS date_key,
            t.full_name AS teacher_name,
            COALESCE(t.main_centre, t."Main centre", t.centers) AS main_centre,
-           t.khoi_final
+           COALESCE(NULLIF(TRIM(t.khoi_check), ''), t.khoi_final) AS khoi_final
          FROM dangky_lich_lam d
          LEFT JOIN teachers t ON LOWER(TRIM(t.code)) = LOWER(TRIM(d.ma_gv))
          WHERE d.ngay >= $1::date
@@ -220,9 +274,9 @@ export async function GET(request: NextRequest) {
 
     const allCenters = centersResult.rows as AccessibleCenter[]
     const accessibleCenters =
-      gate.role === 'super_admin' ? allCenters : (scopedCenters ?? [])
+      isSuperAdmin ? allCenters : (scopedCenters ?? [])
     const allowedCenterKeys =
-      gate.role === 'super_admin'
+      isSuperAdmin
         ? null
         : buildAllowedCenterKeys(accessibleCenters)
     const availableCenters = allCenters.filter((center) => {
@@ -236,9 +290,37 @@ export async function GET(request: NextRequest) {
     const centerByCode = new Map(
       availableCenters.map((center) => [normalizeKey(center.short_code), center]),
     )
+    const allCenterByCode = new Map(
+      allCenters
+        .filter((center) => center.short_code)
+        .map((center) => [normalizeKey(center.short_code), center]),
+    )
 
     const cells = new Map<string, Map<string, CenterAccumulator>>()
     const mainCentreRegions = new Map<string, string | null>()
+    const teacherMap = new Map<
+      string,
+      {
+        ma_gv: string
+        teacher_name: string
+        khoi_final: string | null
+        khoi_set: Set<TeachingTrack>
+        main_centre: string | null
+        main_centre_region: string | null
+        days: Record<string, TeacherDaySlot[]>
+        uu_tien_map: Map<string, TeacherCenterTag>
+        ho_tro_map: Map<string, TeacherCenterTag>
+      }
+    >()
+
+    const toCenterTag = (code: string): TeacherCenterTag => {
+      const matched = allCenterByCode.get(normalizeKey(code))
+      return {
+        short_code: matched?.short_code || code,
+        full_name: matched?.full_name || code,
+        region: matched?.region || null,
+      }
+    }
 
     const getCellCenter = (
       cellKey: string,
@@ -278,6 +360,7 @@ export async function GET(request: NextRequest) {
       const mainCentreRegion = mainCentreRegions.get(mainCentreKey) ?? null
       const preferredCodes = row.co_so_uu_tien || []
       const preferredKeys = new Set(preferredCodes.map(normalizeKey))
+      const flexibleCodes = row.co_so_linh_hoat || []
       const groupRegions = mainCentreRegion
         ? getGroupRegions(mainCentreRegion)
         : []
@@ -290,6 +373,8 @@ export async function GET(request: NextRequest) {
         main_centre_region: mainCentreRegion,
       }
 
+      let rowMatchesScope = isSuperAdmin
+
       for (const slot of slots) {
         if (!(rowStart < slot.to && rowEnd > slot.from)) continue
         const cellKey = `${row.date_key}_${slot.from}_${slot.to}`
@@ -297,10 +382,20 @@ export async function GET(request: NextRequest) {
         for (const code of preferredCodes) {
           const center = centerByCode.get(normalizeKey(code))
           if (!center) continue
+          rowMatchesScope = true
           addMentor(getCellCenter(cellKey, center).uu_tien, mentor)
         }
 
-        if (row.linh_hoat) {
+        if (flexibleCodes.length > 0) {
+          for (const code of flexibleCodes) {
+            const key = normalizeKey(code)
+            if (preferredKeys.has(key)) continue
+            const center = centerByCode.get(key)
+            if (!center) continue
+            rowMatchesScope = true
+            addMentor(getCellCenter(cellKey, center).linh_hoat, mentor)
+          }
+        } else if (row.linh_hoat) {
           for (const center of availableCenters) {
             if (
               !center.region ||
@@ -309,11 +404,98 @@ export async function GET(request: NextRequest) {
             ) {
               continue
             }
+            rowMatchesScope = true
             addMentor(getCellCenter(cellKey, center).linh_hoat, mentor)
           }
         }
       }
+
+      if (!rowMatchesScope && allowedCenterKeys) {
+        const hasAnyScopedCenter =
+          preferredCodes.some((code) => centerByCode.has(normalizeKey(code))) ||
+          flexibleCodes.some((code) => centerByCode.has(normalizeKey(code)))
+        if (hasAnyScopedCenter) rowMatchesScope = true
+      }
+
+      if (rowMatchesScope) {
+        const teacherKey = normalizeKey(row.ma_gv)
+        let entry = teacherMap.get(teacherKey)
+        if (!entry) {
+          entry = {
+            ma_gv: row.ma_gv,
+            teacher_name: row.teacher_name || row.ma_gv,
+            khoi_final: row.khoi_final || null,
+            khoi_set: new Set<TeachingTrack>(),
+            main_centre: row.main_centre || null,
+            main_centre_region: mainCentreRegion,
+            days: {},
+            uu_tien_map: new Map(),
+            ho_tro_map: new Map(),
+          }
+          teacherMap.set(teacherKey, entry)
+        }
+
+        const rowTracks = parseTeacherTracks(row.khoi_giang_day)
+        rowTracks.forEach((track) => entry.khoi_set.add(track))
+
+        if (!entry.days[row.date_key]) {
+          entry.days[row.date_key] = []
+        }
+        if (
+          rowStart &&
+          rowEnd &&
+          !entry.days[row.date_key].some((s) => s.from === rowStart && s.to === rowEnd)
+        ) {
+          entry.days[row.date_key].push({ from: rowStart, to: rowEnd })
+        }
+
+        for (const code of preferredCodes) {
+          const norm = normalizeKey(code)
+          if (!norm) continue
+          if (!entry.uu_tien_map.has(norm)) {
+            entry.uu_tien_map.set(norm, toCenterTag(code))
+          }
+          entry.ho_tro_map.delete(norm)
+        }
+
+        for (const code of flexibleCodes) {
+          const norm = normalizeKey(code)
+          if (!norm || entry.uu_tien_map.has(norm)) continue
+          if (!entry.ho_tro_map.has(norm)) {
+            entry.ho_tro_map.set(norm, toCenterTag(code))
+          }
+        }
+      }
     }
+
+    const teachers: TeacherWeeklyRow[] = Array.from(teacherMap.values())
+      .map((entry) => {
+        const sortedDays: Record<string, TeacherDaySlot[]> = {}
+        for (const [dateKey, daySlots] of Object.entries(entry.days)) {
+          sortedDays[dateKey] = [...daySlots].sort((a, b) => a.from.localeCompare(b.from))
+        }
+        const explicitTracks = Array.from(entry.khoi_set)
+        const resolvedTracks =
+          explicitTracks.length > 0
+            ? parseTeacherTracks(explicitTracks)
+            : parseTeacherTracks(entry.khoi_final)
+        return {
+          ma_gv: entry.ma_gv,
+          teacher_name: entry.teacher_name,
+          khoi_final: entry.khoi_final,
+          khoi_giang_day: resolvedTracks,
+          main_centre: entry.main_centre,
+          main_centre_region: entry.main_centre_region,
+          days: sortedDays,
+          uu_tien_centers: Array.from(entry.uu_tien_map.values()).sort((a, b) =>
+            a.full_name.localeCompare(b.full_name, 'vi'),
+          ),
+          ho_tro_centers: Array.from(entry.ho_tro_map.values()).sort((a, b) =>
+            a.full_name.localeCompare(b.full_name, 'vi'),
+          ),
+        }
+      })
+      .sort((a, b) => a.teacher_name.localeCompare(b.teacher_name, 'vi'))
 
     const responseCells: Record<string, CenterData[]> = {}
     for (const [cellKey, centerMap] of cells) {
@@ -337,7 +519,7 @@ export async function GET(request: NextRequest) {
           full_name: center.full_name,
         })),
       areas:
-        gate.role === 'super_admin'
+        isSuperAdmin
           ? null
           : Array.from(
               new Set(
@@ -346,17 +528,18 @@ export async function GET(request: NextRequest) {
                   .filter((region): region is string => Boolean(region)),
               ),
             ),
-      isSuperAdmin: gate.role === 'super_admin',
+      isSuperAdmin,
     }
 
     if (isBatchRequest) {
-      return NextResponse.json({ success: true, data: responseCells, meta })
+      return NextResponse.json({ success: true, data: responseCells, teachers, meta })
     }
 
     const singleKey = `${start}_${slots[0].from}_${slots[0].to}`
     return NextResponse.json({
       success: true,
       data: responseCells[singleKey] || [],
+      teachers,
       meta,
     })
   } catch (error: unknown) {

@@ -4,7 +4,10 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, Home, Bell, Megaphone, GraduationCap, FileText, BookOpen, CalendarDays, BarChart3, Users, Settings, Mail, ClipboardCheck, Building2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
-import { checkHrefPermission } from '@/lib/menu-permissions'
+import {
+  checkHrefPermission,
+  TEACHER_AVAILABILITY_MANAGEMENT_PATH,
+} from '@/lib/menu-permissions'
 import { indexNavigationItems, type SearchItem, type SearchNavigationItem } from '@/lib/navigation-search'
 import { cn } from '@/lib/utils'
 import { usePathname } from 'next/navigation'
@@ -36,6 +39,7 @@ const adminSearchItems: SearchItem[] = [
   { label: 'Phiếu đánh giá cơ sở', href: '/admin/phieu-danh-gia-co-so', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['danh gia co so', 'facility evaluation', 'cm csl', 'leader'] },
   { label: 'Phiếu đánh giá giáo viên', href: '/admin/phieu-danh-gia-giao-vien', icon: ClipboardCheck, group: 'Giáo viên & Vận hành', keywords: ['teacher point', 'khao sat giao vien', 'google forms', 'phieu danh gia'] },
   { label: 'Đăng ký lịch làm việc', href: '/admin/schedule', icon: CalendarDays, group: 'Giáo viên & Vận hành', keywords: ['lich team teaching', 'lich thang', 'dang ky ca lam'] },
+  { label: 'Quản lý lịch rảnh giáo viên', href: TEACHER_AVAILABILITY_MANAGEMENT_PATH, icon: CalendarDays, group: 'Giáo viên & Vận hành', keywords: ['lich ranh', 'lich lam viec', 'giao vien ranh', 'availability', 'te', 'tc'] },
   { label: 'Lịch sự kiện', href: '/admin/page4/lich-danh-gia', icon: CalendarDays, group: 'Giáo viên & Vận hành' },
   { label: 'Tiếp nhận xin nghỉ 1 buổi', href: '/admin/xin-nghi-mot-buoi', icon: Users, group: 'Giáo viên & Vận hành' },
   { label: 'Kiểm soát Sản phẩm cuối khóa', href: '/admin/kiem-soat-spck', icon: FileText, group: 'Quản lý học viên', keywords: ['spck', 'san pham cuoi khoa', 'portfolio qc'] },

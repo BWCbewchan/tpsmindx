@@ -6,23 +6,33 @@ import { useQueryState } from '@/lib/use-query-state'
 import { Card } from '@/components/Card'
 import { useAuth } from '@/lib/auth-context'
 import { authHeaders } from '@/lib/auth-headers'
-import { formatDate, parseVietnameseDate } from '@/lib/format-date'
+import {
+  formatShortVietnameseDate,
+  getNextWeekRange,
+  parseTeacherTracks,
+  slotsToDaySelection,
+  type DayScheduleSelection,
+  type ShiftKey,
+  type TeachingTrack,
+} from '@/lib/work-schedule-next-week'
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Trash2, X, CalendarPlus, FileText, Clock, MapPin } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import AvailabilitySlotModal, { type AvailabilityCenterOption } from './AvailabilitySlotModal'
 
 const WEEKDAY_LABELS = ['T2','T3','T4','T5','T6','T7','CN']
 const HOUR_OPTIONS = Array.from({length:15},(_,i)=>`${String(i+7).padStart(2,'0')}:00`)
 type CalendarView = 'day' | 'week' | 'month'
 
-type CenterOption = { id:number; region:string; short_code:string; full_name:string }
+type CenterOption = AvailabilityCenterOption
 type LichRanhSlot = {
   id:number
   date:string
   batDau:string
   ketThuc:string
   coSo:string[]
+  coSoLinhHoat:string[]
   linhHoat:boolean
   source:string|null
   sourceScheduleId:number|null
@@ -53,33 +63,6 @@ type ParticipantRow = { event_id: string; response_status: string }
 function startOfDay(d:Date){const x=new Date(d);x.setHours(0,0,0,0);return x}
 function isSameDate(a:Date,b:Date){return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
 function formatDateKey(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-function parseDateKey(k:string){const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)}
-function toInputDate(d:Date){return formatDateKey(d)}
-function parseDisplayDate(value:string){return parseVietnameseDate(value)}
-function formatDateInputValue(value:string){
-  if(/^\d{4}-\d{2}-\d{2}$/.test(value)){
-    const [year,month,day]=value.split('-')
-    return `${day}/${month}/${year}`
-  }
-  return value
-}
-function parseFlexibleDateInput(value:string){
-  return parseVietnameseDate(value) || (/^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null)
-}
-function toDateInputValue(value:string){
-  if(/^\d{2}\/\d{2}\/\d{4}$/.test(value)){
-    const [day,month,year]=value.split('/')
-    return `${year}-${month}-${day}`
-  }
-  if(/^\d{4}-\d{2}-\d{2}$/.test(value)){
-    return value
-  }
-  return ''
-}
-function toDateInputValueFromDate(date: Date | null){
-  if (!date) return ''
-  return formatDateKey(date)
-}
 function getWeekStartMonday(d:Date){const x=startOfDay(d);const day=x.getDay();const diff=x.getDate()-day+(day===0?-6:1);x.setDate(diff);return x}
 
 function buildMonthCells(f:Date){
@@ -112,7 +95,11 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   const [focusDate,setFocusDate]=useQueryDate('date', () => new Date())
   const [view,setView]=useQueryState<CalendarView>('calendarView', 'month', { values: ["day","week","month"] })
   const [lichRanhByDate,setLichRanhByDate]=useState<LichRanhByDate>({})
-  const [selectedDate,setSelectedDate]=useState<Date|null>(null)
+  const [weeklyModalOpen,setWeeklyModalOpen]=useState(false)
+  const [highlightDateKey,setHighlightDateKey]=useState<string|null>(null)
+  const [weekLoading,setWeekLoading]=useState(false)
+  const [daySelections,setDaySelections]=useState<Record<string,DayScheduleSelection>>({})
+  const [teamTeachingDateKeys,setTeamTeachingDateKeys]=useState<Set<string>>(new Set())
   const [dayDetailDate,setDayDetailDate]=useState<Date|null>(null)
   const dayDetailBodyRef=useRef<HTMLDivElement|null>(null)
   const slotFormBodyRef=useRef<HTMLDivElement|null>(null)
@@ -121,25 +108,24 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   const [centers,setCenters]=useState<CenterOption[]>([])
   const [centersLoading,setCentersLoading]=useState(true)
   const [userRegion,setUserRegion]=useState<string|null>(null)
+  const [userRegions,setUserRegions]=useState<string[]>([])
+  const [userMainCentre,setUserMainCentre]=useState<string|null>(null)
   const [maGv,setMaGv]=useState('')
   const [saving,setSaving]=useState(false)
-  const [editingSlotId,setEditingSlotId]=useState<number|null>(null)
   const [eventSchedules,setEventSchedules]=useState<EventSchedule[]>([])
   const [registeredExamScheduleIds,setRegisteredExamScheduleIds]=useState<Set<string>>(new Set())
   const [lectureReviewByDate,setLectureReviewByDate]=useState<Record<string,EventSchedule[]>>({})
-  const [batDau,setBatDau]=useState('08:00')
-  const [ketThuc,setKetThuc]=useState('12:00')
   const [coSoChon,setCoSoChon]=useState<string[]>([])
-  const [linhHoat,setLinhHoat]=useState(false)
-  const [lapLich,setLapLich]=useState(false)
-  const [lapTu,setLapTu]=useState('')
-  const [lapDen,setLapDen]=useState('')
-  const [lapSoTuan,setLapSoTuan]=useState('1')
-  const [kieuLap,setKieuLap]=useState<'ngay'|'tuan'>('tuan')
+  const [coSoLinhHoat,setCoSoLinhHoat]=useState<string[]>([])
+  const [defaultTracks,setDefaultTracks]=useState<TeachingTrack[]>([])
+  const [khoiChon,setKhoiChon]=useState<TeachingTrack[]>([])
   const [formError,setFormError]=useState('')
 
-  useEffect(()=>{if(!user?.email)return;(async()=>{try{const r=await fetch(`/api/teachers/info?email=${encodeURIComponent(user.email)}`);const d=await r.json();if(d?.teacher?.code)setMaGv(d.teacher.code);else setMaGv(user.email.split('@')[0]||'')}catch{setMaGv(user.email.split('@')[0]||'')}})()},[user?.email])
-  useEffect(()=>{if(!user?.email)return;(async()=>{setCentersLoading(true);try{const r=await fetch(`/api/centers-by-user?email=${encodeURIComponent(user.email)}`);const d=await r.json();if(r.ok&&d.success){setCenters(d.centers||[]);setUserRegion(d.region||null)}else{setCenters([])} }catch{setCenters([])}finally{setCentersLoading(false)}})()},[user?.email])
+  const nextWeekRange=useMemo(()=>getNextWeekRange(),[])
+  const nextWeekDateSet=useMemo(()=>new Set(nextWeekRange.dates),[nextWeekRange])
+
+  useEffect(()=>{if(!user?.email)return;(async()=>{try{const r=await fetch(`/api/teachers/info?email=${encodeURIComponent(user.email)}`);const d=await r.json();if(d?.teacher){if(d.teacher.code)setMaGv(d.teacher.code);else setMaGv(user.email.split('@')[0]||'');const parsedTracks=parseTeacherTracks(d.teacher.khoi_check,d.teacher.khoi_final,d.teacher.course_line);setDefaultTracks(parsedTracks)}else{setMaGv(user.email.split('@')[0]||'')}}catch{setMaGv(user.email.split('@')[0]||'')}})()},[user?.email])
+  useEffect(()=>{if(!user?.email)return;(async()=>{setCentersLoading(true);try{const r=await fetch(`/api/centers-by-user?email=${encodeURIComponent(user.email)}&includeAll=1`);const d=await r.json();if(r.ok&&d.success){setCenters(d.centers||[]);setUserRegion(d.region||null);setUserRegions(Array.isArray(d.userRegions)?d.userRegions:d.region&&d.region!=='ALL'?[d.region]:[]);setUserMainCentre(d.mainCentre&&d.mainCentre!=='ALL'?d.mainCentre:null)}else{setCenters([]);setUserRegions([]);setUserMainCentre(null)} }catch{setCenters([]);setUserRegions([]);setUserMainCentre(null)}finally{setCentersLoading(false)}})()},[user?.email])
 
   const fetchLeaveRequests=useCallback(async()=>{
     if(!user?.email)return
@@ -158,7 +144,7 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
     if(!maGv)return
     const thang=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`
     try{const r=await fetch(`/api/dangky-lich-lam?ma_gv=${encodeURIComponent(maGv)}&thang=${thang}`);const d=await r.json()
-    if(r.ok&&d.success){const byDate:LichRanhByDate={};(d.data||[]).forEach((row:any)=>{const ngay=typeof row.ngay==='string'?row.ngay.slice(0,10):'';if(!byDate[ngay])byDate[ngay]=[];byDate[ngay].push({id:row.id,date:ngay,batDau:row.gio_bat_dau?.slice(0,5),ketThuc:row.gio_ket_thuc?.slice(0,5),coSo:row.co_so_uu_tien||[],linhHoat:row.linh_hoat||false,source:row.schedule_source||null,sourceScheduleId:row.source_schedule_id?Number(row.source_schedule_id):null})});setLichRanhByDate(byDate)}}catch{}
+    if(r.ok&&d.success){const byDate:LichRanhByDate={};(d.data||[]).forEach((row:any)=>{const ngay=typeof row.ngay==='string'?row.ngay.slice(0,10):'';if(!byDate[ngay])byDate[ngay]=[];byDate[ngay].push({id:row.id,date:ngay,batDau:row.gio_bat_dau?.slice(0,5),ketThuc:row.gio_ket_thuc?.slice(0,5),coSo:row.co_so_uu_tien||[],coSoLinhHoat:Array.isArray(row.co_so_linh_hoat)?row.co_so_linh_hoat:[],linhHoat:row.linh_hoat||false,source:row.schedule_source||null,sourceScheduleId:row.source_schedule_id?Number(row.source_schedule_id):null})});setLichRanhByDate(byDate)}}catch{}
   }
   useEffect(()=>{if(maGv)fetchLichRanh(focusDate)},[maGv,focusDate])
 
@@ -340,18 +326,18 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   }
 
   useEffect(()=>{
-    if(!selectedDate&&!dayDetailDate) return
+    if(!weeklyModalOpen&&!dayDetailDate) return
     const prevOverflow=document.body.style.overflow
     document.body.style.overflow='hidden'
     if(dayDetailDate&&dayDetailBodyRef.current){
       dayDetailBodyRef.current.scrollTop=0
     }
-    if(selectedDate&&slotFormBodyRef.current){
+    if(weeklyModalOpen&&slotFormBodyRef.current){
       slotFormBodyRef.current.scrollTop=0
     }
     const onKeyDown=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){
-        if(selectedDate) setSelectedDate(null)
+        if(weeklyModalOpen) setWeeklyModalOpen(false)
         else if(dayDetailDate) setDayDetailDate(null)
       }
     }
@@ -360,17 +346,136 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
       document.body.style.overflow=prevOverflow
       window.removeEventListener('keydown',onKeyDown)
     }
-  },[selectedDate,dayDetailDate])
+  },[weeklyModalOpen,dayDetailDate])
 
-  const openForm=(date:Date)=>{
-    setSelectedDate(date);setBatDau('08:00');setKetThuc('12:00');setCoSoChon([]);setLinhHoat(false)
-    setLapLich(false);setLapTu(formatDateKey(date));setLapDen(formatDateKey(date));setLapSoTuan('1');setKieuLap('tuan');setFormError('');setEditingSlotId(null)
+  const buildEmptyWeekSelections=useCallback(():Record<string,DayScheduleSelection>=>{
+    const map:Record<string,DayScheduleSelection>={}
+    nextWeekRange.dates.forEach((d)=>{map[d]={mode:'none',shifts:[]}})
+    return map
+  },[nextWeekRange.dates])
+
+  const openWeeklyModal=async(focusKey?:string|null)=>{
+    setHighlightDateKey(focusKey&&nextWeekDateSet.has(focusKey)?focusKey:null)
+    setFormError('')
+    setDaySelections(buildEmptyWeekSelections())
+    setTeamTeachingDateKeys(new Set())
+    setKhoiChon(defaultTracks)
+    setCoSoChon([])
+    setCoSoLinhHoat([])
+    setWeeklyModalOpen(true)
+
+    if(!maGv)return
+    setWeekLoading(true)
+    try{
+      const r=await fetch(
+        `/api/dangky-lich-lam?ma_gv=${encodeURIComponent(maGv)}&from=${nextWeekRange.startKey}&to=${nextWeekRange.endKey}`,
+      )
+      const d=await r.json()
+      if(r.ok&&d.success){
+        const manualByDate:Record<string,Array<{batDau:string;ketThuc:string}>>={}
+        const ttDates=new Set<string>()
+        const coSoSet=new Set<string>()
+        const coSoLinhHoatSet=new Set<string>()
+        const savedKhoiSet=new Set<TeachingTrack>()
+
+        ;(d.data||[]).forEach((row:any)=>{
+          const ngay=typeof row.ngay==='string'?row.ngay.slice(0,10):''
+          if(!nextWeekDateSet.has(ngay))return
+          if(row.source_schedule_id){
+            ttDates.add(ngay)
+            return
+          }
+          if(!manualByDate[ngay])manualByDate[ngay]=[]
+          manualByDate[ngay].push({
+            batDau:String(row.gio_bat_dau||'').slice(0,5),
+            ketThuc:String(row.gio_ket_thuc||'').slice(0,5),
+          })
+          ;(row.co_so_uu_tien||[]).forEach((cs:string)=>{if(cs)coSoSet.add(cs)})
+          ;(Array.isArray(row.co_so_linh_hoat)?row.co_so_linh_hoat:[]).forEach((cs:string)=>{if(cs)coSoLinhHoatSet.add(cs)})
+          parseTeacherTracks(row.khoi_giang_day).forEach((track)=>savedKhoiSet.add(track))
+        })
+
+        const nextSelections:Record<string,DayScheduleSelection>={}
+        nextWeekRange.dates.forEach((dateKey)=>{
+          nextSelections[dateKey]=slotsToDaySelection(manualByDate[dateKey]||[])
+        })
+
+        setDaySelections(nextSelections)
+        setTeamTeachingDateKeys(ttDates)
+        setKhoiChon(savedKhoiSet.size>0?parseTeacherTracks(Array.from(savedKhoiSet)):defaultTracks)
+        setCoSoChon(Array.from(coSoSet))
+        setCoSoLinhHoat(Array.from(coSoLinhHoatSet).filter((cs)=>!coSoSet.has(cs)))
+      }
+    }catch{
+      // keep empty defaults if fetch fails
+    }finally{
+      setWeekLoading(false)
+    }
   }
-  const openEditForm=(slot:LichRanhSlot)=>{
-    const d=parseDateKey(slot.date);setSelectedDate(d);setBatDau(slot.batDau);setKetThuc(slot.ketThuc)
-    setCoSoChon(slot.coSo);setLinhHoat(slot.linhHoat);setLapLich(false);setLapTu(formatDateKey(d));setLapDen(formatDateKey(d));setLapSoTuan('1');setKieuLap('tuan');setFormError('');setEditingSlotId(slot.id)
+
+  const handleToggleShift=(dateKey:string,shift:ShiftKey)=>{
+    setFormError('')
+    setDaySelections((prev)=>{
+      const current=prev[dateKey]||{mode:'none',shifts:[]}
+      if(current.mode==='full_day'||current.mode==='busy')return prev
+      const exists=current.shifts.includes(shift)
+      const nextShifts=exists
+        ? current.shifts.filter((s)=>s!==shift)
+        : [...current.shifts,shift]
+      return {
+        ...prev,
+        [dateKey]:nextShifts.length>0?{mode:'shifts',shifts:nextShifts}:{mode:'none',shifts:[]},
+      }
+    })
   }
-  const toggleCoSo=(cs:string)=>setCoSoChon(p=>p.includes(cs)?p.filter(x=>x!==cs):[...p,cs])
+
+  const handleToggleFullDay=(dateKey:string)=>{
+    setFormError('')
+    setDaySelections((prev)=>{
+      const current=prev[dateKey]||{mode:'none',shifts:[]}
+      if(current.mode==='busy')return prev
+      return {
+        ...prev,
+        [dateKey]:current.mode==='full_day'?{mode:'none',shifts:[]}:{mode:'full_day',shifts:[]},
+      }
+    })
+  }
+
+  const handleToggleBusy=(dateKey:string)=>{
+    setFormError('')
+    setDaySelections((prev)=>{
+      const current=prev[dateKey]||{mode:'none',shifts:[]}
+      if(current.mode==='full_day')return prev
+      return {
+        ...prev,
+        [dateKey]:current.mode==='busy'?{mode:'none',shifts:[]}:{mode:'busy',shifts:[]},
+      }
+    })
+  }
+
+  const handleResetWeek=()=>{
+    setFormError('')
+    setDaySelections(buildEmptyWeekSelections())
+  }
+
+  const toggleKhoi=(track:TeachingTrack)=>{
+    setFormError('')
+    setKhoiChon((prev)=>prev.includes(track)?prev.filter((t)=>t!==track):parseTeacherTracks([...prev,track]))
+  }
+
+  const toggleCoSo=(cs:string)=>{
+    setFormError('')
+    const isAdding=!coSoChon.includes(cs)
+    setCoSoChon((prev)=>prev.includes(cs)?prev.filter((x)=>x!==cs):[...prev,cs])
+    if(isAdding){
+      setCoSoLinhHoat((flexPrev)=>flexPrev.filter((x)=>x!==cs))
+    }
+  }
+
+  const toggleCoSoLinhHoat=(cs:string)=>{
+    setFormError('')
+    setCoSoLinhHoat((prev)=>prev.includes(cs)?prev.filter((x)=>x!==cs):[...prev,cs])
+  }
   
   const toggleWeekDateSelection=(date:Date)=>{
     const weekKeys=weekDates.map(d=>formatDateKey(d))
@@ -409,50 +514,51 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
     }
   }
 
-  const buildDates=():string[]=>{
-    if(!lapLich||!lapTu||!lapDen||!selectedDate)return selectedDate?[formatDateKey(selectedDate)]:[]
-    const startDate=parseFlexibleDateInput(lapTu)
-    const endDate=parseFlexibleDateInput(lapDen)
-    if(!startDate||!endDate)return []
-    const dates:string[]=[];const cur=new Date(startDate);const end=new Date(endDate)
-    if(kieuLap==='ngay'){while(cur<=end){dates.push(formatDateKey(cur));cur.setDate(cur.getDate()+1)}}
-    else{
-      const totalWeeks = Math.max(1, Number.parseInt(lapSoTuan, 10) || 1)
-      for (let weekIndex = 0; weekIndex < totalWeeks; weekIndex += 1) {
-        const next = new Date(startDate)
-        next.setDate(next.getDate() + weekIndex * 7)
-        dates.push(formatDateKey(next))
-      }
-    }
-    return dates
-  }
-
   const handleSave=async()=>{
-    if(!batDau||!ketThuc){setFormError('Vui lòng chọn giờ bắt đầu và kết thúc.');return}
-    if(batDau>=ketThuc){setFormError('Giờ kết thúc phải sau giờ bắt đầu.');return}
-    if(coSoChon.length===0){setFormError('Vui lòng chọn ít nhất một cơ sở.');return}
-    const lapTuDate=lapLich?parseFlexibleDateInput(lapTu):null
-    const lapDenDate=lapLich&&kieuLap==='ngay'?parseFlexibleDateInput(lapDen):null
-    if(lapLich&&kieuLap==='ngay'&&(!lapTu||!lapDen)){setFormError('Vui lòng chọn ngày bắt đầu và kết thúc.');return}
-    if(lapLich&&kieuLap==='ngay'&&(!lapTuDate||!lapDenDate)){setFormError('Vui lòng chọn ngày hợp lệ.');return}
-    if(lapLich&&kieuLap==='ngay'&&lapTuDate&&lapDenDate&&lapTuDate>lapDenDate){setFormError('Ngày kết thúc phải sau ngày bắt đầu.');return}
-    if(lapLich&&kieuLap==='tuan'&&(!lapTu||!lapTuDate)){setFormError('Vui lòng chọn ngày bắt đầu hợp lệ.');return}
-    if(lapLich&&kieuLap==='tuan'&&(!lapSoTuan||Number.isNaN(Number.parseInt(lapSoTuan, 10))||Number.parseInt(lapSoTuan, 10) < 1)){setFormError('Vui lòng nhập số tuần lặp hợp lệ.');return}
     if(!maGv){setFormError('Chưa xác định được mã giáo viên.');return}
-    const dates=buildDates();if(dates.length===0){setFormError('Không có ngày hợp lệ.');return}
+    const daysPayload=nextWeekRange.dates.map((ngay)=>{
+      const sel=daySelections[ngay]||{mode:'none',shifts:[]}
+      return {ngay,mode:sel.mode,shifts:sel.shifts}
+    })
+    const hasAvailable=daysPayload.some(
+      (d)=>d.mode==='full_day'||(d.mode==='shifts'&&d.shifts.length>0),
+    )
+    if(hasAvailable&&khoiChon.length===0){
+      setFormError('Vui lòng chọn ít nhất một khối giảng dạy (Coding, Robotics hoặc Art).')
+      return
+    }
+    if(hasAvailable&&coSoChon.length===0){
+      setFormError('Vui lòng chọn ít nhất một cơ sở ưu tiên cho các ca rảnh.')
+      return
+    }
     setSaving(true)
+    setFormError('')
     try{
-      if(editingSlotId!==null)await fetch(`/api/dangky-lich-lam?id=${editingSlotId}`,{method:'DELETE'})
-      for(const ngay of dates){
-        const r=await fetch('/api/dangky-lich-lam',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ma_gv:maGv,ngay,gio_bat_dau:batDau,gio_ket_thuc:ketThuc,co_so_uu_tien:coSoChon,linh_hoat:linhHoat,lap_lai_tu_ngay:lapLich?lapTu:null,lap_lai_den_ngay:lapLich&&kieuLap==='ngay'?lapDen:null,so_tuan_lap:lapLich&&kieuLap==='tuan'?Number.parseInt(lapSoTuan,10):null,kieu_lap:lapLich?kieuLap:null})})
-        const d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Lỗi khi lưu')
-      }
-      await fetchLichRanh(focusDate);setSelectedDate(null);setEditingSlotId(null)
+      const r=await fetch('/api/dangky-lich-lam',{
+        method:'PUT',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          ma_gv:maGv,
+          khoi_giang_day:khoiChon,
+          co_so_uu_tien:coSoChon,
+          co_so_linh_hoat:coSoLinhHoat,
+          linh_hoat:coSoLinhHoat.length>0,
+          days:daysPayload,
+        }),
+      })
+      const d=await r.json()
+      if(!r.ok||!d.success)throw new Error(d.error||'Lỗi khi lưu lịch tuần sau')
+      await fetchLichRanh(focusDate)
+      setWeeklyModalOpen(false)
     }catch(e:any){setFormError(e.message||'Lỗi khi lưu, vui lòng thử lại.')}finally{setSaving(false)}
   }
 
   const handleDeleteSlot=async(id:number,date:string)=>{
-    try{await fetch(`/api/dangky-lich-lam?id=${id}`,{method:'DELETE'});setLichRanhByDate(p=>{const s=(p[date]||[]).filter(s=>s.id!==id);if(s.length===0){const n={...p};delete n[date];return n}return{...p,[date]:s}})}catch{}
+    try{
+      const r=await fetch(`/api/dangky-lich-lam?id=${id}`,{method:'DELETE'})
+      if(!r.ok)return
+      setLichRanhByDate(p=>{const s=(p[date]||[]).filter(s=>s.id!==id);if(s.length===0){const n={...p};delete n[date];return n}return{...p,[date]:s}})
+    }catch{}
   }
 
   const handleDayClick=(date:Date,inCurrentMonth:boolean)=>{
@@ -467,15 +573,6 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
   const activeAllEvents = useMemo(() => {
     return allEventsByDate[activeDateKey] || []
   }, [activeDateKey, allEventsByDate])
-  const lapTuDate=lapTu?parseFlexibleDateInput(lapTu):null
-  const lapDenDate=lapDen?parseFlexibleDateInput(lapDen):null
-  const weeklyEndDate = useMemo(() => {
-    if (!lapTuDate || kieuLap !== 'tuan') return null
-    const weeks = Math.max(1, Number.parseInt(lapSoTuan, 10) || 1)
-    const end = new Date(lapTuDate)
-    end.setDate(end.getDate() + (weeks - 1) * 7)
-    return end
-  }, [lapSoTuan, lapTuDate, kieuLap])
 
   return (
     <>
@@ -511,11 +608,11 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
               <button
                 type="button"
-                onClick={()=>{setDayDetailDate(null);openForm(dayDetailDate||focusDate)}}
-                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#870019] active:scale-[0.98]"
+                onClick={()=>{setDayDetailDate(null);openWeeklyModal(null)}}
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#870019] active:scale-[0.98] cursor-pointer"
               >
                 <CalendarPlus className="h-4 w-4" />
-                Tạo lịch rảnh
+                Đăng ký lịch tuần sau
               </button>
               <div className="grid grid-cols-3 sm:inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
                 {([
@@ -594,7 +691,7 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                         const now=new Date()
                         const isOngoing = now>=start && now<end
                         const isUpcoming = start>now
-                        const variant = isOngoing ? 'danger' : isUpcoming ? 'slate' : 'danger'
+                        const variant = isOngoing ? 'info' : isUpcoming ? 'slate' : 'info'
                         return (
                           <button
                             type="button"
@@ -658,9 +755,9 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                                 <span className="font-semibold text-gray-900">{slot.batDau} – {slot.ketThuc}</span>
                                 {slot.coSo.length > 0 && <p className="truncate text-[11px] text-gray-500">{slot.coSo.join(', ')}</p>}
                               </div>
-                              {!(startOfDay(activeDate)<startOfDay(new Date())) && !slot.sourceScheduleId && (
+                              {nextWeekDateSet.has(slot.date) && !slot.sourceScheduleId && (
                                 <div className="flex shrink-0 gap-0.5">
-                                  <button type="button" onClick={()=>openEditForm(slot)} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-[#a1001f]" title="Chỉnh sửa"><Pencil className="h-3.5 w-3.5" /></button>
+                                  <button type="button" onClick={()=>openWeeklyModal(slot.date)} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-[#a1001f]" title="Chỉnh sửa lịch tuần sau"><Pencil className="h-3.5 w-3.5" /></button>
                                   <button type="button" onClick={()=>handleDeleteSlot(slot.id,slot.date)} className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600" title="Xóa"><Trash2 className="h-3.5 w-3.5" /></button>
                                 </div>
                               )}
@@ -791,7 +888,7 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                             const isOngoing = now>=start && now<end
                             return (
                               <button type="button" key={`ev-${ev.id}`} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
-                                <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
+                                <Badge variant={isOngoing? 'info':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
                               </button>
                             )
                           })}
@@ -860,7 +957,7 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                             const isOngoing = now>=start && now<end
                             return (
                               <button type="button" key={`ev-${ev.id}`} onClick={()=>setDayDetailDate(date)} className="absolute left-0 right-0 pointer-events-auto mx-1 rounded overflow-hidden cursor-pointer text-left hover:brightness-95 transition" style={{top:`${topPx}px`,height:`${heightPx}px`,minHeight:'22px'}}>
-                                <Badge variant={isOngoing? 'danger':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
+                                <Badge variant={isOngoing? 'info':'slate'} size="sm" className="flex h-full w-full items-center px-1.5 py-0.5 truncate" title={ev.title}><span className="truncate">{ev.title}</span></Badge>
                               </button>
                             )
                           })}
@@ -971,8 +1068,8 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
         const isPast=startOfDay(dayDetailDate)<startOfDay(new Date())
         const statusLabel=(s:string)=>{switch(s){case 'pending_admin':return{text:'Chờ duyệt',cls:'bg-amber-100 text-amber-700'};case 'approved_unassigned':case 'approved_assigned':return{text:'Đã duyệt',cls:'bg-blue-100 text-blue-700'};case 'substitute_confirmed':return{text:'Hoàn tất',cls:'bg-emerald-100 text-emerald-700'};case 'rejected':return{text:'Từ chối',cls:'bg-red-100 text-red-700'};default:return{text:s,cls:'bg-gray-100 text-gray-700'}}}
         return(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden bg-black/45 backdrop-blur-[2px] p-2.5 sm:p-4" onClick={()=>setDayDetailDate(null)}>
-          <div className="flex max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-modal-backdrop-custom flex items-end sm:items-center justify-center overflow-hidden bg-black/45 backdrop-blur-[2px] p-0 sm:p-4" onClick={()=>setDayDetailDate(null)}>
+          <div className="flex max-h-[92dvh] sm:max-h-[calc(100dvh-2rem)] w-full sm:max-w-md flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl animate-tab-enter" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true">
             <div className="flex shrink-0 items-center justify-between bg-[#a1001f] px-4 py-3 sm:px-5 sm:py-4">
               <div className="min-w-0 pr-3">
                 <h3 className="text-sm sm:text-base font-bold text-white leading-snug">Hoạt động ngày</h3>
@@ -989,17 +1086,21 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
                 ):(
                   <div className="space-y-2">
                     {daySlots.map(slot=>(
-                      <div key={slot.id} className="flex items-center gap-2.5 sm:gap-3 rounded-xl border border-gray-200 bg-gray-50 p-2.5 sm:p-3">
-                        <div className="shrink-0 rounded-lg bg-[#a1001f]/10 p-1.5 sm:p-2"><Clock className="h-4 w-4 text-[#a1001f]" /></div>
+                      <div key={slot.id} className="flex items-center gap-2.5 sm:gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 sm:p-3">
+                        <div className="shrink-0 rounded-lg bg-emerald-100 p-1.5 sm:p-2"><Clock className="h-4 w-4 text-emerald-700" /></div>
                         <div className="flex-1 min-w-0">
                           <p className="text-[13px] sm:text-sm font-bold text-gray-900">{slot.batDau} – {slot.ketThuc}</p>
-                          {slot.coSo.length>0&&<p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><MapPin className="h-3 w-3 shrink-0" /><span className="break-words">{slot.coSo.join(', ')}</span></p>}
-                          {slot.linhHoat&&<span className="inline-block mt-1 text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">Linh hoạt</span>}
+                          {slot.coSo.length>0&&<p className="text-xs text-gray-600 mt-0.5 flex items-center gap-1"><MapPin className="h-3 w-3 shrink-0 text-emerald-600" /><span className="break-words">{slot.coSo.join(', ')}</span></p>}
+                          {slot.coSoLinhHoat.length>0&&(
+                            <span className="inline-block mt-1 text-[10px] font-semibold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                              Linh hoạt: {slot.coSoLinhHoat.join(', ')}
+                            </span>
+                          )}
                           {(slot.source==='teaching_monthly'||slot.source==='teaching_weekly')&&<span className="ml-1 inline-block mt-1 text-[10px] font-semibold text-[#a1001f] bg-red-50 px-1.5 py-0.5 rounded">Lịch Team Teaching</span>}
                         </div>
-                        {!isPast&&!slot.sourceScheduleId&&(
+                        {nextWeekDateSet.has(slot.date)&&!slot.sourceScheduleId&&(
                           <div className="flex shrink-0 gap-1">
-                            <button onClick={()=>{setDayDetailDate(null);openEditForm(slot)}} className="rounded-lg p-1.5 sm:p-2 text-gray-500 hover:bg-[#a1001f]/10 hover:text-[#a1001f] transition-colors" title="Chỉnh sửa"><Pencil className="h-4 w-4" /></button>
+                            <button onClick={()=>{setDayDetailDate(null);openWeeklyModal(slot.date)}} className="rounded-lg p-1.5 sm:p-2 text-gray-500 hover:bg-[#a1001f]/10 hover:text-[#a1001f] transition-colors" title="Chỉnh sửa lịch tuần sau"><Pencil className="h-4 w-4" /></button>
                             <button onClick={()=>{handleDeleteSlot(slot.id,slot.date)}} className="rounded-lg p-1.5 sm:p-2 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors" title="Xóa"><Trash2 className="h-4 w-4" /></button>
                           </div>
                         )}
@@ -1092,15 +1193,24 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
             </div>
             {/* Pinned Quick Actions Footer */}
             {!isPast&&(
-              <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-gray-200 bg-gray-50/80 px-3 py-2.5 sm:px-5 sm:py-3">
-                <button type="button" onClick={()=>{setDayDetailDate(null);openForm(dayDetailDate)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-[#a1001f]/5 hover:border-[#a1001f]/30 transition-colors group">
-                  <CalendarPlus className="h-4 w-4 shrink-0 text-[#a1001f]" />
-                  <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-[#a1001f] leading-tight text-center">Đăng ký lịch rảnh</span>
-                </button>
-                <button type="button" onClick={()=>{const dateStr=key;setDayDetailDate(null);onOpenLeaveRequest?.(dateStr)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-amber-50 hover:border-amber-300 transition-colors group">
-                  <FileText className="h-4 w-4 shrink-0 text-amber-600" />
-                  <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-amber-700 leading-tight text-center">Tạo đơn xin nghỉ</span>
-                </button>
+              <div className="shrink-0 space-y-2 border-t border-gray-200 bg-gray-50/80 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3">
+                {!nextWeekDateSet.has(key)&&(
+                  <p className="text-center text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
+                    Đăng ký lịch rảnh chỉ mở cho tuần sau ({formatShortVietnameseDate(nextWeekRange.startKey)} – {formatShortVietnameseDate(nextWeekRange.endKey)}).
+                  </p>
+                )}
+                <div className={`grid gap-2 ${nextWeekDateSet.has(key)?'grid-cols-2':'grid-cols-1'}`}>
+                  {nextWeekDateSet.has(key)&&(
+                    <button type="button" onClick={()=>{setDayDetailDate(null);openWeeklyModal(key)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-[#a1001f]/5 hover:border-[#a1001f]/30 transition-colors group cursor-pointer">
+                      <CalendarPlus className="h-4 w-4 shrink-0 text-[#a1001f]" />
+                      <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-[#a1001f] leading-tight text-center">Đăng ký lịch tuần sau</span>
+                    </button>
+                  )}
+                  <button type="button" onClick={()=>{const dateStr=key;setDayDetailDate(null);onOpenLeaveRequest?.(dateStr)}} className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-gray-200 bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 hover:bg-amber-50 hover:border-amber-300 transition-colors group cursor-pointer">
+                    <FileText className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-amber-700 leading-tight text-center">Tạo đơn xin nghỉ</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1108,104 +1218,40 @@ export default function TabLichHoatDong({ onRefreshBadge, onOpenLeaveRequest }:P
         )
       })(), document.body)}
 
-      {/* Slot Form Modal */}
-      {typeof document!=='undefined'&&selectedDate&&createPortal(
-        <div className="fixed inset-0 z-modal-backdrop-custom flex items-center justify-center overflow-hidden bg-black/45 backdrop-blur-[2px] p-2.5 sm:p-4" onClick={()=>setSelectedDate(null)}>
-          <div className="flex max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true">
-            <div className="flex shrink-0 items-center justify-between bg-[#a1001f] px-4 py-3 sm:px-5 sm:py-4">
-              <div className="min-w-0 pr-3">
-                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">{editingSlotId?'Chỉnh sửa lịch rảnh':'Đăng ký lịch rảnh'}</h3>
-                <p className="text-xs text-white/85 mt-0.5 capitalize">{selectedDate.toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</p>
-              </div>
-              <button type="button" onClick={()=>setSelectedDate(null)} className="shrink-0 rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10 transition" aria-label="Đóng"><X className="h-5 w-5" /></button>
-            </div>
-            <div ref={slotFormBodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4 space-y-3.5 sm:space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div><label className="block text-xs font-semibold text-gray-700 mb-1">Bắt đầu giờ rảnh</label><select value={batDau} onChange={e=>setBatDau(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
-                <div><label className="block text-xs font-semibold text-gray-700 mb-1">Kết thúc giờ rảnh</label><select value={ketThuc} onChange={e=>setKetThuc(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none">{HOUR_OPTIONS.map(h=><option key={h} value={h}>{h}</option>)}</select></div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Cơ sở ưu tiên</label>
-                <p className="text-[11px] text-gray-500 mb-3">Ưu tiên chọn cơ sở thuận tiện để đảm bảo di chuyển kịp thời giữa các ca dạy liền kề.</p>
-                {centersLoading ? (
-                  <p className="text-xs text-gray-400">Đang tải danh sách cơ sở...</p>
-                ) : centers.length === 0 ? (
-                  <p className="text-xs text-gray-400">Không có cơ sở khả dụng.</p>
-                ) : (()=>{
-                  const regions=Array.from(new Set(centers.map(c=>c.region)))
-                  const leftRegion=userRegion&&regions.includes(userRegion)?userRegion:regions[0]
-                  const rightRegions=regions.filter(r=>r!==leftRegion)
-                  const leftCenters=centers.filter(c=>c.region===leftRegion)
-                  const renderCb=(c:CenterOption)=>(
-                    <label key={c.short_code} className="flex items-start gap-2.5 select-none cursor-pointer">
-                      <input type="checkbox" checked={coSoChon.includes(c.short_code)} onChange={()=>toggleCoSo(c.short_code)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f] cursor-pointer flex-shrink-0" />
-                      <span className="text-sm text-gray-800 leading-snug">{c.full_name}</span>
-                    </label>
-                  )
-                  return(
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-x-6">
-                      <div className="flex flex-col gap-y-2.5"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{leftRegion}</p>{leftCenters.map(renderCb)}</div>
-                      {rightRegions.length > 0 && (
-                        <div className="flex flex-col gap-y-3">{rightRegions.map((region,ri)=><div key={region} className={`flex flex-col gap-y-2.5 ${ri>0?'mt-1':''}`}><p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{region}</p>{centers.filter(c=>c.region===region).map(renderCb)}</div>)}</div>
-                      )}
-                    </div>
-                  )
-                })()}
-              </div>
-              <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                <input type="checkbox" checked={linhHoat} onChange={e=>setLinhHoat(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-500 focus:ring-blue-500 cursor-pointer flex-shrink-0" />
-                <span className="text-sm text-gray-700"><strong className="font-semibold">Linh hoạt</strong> <span className="text-xs text-gray-500">(Có thể hỗ trợ cơ sở khác nếu cần)</span></span>
-              </label>
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
-                <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={lapLich} onChange={e=>setLapLich(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-xs font-semibold text-gray-700">Lặp lịch theo khoảng ngày</span></label>
-                {lapLich&&(
-                  <div className="mt-3 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div><label className="block text-xs text-gray-600 mb-1">Từ ngày</label><input type="date" value={toDateInputValue(lapTu)} onChange={e=>setLapTu(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none" /></div>
-                      <div><label className="block text-xs text-gray-600 mb-1">Đến ngày</label><input type="date" value={kieuLap==='tuan' ? toDateInputValueFromDate(weeklyEndDate) : toDateInputValue(lapDen)} onChange={e=>setLapDen(e.target.value)} readOnly={kieuLap==='tuan'} disabled={kieuLap==='tuan'} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none disabled:bg-gray-100 disabled:text-gray-500" /></div>
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-600 mb-2">Kiểu lặp</label>
-                      <div className="flex flex-wrap gap-4">
-                        <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="kieu_lap" value="ngay" checked={kieuLap==='ngay'} onChange={()=>setKieuLap('ngay')} className="h-4 w-4 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-sm text-gray-700">Theo ngày</span></label>
-                        <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="kieu_lap" value="tuan" checked={kieuLap==='tuan'} onChange={()=>setKieuLap('tuan')} className="h-4 w-4 text-[#a1001f] focus:ring-[#a1001f]" /><span className="text-sm text-gray-700">Theo tuần</span></label>
-                      </div>
-                    </div>
-                    {kieuLap==='tuan' ? (
-                      <div>
-                        <label className="block text-xs text-gray-600 mb-1">Số tuần lặp</label>
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={lapSoTuan}
-                          onChange={e=>setLapSoTuan(e.target.value)}
-                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-[#a1001f] focus:ring-2 focus:ring-[#a1001f]/20 outline-none"
-                        />
-                        {lapTuDate&&Number.parseInt(lapSoTuan,10)>=1&&(
-                          <p className="text-[11px] text-[#a1001f] font-medium mt-1.5">
-                            Sẽ set {Number.parseInt(lapSoTuan,10)} tuần lặp từ {lapTu} đến {toDateInputValueFromDate(weeklyEndDate)}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      lapTuDate&&lapDenDate&&lapTuDate<=lapDenDate&&(()=>{
-                        const dates=buildDates();
-                        return <p className="text-[11px] text-[#a1001f] font-medium">Sẽ set lịch cho {dates.length} ngày (từ {lapTu} đến {lapDen})</p>
-                      })()
-                    )}
-                  </div>
-                )}
-              </div>
-              {formError&&<p className="text-xs font-medium text-red-600">{formError}</p>}
-            </div>
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-4 py-3 sm:px-5">
-              <button type="button" onClick={()=>setSelectedDate(null)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Hủy</button>
-              <button type="button" onClick={handleSave} disabled={saving} className="rounded-lg bg-[#a1001f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#870019] disabled:opacity-60">{saving?'Đang lưu...':'Lưu'}</button>
-            </div>
-          </div>
-        </div>
-      , document.body)}
+      {/* Weekly Next-Week Availability Modal */}
+      {weeklyModalOpen && (
+        <AvailabilitySlotModal
+          open={weeklyModalOpen}
+          weekDates={nextWeekRange.dates}
+          highlightDateKey={highlightDateKey}
+          daySelections={daySelections}
+          teamTeachingDateKeys={teamTeachingDateKeys}
+          weekLoading={weekLoading}
+          centers={centers}
+          centersLoading={centersLoading}
+          userRegion={userRegion}
+          userRegions={userRegions}
+          userMainCentre={userMainCentre}
+          defaultTracks={defaultTracks}
+          khoiChon={khoiChon}
+          coSoChon={coSoChon}
+          coSoLinhHoat={coSoLinhHoat}
+          formError={formError}
+          saving={saving}
+          bodyRef={slotFormBodyRef}
+          onToggleShift={handleToggleShift}
+          onToggleFullDay={handleToggleFullDay}
+          onToggleBusy={handleToggleBusy}
+          onResetWeek={handleResetWeek}
+          onToggleKhoi={toggleKhoi}
+          onToggleCoSo={toggleCoSo}
+          onClearCoSo={()=>{setFormError('');setCoSoChon([])}}
+          onToggleCoSoLinhHoat={toggleCoSoLinhHoat}
+          onClearCoSoLinhHoat={()=>{setFormError('');setCoSoLinhHoat([])}}
+          onClose={()=>setWeeklyModalOpen(false)}
+          onSave={handleSave}
+        />
+      )}
     </>
   )
 }

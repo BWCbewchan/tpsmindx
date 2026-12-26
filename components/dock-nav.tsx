@@ -24,6 +24,7 @@ import {
 import {
   getFilteredAdminMenuItems,
   checkHrefPermission,
+  TEACHER_AVAILABILITY_MANAGEMENT_PATH,
 } from '@/lib/menu-permissions'
 import { cn } from '@/lib/utils'
 import {
@@ -638,6 +639,7 @@ export function DockNav() {
           : []),
         { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
         { href: '/admin/schedule', label: 'Đăng ký lịch làm việc' },
+        { href: TEACHER_AVAILABILITY_MANAGEMENT_PATH, label: 'Quản lý lịch rảnh giáo viên' },
         { href: HC_TEACHING_SCHEDULE_PATH, label: 'Lịch Làm Việc Cơ Sở' },
         { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Quản Lý Portfolio Giáo Viên' },
         { href: '/admin/page4/lich-danh-gia', label: 'Lịch sự kiện' },
@@ -738,6 +740,7 @@ export function DockNav() {
           : []),
         { href: LECTURE_REVIEW_CALENDAR_PATH, label: 'Lịch Duyệt Giảng' },
         { href: '/admin/schedule', label: 'Đăng ký lịch tháng' },
+        { href: TEACHER_AVAILABILITY_MANAGEMENT_PATH, label: 'Quản lý lịch rảnh giáo viên' },
         { href: HC_TEACHING_SCHEDULE_PATH, label: 'Lịch Làm Việc Cơ Sở' },
         { href: HC_TEACHER_PORTFOLIO_PATH, label: 'Portfolio Giáo Viên' },
         { href: '/admin/xin-nghi-mot-buoi', label: 'Tiếp nhận xin nghỉ' },

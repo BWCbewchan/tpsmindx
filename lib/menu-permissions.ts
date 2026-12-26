@@ -45,6 +45,22 @@ const FACILITY_EVALUATION_MANAGEMENT_ROLE_CODES = new Set([
   'super_admin',
 ])
 
+export const TEACHER_AVAILABILITY_MANAGEMENT_PATH = '/admin/page4/quan-ly-lich-lam-viec'
+
+const TEACHER_AVAILABILITY_ALLOWED_ROLE_CODES = new Set([
+  'te',
+  'tc',
+  'super_admin',
+])
+
+export function canAccessTeacherAvailabilityManagement(user: any): boolean {
+  if (!user || user.isActive === false || isCandidateIdentity(user)) return false
+  if (normalizeRoleToken(user.role) === 'super_admin') return true
+  return Array.from(getUserRoleTokens(user)).some((roleCode) =>
+    TEACHER_AVAILABILITY_ALLOWED_ROLE_CODES.has(roleCode),
+  )
+}
+
 export function hasFacilityEvaluationManagementRole(user: any): boolean {
   if (!user || user.isActive === false) return false
   return Array.from(getUserRoleTokens(user)).some((roleCode) =>
@@ -238,6 +254,12 @@ export function checkHrefPermission(href: string, user: any): boolean {
   const path = normalizeRoutePath(href.split('#')[0])
   if (path === '/admin/hr-new-candidates' || path.startsWith('/admin/hr-new-candidates/')) {
     return newCandidatePermissions(user).allowed
+  }
+  if (
+    path === TEACHER_AVAILABILITY_MANAGEMENT_PATH ||
+    path.startsWith(`${TEACHER_AVAILABILITY_MANAGEMENT_PATH}/`)
+  ) {
+    return canAccessTeacherAvailabilityManagement(user)
   }
   if (isLectureReviewCalendarPath(path)) {
     return canAccessLectureReviewCalendar(user.email)

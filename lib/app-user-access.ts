@@ -1,7 +1,12 @@
 import { getAccessibleCenters } from '@/lib/center-access'
 import { filterManagementPermissions } from '@/lib/admin-permission-routes'
 import pool from '@/lib/db'
-import { hasSpckManagementRole, newCandidatePermissions } from '@/lib/menu-permissions'
+import {
+  canAccessTeacherAvailabilityManagement,
+  hasSpckManagementRole,
+  newCandidatePermissions,
+  TEACHER_AVAILABILITY_MANAGEMENT_PATH,
+} from '@/lib/menu-permissions'
 import { getOrSetRequestCache } from '@/lib/request-cache'
 import { TEACHING_SCHEDULE_ALLOWED_ROLE_CODES } from '@/lib/teaching-schedule'
 import {
@@ -127,8 +132,14 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
         const canUseLectureReview = (
           LECTURE_REVIEW_ALLOWED_ROLE_CODES as readonly string[]
         ).includes(roleCode)
+        const canViewTeacherAvailability = canAccessTeacherAvailabilityManagement({
+          role: 'manager',
+          userRoles: roleCode ? [roleCode] : [],
+          isActive,
+        })
         const leaderPermissions = [
           ...(canRegisterTeachingSchedule ? ['/admin/schedule'] : []),
+          ...(canViewTeacherAvailability ? [TEACHER_AVAILABILITY_MANAGEMENT_PATH] : []),
           ...(canUseLectureReview ? LECTURE_REVIEW_ROUTES : []),
         ]
         return {
@@ -209,6 +220,17 @@ async function _resolveAppUserAccess(normalized: string): Promise<AppUserAccess>
 
     const recruitmentAccess = newCandidatePermissions({ role: appUser.role, userRoles: roleCodes, isActive: appUser.is_active })
     if (recruitmentAccess.allowed) allPerms.add('/admin/hr-new-candidates')
+    if (
+      canAccessTeacherAvailabilityManagement({
+        role: appUser.role,
+        userRoles: roleCodes,
+        isActive: appUser.is_active,
+      })
+    ) {
+      allPerms.add(TEACHER_AVAILABILITY_MANAGEMENT_PATH)
+    } else {
+      allPerms.delete(TEACHER_AVAILABILITY_MANAGEMENT_PATH)
+    }
     const permissions = filterManagementPermissions(Array.from(allPerms))
     const hasTrainingInputRole = roleCodes.some(
       (code) => code === 'HR' || code === 'TE' || code === 'TF',

@@ -32,6 +32,9 @@ export async function GET(request: NextRequest) {
     if (!auth.ok) return auth.response
 
     const requestedEmail = request.nextUrl.searchParams.get('email')?.trim().toLowerCase()
+    const includeAll =
+      request.nextUrl.searchParams.get('includeAll') === '1' ||
+      request.nextUrl.searchParams.get('includeAll') === 'true'
     if (!auth.privileged && requestedEmail && requestedEmail !== auth.sessionEmail) {
       return NextResponse.json({ success: false, error: 'Không có quyền xem cơ sở của email này' }, { status: 403 })
     }
@@ -49,8 +52,9 @@ export async function GET(request: NextRequest) {
       `SELECT role FROM app_users WHERE LOWER(TRIM(email)) = $1 AND is_active = true LIMIT 1`,
       [email]
     )
-    
-    if (adminCheck.rows.length > 0 && adminCheck.rows[0].role === 'super_admin') {
+    const isSuperAdmin = adminCheck.rows.length > 0 && adminCheck.rows[0].role === 'super_admin'
+
+    if (isSuperAdmin && !includeAll) {
       const allCentersResult = await pool.query(
         `SELECT id, region, short_code, full_name, email
          FROM centers
@@ -77,12 +81,44 @@ export async function GET(request: NextRequest) {
       [email]
     )
 
+    const fetchAllActiveCenters = () =>
+      pool.query(
+        `SELECT id, region, short_code, full_name, email
+         FROM centers
+         WHERE status = 'Active'
+         ORDER BY region, full_name`
+      )
+
     if (teacherResult.rows.length === 0) {
+      if (includeAll) {
+        const allCentersResult = await fetchAllActiveCenters()
+        return NextResponse.json({
+          success: true,
+          mainCentre: null,
+          region: null,
+          userRegions: [],
+          group: null,
+          isSuperAdmin,
+          centers: allCentersResult.rows,
+        })
+      }
       return NextResponse.json({ success: true, centers: [], region: null, group: null })
     }
 
     const mainCentre = teacherResult.rows[0].main_centre?.trim()
     if (!mainCentre) {
+      if (includeAll) {
+        const allCentersResult = await fetchAllActiveCenters()
+        return NextResponse.json({
+          success: true,
+          mainCentre: null,
+          region: null,
+          userRegions: [],
+          group: null,
+          isSuperAdmin,
+          centers: allCentersResult.rows,
+        })
+      }
       const accessibleCenters = await getAccessibleCenters(email)
       return NextResponse.json({
         success: true,
@@ -113,6 +149,20 @@ export async function GET(request: NextRequest) {
       if (regionValue) {
         matchedRegions.add(regionValue)
       }
+    }
+
+    if (includeAll) {
+      const allCentersResult = await fetchAllActiveCenters()
+      const regions = Array.from(matchedRegions)
+      return NextResponse.json({
+        success: true,
+        mainCentre,
+        region: regions[0] ?? null,
+        userRegions: regions,
+        group: 'ALL',
+        isSuperAdmin,
+        centers: allCentersResult.rows,
+      })
     }
 
     if (matchedRegions.size === 0) {
